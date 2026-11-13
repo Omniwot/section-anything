@@ -98,7 +98,7 @@ def test_detect_reads_the_qualifier_and_the_document_meant():
     assert marks("paragraph 2 of Schedule 1") == [("paragraph", None, None, None, "schedule")]
     assert marks("paragraph 2 of this Schedule") == [("paragraph", "internal", None, ("this", "schedule"), None)]
     assert marks("clause 4 of this Agreement") == [("clause", "internal", None, None, None)]
-    assert marks("clause 4 above and clause 5 hereof") == [("clause", "internal", None, None, None)] * 2
+    assert marks("clause 4 above and clause 5 hereof") == [("clause", None, None, None, None), ("clause", "internal", None, None, None)]
     assert marks("section 5 of the 1998 Act") == [("section", "external", "named_document", None, None)]
     assert marks("Section 3.1 of [RFC7230]") == [("section", "external", "citation", None, None)]
     assert marks("as [RFC7230], Section 3.1 says") == [("section", "external", "citation", None, None)]
@@ -106,7 +106,7 @@ def test_detect_reads_the_qualifier_and_the_document_meant():
     assert marks("Article 6 of Regulation (EU) 2016/679") == [("article", "external", "named_document", None, None)]
     assert marks("Schedule 2 to the Data Protection Act 2018 (c. 12)") == [("schedule", "external", "named_document", None, None)]
     assert marks("the reference in clause 5 to the Buyer") == [("clause", None, None, None, None)]  # "to the" is not "of the"
-    assert marks("clause 5 of the Widget Supply Agreement") == [("clause", "internal", None, None, None)]  # its own title
+    assert marks("clause 5 of the Widget Supply Agreement") == [("clause", "own", None, None, None)]  # its own title
     assert marks("clause 5 of that Agreement") == [("clause", "unclear", "target_document_unclear", None, None)]
 
 
@@ -220,9 +220,12 @@ def test_amending_and_quoted_text_is_not_linked():
     # under a heading that names another dated instrument
     secs = [sec("", "Widget Act 2020", 1, flags=["doc_title"]), sec("1", "Scope", 1), sec("2", "Duties", 1),
             sec("Schedule 1", "Amendments", 1), sec("", "Gadget Act 1990 (c. 4)", 2, "Section 2 is repealed."),
-            sec("", "Savings", 2, "Section 2 of this Act is unaffected, as is section 1.")]
-    assert [(r["text"], r["status"], r["reason"]) for r in find_references(secs)] == [
-        ("Section 2", "unresolved", "external_context"), ("Section 2", "resolved", None), ("section 1", "resolved", None)]
+            sec("", "Savings", 2, "Section 2 of this Act is unaffected, but section 1 may not be."),
+            sec("Schedule 2", "Forms", 1, "See section 1.")]
+    assert [(r["source"], r["text"], r["status"], r["reason"]) for r in find_references(secs)] == [
+        (4, "Section 2", "unresolved", "external_context"), (5, "Section 2", "resolved", None),
+        (5, "section 1", "unresolved", "external_context"),  # still under the other Act's heading, and not marked
+        (6, "section 1", "resolved", None)]
 
 
 def test_a_number_reused_across_parts():
@@ -474,3 +477,35 @@ def test_cli_references(refs_pdf, capsys):
     assert (last["text"], last["status"], last["reason"], last["target_sections"]) == ("Section 9", "unresolved", "no_such_number", [])
     assert main([str(refs_pdf), "--format", "json", "-q"]) == 0
     assert "references" not in json.loads(capsys.readouterr().out)  # unchanged without the flag
+
+
+def test_inserted_and_amending_text_is_not_linked_even_when_it_says_above():
+    secs = contract("After clause 3 there is inserted—\n“(3A) Subject to clause 2 above and clause 4 of this Agreement, x.”.\n"
+                    "The phrase “see clause 5” in the notice stays. Clause 6 applies.")
+    assert [(r["text"], r["status"], r["reason"]) for r in find_references(secs)] == [
+        ("clause 3", "unresolved", "external_context"), ("clause 2", "unresolved", "quoted_text"),
+        ("clause 4", "unresolved", "quoted_text"),  # "this Agreement" inside quoted text is the quoted document's
+        ("clause 5", "unresolved", "quoted_text"), ("Clause 6", "unresolved", "external_context")]
+    # one stray opening mark in the middle of a line does not hide what follows
+    assert links(contract("The so-called “gap period is short. See clause 6.")) == [("clause 6", "resolved", [6])]
+    # the provision an amendment is made in, named before the amending words
+    refs = find_references(contract("In clause 8 (notices)—\n(a)\nfor “seven” substitute “ten”. Later, clause 9 applies."))
+    assert [(r["text"], r["status"], r["reason"]) for r in refs] == [("clause 8", "unresolved", "external_context"),
+                                                                    ("clause 9", "unresolved", "external_context")]
+
+
+def test_a_heading_that_says_it_amends_puts_its_section_out_of_reach():
+    secs = [sec("", "Widget Act 2020", 1, flags=["doc_title"]), sec("1", "Scope", 1), sec("2", "Duties", 1),
+            sec("Schedule 1", "Changes", 1), sec("", "Amendments of the gadget rules", 2, "In section 2, subsection (1) is short."),
+            sec("", "Extent of repeal", 2, "Section 1."), sec("3", "Amendments", 1, "Section 2 and Schedule 1 have effect.")]
+    assert [(r["source"], r["text"], r["status"], r["reason"]) for r in find_references(secs)] == [
+        (4, "section 2", "unresolved", "external_context"), (4, "subsection (1)", "unresolved", "external_context"),
+        (5, "Section 1", "unresolved", "external_context"),
+        (6, "Section 2", "resolved", None), (6, "Schedule 1", "resolved", None)]  # a numbered section of its own is read
+
+
+def test_a_document_named_after_a_dangling_of_is_unclear():
+    refs = find_references(contract("Under clause 5 of, and Schedule 1 to, the Supply of Goods Act 1982, and Schedule 2 to, SGA 1979."))
+    assert [(r["text"], r["status"], r["reason"]) for r in refs] == [
+        ("clause 5", "unresolved", "target_document_unclear"), ("Schedule 1", "external", "named_document"),
+        ("Schedule 2", "external", "named_document")]

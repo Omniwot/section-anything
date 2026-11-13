@@ -139,10 +139,12 @@ CONTENTS_TITLE = re.compile(
     r"^\W*(?:(?:table of )?contents|list of [a-z ]{3,30}|arrangement of (?:sections|provisions|regulations)"
     r"|table of provisions)\W*$", re.I)
 _ROMAN = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100}
-# The name of a dated instrument: "... Act 1998", "... Regulations 2004", "Regulation (EU) 2016/679".
+# The name of a dated instrument: "... Act 1998", "... REGULATIONS 2004", "Regulation (EU) 2016/679".
+_NOUNS = ("Act", "Order", "Regulation", "Regulations", "Rules", "Code", "Directive", "Convention", "Treaty", "Measure",
+          "Ordinance", "Law", "Statute", "Agreement", "Protocol", "Charter")
+_NOUN = "(?:" + "|".join(n for word in _NOUNS for n in (word, word.upper())) + ")"
 INSTRUMENT = re.compile(
-    r"\b(?:Act|Order|Regulations?|Rules|Code|Directive|Convention|Treaty|Measure|Ordinance|Law|Statute|Agreement|Protocol"
-    r"|Charter)\s+(?:of\s+)?\(?(?:1[6-9]|20)\d\d\b|\b(?:Regulation|Directive|Decision)\s+(?:\([A-Z]+\)\s+)?(?:No\.?\s*)?\d+/\d+")
+    rf"\b{_NOUN}\s+(?:of\s+|OF\s+)?\(?(?:1[6-9]|20)\d\d\b|\b(?:Regulation|Directive|Decision)\s+(?:\([A-Z]+\)\s+)?(?:No\.?\s*)?\d+/\d+")
 
 
 
@@ -268,21 +270,22 @@ class Targets:
         return not (words <= self.title_words)
 
     def _foreign(self, texts: Sequence[str]) -> set[int]:
-        """Sections whose bare references are to another document: those under a heading that names
-        another dated instrument (until a heading at its level or above, a numbered section or a
-        division follows), and those whose own text names three or more such instruments (a table
-        of amendments or repeals)."""
+        """Sections whose bare references are to another document: those from a heading that names
+        another dated instrument ("Immigration Act 1971 (c. 77)", "Part 7A of the Insolvency Act
+        1986") or says it changes another text ("Amendments of ...", "Repeals", on a heading that
+        is not a numbered section) up to the next numbered section or division of this document.
+        Levels are not used: the unnumbered headings in between (inserted provisions,
+        cross-headings) stay with it."""
         out: set[int] = set()
-        level: int | None = None
+        foreign = False
         for i, sec in enumerate(self.sections):
             t = self.by_index.get(i)
-            if self.other_instrument(str(sec.get("title") or "")):
-                level = int(sec.get("level") or 1)
+            title = str(sec.get("title") or "")
+            if self.other_instrument(title) or (AMENDING_TITLE.match(title) and not (t is not None and t.kind is None)):
+                foreign = True
             elif t is not None and (t.kind is None or self._division(i)):
-                level = None
-            elif level is not None and int(sec.get("level") or 1) <= level:
-                level = None
-            if level is not None:
+                foreign = False
+            if foreign:
                 out.add(i)
         return out
 
@@ -570,8 +573,8 @@ class Item:
 class Mention:
     """A detected expression: `kind` with its `items`; `of` is the expression after "of" ("paragraph 3
     of Schedule 2"), `scope` a division named without a number ("of this Part": ("this", "part")).
-    `marker` is "internal", "external" or "unclear" when the words around it say which document is
-    meant, with `why`. An expression with no items is "this Part" or "the Schedule" on its own."""
+    `marker` says which document the words around it mean: "own" (this document by name),
+    "internal" ("of this Act", "hereof"), "external" or "unclear", with `why`. An expression with no items is "this Part" or "the Schedule" on its own."""
 
     start: int
     end: int  # of the expression itself
@@ -602,8 +605,9 @@ THIS_TAIL = re.compile(r"\s*,?\s*(?:of|in|to|under)\s+(?:this|these)\s+(?P<w>[A-
 THE_TAIL = re.compile(r"\s*,?\s*(?:of|in|to)\s+the\s+(?P<w>[A-Z][a-z]+)\b(?!\s+(?:\d|[IVXLC]+\b|[A-Z]\b))")
 HERE_TAIL = re.compile(r"\s*,?\s+(?:above|below|hereof|herein|hereto|hereunder)\b", re.I)
 CITED_TAIL = re.compile(r"\s*,?\s*(?:of|in|to|from)\s+\[[^\]\n]{1,40}\]")
-NAMED_TAIL = re.compile(r"\s*,?\s*(?P<w>of|to)\s+(?P<det>the|that|those|said|such|an?)\s+(?:said\s+)?")
-DIRECT_TAIL = re.compile(r"\s*,?\s*(?:of|to)\s+(?=[A-Z][\w/.-]*)(?!This\b|These\b|The\b)")
+NAMED_TAIL = re.compile(r"\s*,?\s*(?P<w>of|to),?\s+(?P<det>the|that|those|said|such|an?)\s+(?:said\s+)?")
+DIRECT_TAIL = re.compile(r"\s*,?\s*(?:of|to),?\s+(?=[A-Z][\w/.()-]*)(?!This\b|These\b|The\b)")
+DANGLING_TAIL = re.compile(r"\s+of,\s")  # "section 55 of, and Schedule 5 to, the 1992 Act"
 CITED_BEFORE = re.compile(r"(?:\[(?:\d[\d,\s–-]*|[A-Z][A-Za-z+.-]*\s?\d[\w.-]*)\]|\b[A-Z]{2,}[- ]?\d[\w./:-]*)\s*,?\s*\(?$")
 NAME_TOKEN = re.compile(r"\s*(?:(?:1[6-9]|20)\d\d|[A-Z][\w’'.-]*|\([^)\n]{1,30}\))")
 NAME_JOIN = re.compile(r"\s*,?\s+(?:of|and|for|on|in|to|the|&|etc\.?)(?=\s+(?:[A-Z]|\())")
@@ -810,6 +814,9 @@ def _tail(text: str, mention: Mention, vocab: Vocabulary) -> None:
             _named(text[plain.end():name_end], again, mention, vocab)
             mention.stop = name_end
             return
+    if DANGLING_TAIL.match(text, pos):
+        mention.marker, mention.why = "unclear", "target_document_unclear"
+        return
     m = DIRECT_TAIL.match(text, pos)
     if m is not None and ("of" in m.group() or wide):
         name_end = _name_end(text, m.end()) or m.end()
@@ -818,9 +825,12 @@ def _tail(text: str, mention: Mention, vocab: Vocabulary) -> None:
         return
     m = HERE_TAIL.match(text, pos)
     if m is not None:
-        mention.marker, mention.stop = "internal", m.end()
         word = m.group().strip(" ,\n\t").lower()
-        mention.direction = word if word in ("above", "below") else None
+        mention.stop = m.end()
+        if word in ("above", "below"):  # says where to look, not which document: quoted text says "above" too
+            mention.direction = word
+        else:
+            mention.marker = "internal"
 
 
 def _holds(outer: Kind, inner: Kind, word: str) -> bool:
@@ -844,7 +854,7 @@ def _named(name: str, again: bool, mention: Mention, vocab: Vocabulary) -> None:
     own = bool(words) and words <= vocab.targets.title_words
     plain = len(words) == 1 and not re.search(r"\d", name)
     if own and not again:
-        mention.marker = "internal"
+        mention.marker = "own"
     elif plain and (again or not vocab.targets.title_words or next(iter(words)) in FORMS):
         mention.marker, mention.why = "unclear", "target_document_unclear"
     else:
@@ -886,9 +896,8 @@ class _Found:
 
 # The whole name, for telling this document's own from another's: "the Data Protection Act 2018", "the 1998 Act".
 INSTRUMENT_NAME = re.compile(
-    r"(?:(?:[A-Z][\w’'.-]*|\([^)\n]{1,30}\))(?:,?\s+(?:(?:of|and|for|the|on|in|to|at|etc\.?|&)\s+)*))*"
-    r"(?:Act|Order|Regulations?|Rules|Code|Directive|Convention|Treaty|Measure|Ordinance|Law|Statute|Agreement|Protocol|Charter)"
-    r"\s+(?:of\s+)?\(?(?:1[6-9]|20)\d\d\b"
+    r"(?:(?:[A-Z][\w’'.-]*|\([^)\n]{1,30}\))(?:,?\s+(?:(?:of|and|for|the|on|in|to|at|etc\.?|&|OF|AND|FOR|THE)\s+)*))*"
+    rf"{_NOUN}\s+(?:of\s+|OF\s+)?\(?(?:1[6-9]|20)\d\d\b"
     r"|\b(?:1[6-9]|20)\d\d\s+(?:Act|Order|Regulations|Rules|Code)\b"
     r"|\b(?:Regulation|Directive|Decision)\s+(?:\([A-Z]+\)\s+)?(?:No\.?\s*)?\d+/\d+")
 THIS_DOCUMENT = re.compile(r"\bthis\s+[A-Z][a-z]+\b|\bhere(?:of|in|to|under)\b")
@@ -896,10 +905,17 @@ THIS_DOCUMENT = re.compile(r"\bthis\s+[A-Z][a-z]+\b|\bhere(?:of|in|to|under)\b")
 # "section 23 (...) is amended") and what stands before one ("Omit sections 16 to 19").
 AMENDING = re.compile(r"\s*(?:\([^)\n]{1,80}\)\s*)?(?:,?\s*(?:there\s+(?:is|are|shall\s+be)\s+)?(?:insert(?:ed)?|substitut(?:e|ed)|omit(?:ted)?"
                       r"|repeal(?:ed)?)\b|\s*(?:is|are)\s+(?:amended|repealed|omitted)\b|,\s+the\s+words?\b)")
+# Later in the same sentence: the reference names the provision an amendment is made in.
+AMENDING_LATER = re.compile(r"\b(?:substitute|insert)\s*(?:[—–-]|“)|\bthere\s+(?:is|are|shall\s+be)\s+(?:inserted|substituted|added)\b"
+                            r"|\b(?:is|are)\s+(?:amended|repealed|omitted|substituted)\b|\bshall\s+cease\s+to\s+have\s+effect\b")
+# A heading that says its section makes changes to another text.
+AMENDING_TITLE = re.compile(r"^\W*(?:(?:minor|consequential|further|other|related)\s+(?:and\s+\w+\s+)?)?"
+                            r"(?:amendments?|repeals?|revocations?|insertion|substitution|extent\s+of\s+repeal)\b", re.I)
 AMENDING_BEFORE = re.compile(r"\b(?:Omit|Repeal|omit|repeal)\s+$")
 NAMED_REACH = 800  # characters a named instrument stays the subject of the numbered references after it
 AMENDED = re.compile(r"\b(?:is|are|shall be|is hereby|are hereby)\s+(?:further\s+)?amended\b"
-                     r"|\b(?:insert|substitute)\s*[—–-]|\b(?:insert|substitute)\s+“")
+                     r"|\b(?:insert(?:ed)?|substitut(?:e|ed))\s*[—–-]|\b(?:insert|substitute)\s+“")
+FULL_STOP = re.compile(r"\.\s+(?=[A-Z(“\"])")
 SENTENCE_END = re.compile(r"[.;]\s+(?=[A-Z(“\"])|\n\s*\(\w{1,4}\)\s")
 
 
@@ -947,11 +963,14 @@ class _Resolver:
                 out.update(str(x) for x in run)
         return out
 
-    def _context(self, mention: Mention) -> str | None:
-        """A reason not to link a mention that carries no marker of its own."""
+    def _context(self, mention: Mention, marked: bool) -> str | None:
+        """A reason not to link a mention. `marked`: it says "of this Act" or "hereof", which settles
+        everything except quoted text (where "this Act" is the quoted document's)."""
         at = self.body.at(mention.start)
         if any(a < at < b for a, b in self.quoted):
             return "quoted_text"
+        if marked:
+            return None
         if self.foreign:
             return "external_context"
         if self.amended_from is not None and mention.start > self.amended_from:
@@ -961,6 +980,9 @@ class _Resolver:
             return "external_context"
         if AMENDING.match(self.text, mention.stop) or AMENDING_BEFORE.search(self.text, max(0, mention.start - 12), mention.start):
             return "external_context"  # "after Schedule 3 insert", "in section 4, the words ... are repealed"
+        cue = AMENDING_LATER.search(self.text, mention.stop, min(len(self.text), mention.stop + 300))
+        if cue is not None and not FULL_STOP.search(self.text, mention.stop, cue.start() + 1):
+            return "external_context"  # "In paragraph 8 of Schedule 7 (...)— (a) for “x” substitute “y”"
         if mention.items and mention.items[0].head:
             k = bisect.bisect_left(self.named, mention.start) - 1
             if k >= 0 and mention.start - self.named[k] <= NAMED_REACH \
@@ -986,7 +1008,7 @@ class _Resolver:
         elif mention.marker == "unclear":
             found = [_Found("unresolved", mention.why) for _ in mention.items or [None]]
         else:
-            context = None if mention.marker == "internal" else self._context(mention)
+            context = None if mention.marker == "own" else self._context(mention, mention.marker == "internal")
             if context is not None:
                 found = [_Found("unresolved", context) for _ in mention.items or [None]]
             else:
@@ -1211,28 +1233,45 @@ def _heading_end(sec: dict[str, Any], text: str) -> int:
     return 0
 
 
-QUOTE_MAX = 20000  # an opening quotation mark with no closing one stops counting after this many characters
+QUOTE_MAX = 20000  # a quoted block with no closing mark stops counting after this many characters
+QUOTE_INLINE = 400  # a quotation opened in the middle of a line closes within this many characters, or is a stray mark
 
 
 def _quoted(text: str, state: tuple[int, int] | None) -> tuple[list[tuple[int, int]], tuple[int, int] | None]:
-    """Spans of `text` inside curly quotation marks (quoted or inserted text), nested ones counted so
-    that a quoted term inside inserted text does not end it. `state`: (depth, characters since it
-    opened) of a quotation still open from the sections before. Returns the spans and the state at
-    the end of `text`."""
+    """Spans of `text` inside curly quotation marks. A quotation that opens a line after a dash or a
+    colon ("insert—", "as follows:") is a block (inserted or quoted provisions): it runs to its
+    closing mark, nested quotations counted, over section boundaries. Any other is a phrase and must
+    close within a few hundred characters, so that one stray mark does not hide the rest of the
+    document. `state`: (depth,
+    characters since it opened) of a block still open from the sections before. Returns the spans
+    and the state at the end of `text`."""
     spans: list[tuple[int, int]] = []
     depth, open_at = (state[0], -state[1]) if state is not None else (0, 0)
-    for m in re.finditer("[“”]", text):
+    marks = list(re.finditer("[“”]", text))
+    k = 0
+    while k < len(marks):
+        m = marks[k]
+        k += 1
         if depth and m.start() - open_at > QUOTE_MAX:
             spans.append((max(open_at, 0), min(len(text), open_at + QUOTE_MAX)))
             depth = 0
-        if m.group() == "“":
-            if depth == 0:
-                open_at = m.start()
-            depth += 1
-        elif depth:
-            depth -= 1
+        if depth:
+            depth += 1 if m.group() == "“" else -1
             if depth == 0:
                 spans.append((max(open_at, 0), m.end()))
+        elif m.group() == "“":
+            if text[:m.start()].rstrip()[-1:] in ("—", "–", ":", "-") and "\n" in text[:m.start()][-3:]:
+                depth, open_at = 1, m.start()  # a block
+                continue
+            level = 1
+            for j in range(k, len(marks)):  # a phrase: its own closing mark, close by
+                if marks[j].start() - m.start() > QUOTE_INLINE:
+                    break
+                level += 1 if marks[j].group() == "“" else -1
+                if level == 0:
+                    spans.append((m.start(), marks[j].end()))
+                    k = j + 1
+                    break
     if depth == 0:
         return spans, None
     spans.append((max(open_at, 0), min(len(text), open_at + QUOTE_MAX)))
