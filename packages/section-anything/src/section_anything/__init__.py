@@ -23,6 +23,8 @@ _EXPORTS = {
     "PossibleMiss": "section_anything.api",
     "TreeDict": "section_anything.api",
     "resolve_mode": "section_anything.api",
+    "Reference": "section_anything.references",
+    "find_references": "section_anything.references",
     "chunk_sections": "section_anything.chunking",
     "Chunk": "section_anything.chunking",
     "section_many": "section_anything.batch",
@@ -64,6 +66,7 @@ __all__ = [
     "PdfTooLarge",
     "PossibleMiss",
     "Price",
+    "Reference",
     "Section",
     "SectionAnythingError",
     "SectionTree",
@@ -77,6 +80,7 @@ __all__ = [
     "check_pdf",
     "chunk_sections",
     "extract_pdf",
+    "find_references",
     "resolve_mode",
     "section",
     "section_many",
@@ -102,6 +106,7 @@ if TYPE_CHECKING:
     from section_anything.extract import Extraction
     from section_anything.guidance import awrite_guidance, write_guidance
     from section_anything.isolate import PdfInput, check_pdf, extract_pdf
+    from section_anything.references import Reference, find_references
 
 
 def __getattr__(name: str) -> Any:

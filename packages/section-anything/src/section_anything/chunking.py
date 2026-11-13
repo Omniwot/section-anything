@@ -15,15 +15,29 @@ Lengths are measured by `length`, `len` by default; pass a token counter to cap 
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+from typing_extensions import TypedDict
 
 from section_anything.export import heading_text
+
+if TYPE_CHECKING:
+    from section_anything.references import Reference
 
 PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n+")
 SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+(?=\S)")
 Length = Callable[[str], int]
+
+
+class ReferencedSection(TypedDict):
+    """A section that a chunk's text refers to (`Chunk.referenced`)."""
+
+    section_index: int
+    heading_path: list[str]
+    text: str  # the section's body (its heading when it has none), cut at `reference_chars`
+    truncated: bool
 
 
 @dataclass
@@ -35,7 +49,8 @@ class Chunk:
     to their shared parent; the sections' own headings are then in `text`). `section_index` is the
     chunk's section in the input list (the first one when merged) and `chunk_index` its position
     among that section's chunks. `page_start` / `page_end` are the pages the chunk's sections
-    cover, or None when the sections carry no pages."""
+    cover, or None when the sections carry no pages. `referenced` is empty unless the chunks were
+    made with `expand_references`: then it holds the sections the chunk's text refers to."""
 
     text: str
     heading_path: list[str] = field(default_factory=list)
@@ -43,6 +58,7 @@ class Chunk:
     chunk_index: int = 0
     page_start: int | None = None
     page_end: int | None = None
+    referenced: list[ReferencedSection] = field(default_factory=list)
 
     @property
     def prefixed_text(self) -> str:
@@ -56,7 +72,9 @@ class Chunk:
 
 
 def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min_chars: int = 200,
-                   overlap_chars: int = 0, length: Length = len, prefix: bool = False) -> list[Chunk]:
+                   overlap_chars: int = 0, length: Length = len, prefix: bool = False,
+                   expand_references: int = 0, reference_chars: int = 500,
+                   references: Sequence[Reference] | None = None) -> list[Chunk]:
     """Section-aware chunks with a size cap, in reading order.
 
     `sections` are section dicts (as in `SectionTree.sections` or `to_dict(text=True)`) with
@@ -78,6 +96,12 @@ def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min
     ``length=lambda s: len(encoding.encode(s))``. With `prefix`, each chunk's `text` starts with
     its heading path (what `Chunk.prefixed_text` gives), so the embedded text names its place.
 
+    Off by default: with `expand_references` > 0, each chunk also lists in `referenced` up to that
+    many of the sections its text refers to ("see Section 4.2": resolved links only, see
+    `find_references`), each with its heading path and the first `reference_chars` characters of
+    its body. The chunk's own `text` does not change. `references` passes references that were
+    already found (`tree.references()`); otherwise they are found in `sections`.
+
     The result is the same for the same input and options."""
     if max_chars < 1:
         raise ValueError("max_chars must be at least 1")
@@ -85,14 +109,23 @@ def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min
         raise ValueError("min_chars and overlap_chars must be 0 or more")
     if overlap_chars >= max_chars:
         raise ValueError("overlap_chars must be smaller than max_chars")
+    if expand_references < 0 or reference_chars < 1:
+        raise ValueError("expand_references must be 0 or more and reference_chars at least 1")
     secs = [dict(s) for s in sections]
     if any("parent" not in s or "heading_path" not in s for s in secs):
         from section_anything.api import link_sections
 
         link_sections(secs)
     bodies = [_body(s) for s in secs]
+    links: Sequence[Reference] = ()
+    if expand_references:
+        if references is None:
+            from section_anything.references import find_references
+
+            references = find_references(secs)
+        links = references
     return _chunk(secs, bodies, max_chars=max_chars, min_chars=min_chars, overlap_chars=overlap_chars,
-                  length=length, prefix=prefix)
+                  length=length, prefix=prefix, links=links, expand=expand_references, reference_chars=reference_chars)
 
 
 def _body(sec: dict[str, Any]) -> str:
@@ -118,7 +151,8 @@ def _key(text: str) -> str:
 
 
 def _chunk(secs: list[dict[str, Any]], bodies: list[str], *, max_chars: int, min_chars: int,
-           overlap_chars: int, length: Length, prefix: bool) -> list[Chunk]:
+           overlap_chars: int, length: Length, prefix: bool, links: Sequence[Reference] = (), expand: int = 0,
+           reference_chars: int = 500) -> list[Chunk]:
     """Merge, then split: see `chunk_sections`."""
     out: list[Chunk] = []
     for group in _groups(secs, bodies, max_chars, min_chars, length):
@@ -132,11 +166,33 @@ def _chunk(secs: list[dict[str, Any]], bodies: list[str], *, max_chars: int, min
             text = _merged_text(secs, bodies, group)
         pages = [p for i in group for p in (secs[i].get("page_start"), secs[i].get("page_end")) if p is not None]
         page_start, page_end = (min(pages), max(pages)) if pages else (None, None)
-        for n, piece in enumerate(_split(text, max_chars, overlap_chars, length)):
+        pieces = _split(text, max_chars, overlap_chars, length)
+        mine = [r for r in links if r["source"] in group] if expand else []
+        for n, piece in enumerate(pieces):
             chunk = Chunk(piece, path, k, n, page_start, page_end)
+            if mine:
+                chunk.referenced = _referenced(secs, bodies, mine, group, piece if len(pieces) > 1 else None, expand,
+                                               reference_chars)
             if prefix:
                 chunk.text = chunk.prefixed_text
             out.append(chunk)
+    return out
+
+
+def _referenced(secs: list[dict[str, Any]], bodies: list[str], links: Sequence[Reference], group: list[int],
+                piece: str | None, limit: int, max_chars: int) -> list[ReferencedSection]:
+    """The sections that a chunk refers to: the targets of its sections' resolved references, for
+    one piece of a split section only those whose words are in the piece."""
+    from section_anything.references import referenced_sections
+
+    if piece is not None:
+        flat = " ".join(piece.split())
+        links = [r for r in links if r["text"] in flat]
+    out: list[ReferencedSection] = []
+    for target, _by in referenced_sections(links, group, limit):
+        text = bodies[target] or _heading(secs[target])
+        out.append({"section_index": target, "heading_path": list(secs[target].get("heading_path") or []),
+                    "text": text[:max_chars], "truncated": len(text) > max_chars})
     return out
 
 
