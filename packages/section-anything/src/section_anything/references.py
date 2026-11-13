@@ -188,6 +188,8 @@ class Targets:
                  skip: set[int] | None = None) -> None:
         self.sections = sections
         self.n = len(sections)
+        self.texts = list(texts or ())
+        self._self_words: dict[int, set[str]] = {}
         self.by_index: dict[int, Target] = {}
         self.by_key: dict[tuple[str | None, tuple[str, ...]], list[int]] = {}
         self.dynamic: dict[str, Kind] = {}
@@ -449,6 +451,15 @@ class Targets:
                 return j if self.extent_end(j) > i else None
         return None
 
+    def calls_itself(self, division: int, word: str) -> bool:
+        """The text inside `division` uses "this <word>" for its own provisions."""
+        if division not in self._self_words:
+            found: set[str] = set()
+            for i in range(division, min(self.extent_end(division), len(self.texts))):
+                found.update(m.group(1).lower() for m in SELF_WORD.finditer(self.texts[i]))
+            self._self_words[division] = found
+        return word in self._self_words[division]
+
     def run_at(self, source: int, kind: str | None = None) -> int | None:
         """The run of bare numbers `source` stands in: its own, or the run that goes on around it.
         With `kind`, the run of that label's numbers: that of the last heading of the kind before
@@ -596,7 +607,7 @@ HEAD = re.compile(
     r"|(?P<let>[A-Z](?:\.\d{1,3})+)(?!\w)|(?P<rom>[IVXLC]{2,7})(?!\w)|(?P<one>[A-Z])(?!\w)")
 SUBS = re.compile(rf"(?:{_SUB})+")
 GAP = re.compile(r"[ \t]*\n?[ \t]*")
-RANGE = re.compile(r"\s+(?:to|through|thru)\s+|\s?[-–—]\s?")
+RANGE = re.compile(r"\s+(?:to|through|thru)\s+|[ \t]?[-–][ \t]?")  # not "—": "In subsection (2)— (a) ..." opens a list
 LIST = re.compile(r"\s*,\s*(?:and|or)\s+|\s*,\s*|\s+(?:and|or|and/or)\s+|\s*&\s*")
 MEASURE = re.compile(r"\s*(?:%|per\s?cent|days?|weeks?|months?|years?|hours?|minutes?|seconds?|times|working|business"
                      r"|or more|or fewer|or less)\b", re.I)
@@ -709,8 +720,8 @@ def _item(text: str, pos: int, kind: Kind, plural: bool, vocab: Vocabulary, prev
     if sep is None:
         return item
     to = _path(text, sep.end(), kind, vocab, Item(pos, end, comps, head))
-    if to is None or to[0] == comps or (to[1] and MEASURE.match(text, to[2])):
-        return item
+    if to is None or to[0] == comps or (to[1] and MEASURE.match(text, to[2])) or not _same_class(to[0][-1], comps[-1]):
+        return item  # the two ends of a range are of one kind: "(a) to (c)", "4 to 7"
     hyphen = not sep.group().strip().isalpha()
     inherited = text[sep.end()] == "("
     if not hyphen or inherited or plural or (head > 1 and to[1] == head):
@@ -1124,7 +1135,10 @@ class _Resolver:
         """"paragraph 5" in a schedule whose paragraphs are not sections of the tree: the schedule
         itself, as a partial link."""
         home = self.t.in_attachment(self.source) if kind.role == "minor" else None
-        return None if home is None else _Found("resolved", "target_deeper_than_tree", [home], partial=True, remainder=rest)
+        word = {"subparagraph": "paragraph"}.get(kind.name, kind.name)
+        if home is None or not self.t.calls_itself(home, word):
+            return None  # only where the schedule's own text says "this paragraph"
+        return _Found("resolved", "target_deeper_than_tree", [home], partial=True, remainder=rest)
 
     def _descend(self, found: _Found, parts: tuple[str, ...], lead: str) -> _Found:
         """From a found section down its parenthesised parts: to the section numbered that way when
@@ -1151,6 +1165,12 @@ class _Resolver:
             run = t.by_index[c].run
             return t.unit.get(run) if run is not None and bare and depth == 1 else None
 
+        if home is not None and not scoped:
+            near_home = [c for c in distinct if t.in_attachment(c) in (None, home, c)]  # `c`: an annex itself
+            if not near_home:  # "Section 2" inside Annex C is not Annex F's section 2
+                return _Found("unresolved", "no_such_number")
+            distinct = near_home
+            first = t.by_index[distinct[0]]
         if bare and depth == 1 and first.comps[0] in self.local and self.source not in distinct:
             # the referring section has a numbered list of its own with this number (an embedded document)
             return _Found("ambiguous", "local_numbering", candidates=distinct)

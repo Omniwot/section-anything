@@ -509,3 +509,20 @@ def test_a_document_named_after_a_dangling_of_is_unclear():
     assert [(r["text"], r["status"], r["reason"]) for r in refs] == [
         ("clause 5", "unresolved", "target_document_unclear"), ("Schedule 1", "external", "named_document"),
         ("Schedule 2", "external", "named_document")]
+
+
+def test_a_dash_that_opens_a_list_is_not_a_range_and_range_ends_match():
+    assert mentions("In subsection (2)—\n(a) a bank is x") == [("subsection", False, [(("2",), None)])]
+    assert mentions("under subsections (2)–(4) and paragraphs (a)-(c)") == [
+        ("subsection", True, [(("2",), ("4",))]), ("paragraph", True, [(("a",), ("c",))])]
+    assert mentions("under subsection (2) to (b)") == [("subsection", False, [(("2",), None)])]
+
+
+def test_a_number_in_another_annex_is_not_meant_without_naming_it():
+    secs = [sec("1", "Aims", 1), sec("Annex A", "Method", 1), sec("", "Design", 2, "Section 2 gives detail; so does Section 1."),
+            sec("Annex B", "Results", 1), sec("2", "Tables", 2), sec("3", "Charts", 2, "Section 2 has the tables. See Annex A.")]
+    assert [(r["source"], r["text"], r["status"], r["reason"], r["targets"]) for r in find_references(secs)] == [
+        (2, "Section 2", "unresolved", "no_such_number", []), (2, "Section 1", "resolved", None, [0]),
+        (5, "Section 2", "resolved", None, [4]), (5, "Annex A", "resolved", None, [1])]
+    # "paragraph 3" in an annex whose text never says "this paragraph" is not pinned to the annex
+    assert links([*secs[:2], sec("", "Design", 2, "See the Terms of Reference, paragraph 3.")]) == [("paragraph 3", "unresolved", [])]
