@@ -360,7 +360,7 @@ Each reference is a dict (`section_anything.Reference`):
 | `kind` | `single`, `range`, or `relative` (read from where it stands: "this Part", "subsection (2)") |
 | `label`, `number` | the structural word (`"section"`, `"schedule"`, `"paragraph"`) and the number as written, list members and ranges filled in: `"12(3)(b)"`, `"4 to 7"` |
 | `status` | `resolved`, `ambiguous`, `unresolved` or `external` |
-| `reason` | why it is not a plain link: `several_candidates`, `local_numbering`, `no_such_number`, `no_such_label`, `no_enclosing_label`, `external_context`, `quoted_text`, `target_document_unclear`, `direction_mismatch`, `range_out_of_order`, `named_document`, `citation`; `target_deeper_than_tree` on a partial link |
+| `reason` | why it is not a plain link: `several_candidates`, `local_numbering`, `no_such_number`, `no_such_title`, `no_such_label`, `no_enclosing_label`, `external_context`, `quoted_text`, `target_document_unclear`, `direction_mismatch`, `range_out_of_order`, `named_document`, `citation`; `target_deeper_than_tree` on a partial link |
 | `targets` | resolved: the target section's index; for a range every covered section, in order |
 | `range_start`, `range_end` | range: the sections of its two ends |
 | `partial`, `remainder` | the exact target is deeper than the tree ("section 12(3)(a)" where the tree stops at 12): `targets` is the nearest section that exists and `remainder` the rest of the path, `"(3)(a)"` |
@@ -376,9 +376,16 @@ Each reference is a dict (`section_anything.Reference`):
   is in; "subsection (2)" and "paragraph (b)" are inside the referring section (a partial link to
   it, unless the tree has sections numbered "(2)"); "paragraph 3 of Schedule 2" and "section 4 of
   this Part" are looked up inside that division only.
-- **Another document is never linked.** "section 5 of the 1998 Act", "Section 3.1 of [RFC7230]"
-  and "Article 6 of Regulation (EU) 2016/679" are `external`; "of this Act", "of this Agreement",
-  "hereof" and the document's own title mark a reference as this document's.
+- **Another document is never linked.** "section 5 of the 1998 Act", "Section 3.1 of [RFC7230]",
+  "[RFC7230], Section 3.1", "Article 6 of Regulation (EU) 2016/679", "Section 2 of RFC 7841" and
+  'Section "Overview" in the Regex manual' are `external`, as is a reference whose "of" names
+  nothing readable ("Section 5.6 of )": a PDF can print a link's words elsewhere on the page). "of
+  this Act", "of this Agreement", "hereof", the document's own title and the name its running head
+  prints ("Section 4 of RFC 9716" inside RFC 9716) mark a reference as this document's.
+- **Read as printed.** Pieces of one printed line that the PDF draws apart are put back in order,
+  a word hyphenated at a line end ("see Sec-" / "tion 4.10") is joined, and a wrapped reference's
+  number alone on its line is read. A section named by its quoted title ('Section "Security
+  Considerations"') is looked up by title.
 - **Nothing is guessed, and nothing is dropped.** A number that several sections carry (numbering
   that restarts in each Part or Schedule) is resolved only when the text says which ("of Part 2"),
   or the reference stands in the body among its own run of numbers; otherwise it is `ambiguous` with

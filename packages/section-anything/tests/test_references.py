@@ -317,11 +317,17 @@ def test_a_stray_list_item_is_not_a_chapter():
 
 
 def test_a_numbered_list_in_the_referring_section_makes_the_number_ambiguous():
-    licence = "0. PREAMBLE\n1. DEFINITIONS\n2. COPYING\nYou may copy.\n3. QUANTITY\nSee section 2 and Section 2.1.\n4. CHANGES"
+    licence = ("0. PREAMBLE\n1. DEFINITIONS\n2. COPYING\nYou may copy.\n3. QUANTITY\nSee section 2 and Section 2.1.\n"
+               "4. CHANGES\n5. COMBINING")
     secs = [sec("1", "Intro", 1), sec("2", "Use", 1), sec("2.1", "Detail", 2), sec("Appendix A", "Licence", 1, licence)]
     refs = find_references(secs)
     assert [(r["text"], r["status"], r["reason"], r["candidates"]) for r in refs] == [
         ("section 2", "ambiguous", "local_numbering", [1]), ("Section 2.1", "resolved", None, [])]
+    # the steps of a calculation, or a short list, do not shadow the document's sections
+    steps = "Steps:\n1. u = hash(msg)\n2. q = map(u)\n3. p = clear(q)\n4. x = 1\n5. return p\nAs in Section 2."
+    assert links([*secs[:3], sec("Appendix A", "Method", 1, steps)]) == [("Section 2", "resolved", [1])]
+    assert links([*secs[:3], sec("Appendix A", "Notes", 1, "1. First\n2. Second\n3. Third\nSee Section 2.")]) == [
+        ("Section 2", "resolved", [1])]
 
 
 def test_qualifiers_scope_the_search_and_wrong_order_is_no_qualifier():
@@ -473,7 +479,8 @@ def test_cli_references(refs_pdf, capsys):
     first, last = data["references"][0], data["references"][-1]
     assert (first["text"], first["status"], first["kind"], first["page"], first["source_number"]) == (
         "Section 2", "resolved", "single", 1, "1")
-    assert first["target_sections"] == [{"index": 3, "number": "2", "label": None, "title": "Methods", "page_start": 2}]
+    assert first["target_sections"] == [{"index": 3, "number": "2", "label": None, "title": "Methods", "page_start": 2,
+                                         "number_read": "2"}]
     assert first["document_end"] - first["document_start"] == len("Section 2") == first["end"] - first["start"]
     assert (last["text"], last["status"], last["reason"], last["target_sections"]) == ("Section 9", "unresolved", "no_such_number", [])
     assert main([str(refs_pdf), "--format", "json", "-q"]) == 0
@@ -527,3 +534,56 @@ def test_a_number_in_another_annex_is_not_meant_without_naming_it():
         (5, "Section 2", "resolved", None, [4]), (5, "Annex A", "resolved", None, [1])]
     # "paragraph 3" in an annex whose text never says "this paragraph" is not pinned to the annex
     assert links([*secs[:2], sec("", "Design", 2, "See the Terms of Reference, paragraph 3.")]) == [("paragraph 3", "unresolved", [])]
+
+
+def test_a_section_named_by_its_quoted_title():
+    secs = [sec("1", "Scope", 1, 'See Section "Security Considerations" and Section “Overview” in the Regex manual. '
+                                 'Then Section "Syntax" of RFC 7285. Last, Section "Nothing Here".'),
+            sec("2", "Security Considerations", 1)]
+    assert [(r["text"], r["kind"], r["number"], r["status"], r["reason"], r["targets"]) for r in find_references(secs)] == [
+        ('Section "Security Considerations"', "single", '"Security Considerations"', "resolved", None, [1]),
+        ("Section “Overview”", "single", '"Overview"', "external", "named_document", []),
+        ('Section "Syntax"', "single", '"Syntax"', "external", "named_document", [])]  # "Nothing Here" heads nothing: not read
+
+
+def test_the_running_head_names_the_document():
+    secs = [sec("1", "Scope", 1, "See Section 2 of RFC 9999, RFC 9999, Section 2, Section 2 of RFC 7841 and Section 2 (Use) of RFC 7841."),
+            sec("2", "Use", 1)]
+    assert links(secs, own_names=["RFC 9999  Widgets  May 2026"]) == [
+        ("Section 2", "resolved", [1]), ("Section 2", "resolved", [1]), ("Section 2", "external", []), ("Section 2", "external", [])]
+    assert [status for _, status, _ in links(secs)] == ["external"] * 4  # without it, a named document is another one
+
+
+def test_a_name_that_is_missing_or_not_capitalised_after_of_is_another_document():
+    secs = contract("See clause 5 of ). Then clause 6 of draft-widget-terms, its clause 7. But clause 8 of which two parts matter, "
+                    "clause 4.e of the Trust Legal Provisions and clause 9 and Figure 2 of RFC 4187.")
+    assert [(r["text"], r["status"]) for r in find_references(secs)] == [
+        ("clause 5", "external"), ("clause 6", "external"), ("clause 7", "external"), ("clause 8", "resolved"),
+        ("clause 4.e", "external"), ("clause 9", "external")]
+
+
+def test_a_unit_word_alone_on_a_line_is_read_and_a_division_label_is_not():
+    secs = [sec("1", "Registry", 1, "Name\nSection 2\nOther\nSections 2 and 3\nPART 2\nChapter 3\nSECTION 3\nend"),
+            sec("2", "A", 1), sec("3", "B", 1)]
+    assert links(secs) == [("Section 2", "resolved", [1]), ("Sections 2", "resolved", [1]), ("3", "resolved", [2])]
+    # a document that writes "section 2" in its sentences: a capitalised "Section 2" alone is a label in a table
+    prose = "As section 2 says, under section 3, and by section 2 and in section 3, see section 2 again.\nSection 3\nUtilities"
+    assert [t for t, _, _ in links([sec("1", "Applied", 1, prose), *secs[1:]])] == ["section 2", "section 3", "section 2", "section 3", "section 2"]
+
+
+def test_a_number_printed_in_the_title_is_a_target():
+    secs = [sec("Appendix H", "Scripts", 1, "See Appendix H.1 and Section 8.1."), sec("", "H.1. Finding Z", 2),
+            sec("", "8.1 Suites", 1), sec("", "3D Printing", 1)]
+    assert links(secs) == [("Appendix H.1", "resolved", [1]), ("Section 8.1", "resolved", [2])]
+
+
+def test_pieces_join_hyphenated_words_and_keep_spans_sane():
+    text = "1 Intro\nas the delegations show (see Sec-\ntion 2) and in Appen-\ndix A."
+    secs = [{**sec("1", "Intro", 1), "text": text}, sec("2", "Method", 1), sec("Appendix A", "Tables", 1)]
+    lines, pos = [], 0
+    for line in text.split("\n"):
+        lines.append((pos, pos + len(line), 1))
+        pos += len(line) + 1
+    refs = find_references(secs, keep=[lines[1:], None, None])
+    assert [(r["text"], r["targets"]) for r in refs] == [("Section 2", [1]), ("Appendix A", [2])]
+    assert text[refs[0]["start"]:refs[0]["end"]] == "Sec-\ntion 2"

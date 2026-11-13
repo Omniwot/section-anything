@@ -26,6 +26,12 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
     exists, with the rest in `remainder`. Unresolved references stay in the list.
   - Headings, contents lists, running headers and footers and label lines are not read; quoted
     and amending text is reported, not linked.
+  - Read as printed: pieces of one printed line that a PDF draws apart (a link's words) are put
+    back in order, a keyword hyphenated at a line end is joined, a wrapped number alone on its line
+    is read, and a number printed in a heading's title ("H.1. Finding Z") is a target. The name in
+    the running head is the document's own ("Section 4 of RFC 9716" inside RFC 9716); a name that
+    is missing or not capitalised after "of" is another document's; a section can be named by its
+    quoted title.
   - `tree.references_from(i)` and `tree.references_to(i)` give a section's outgoing and incoming
     references. `to_dict(references=True)` / `to_json(references=True)` add `references` (new
     `Reference` type, in the JSON Schema as an optional key); `section-anything doc.pdf

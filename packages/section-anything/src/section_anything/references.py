@@ -141,6 +141,7 @@ BARE = re.compile(rf"^(?P<id>{_ID})\s*[.:—–-]?\s*$")
 PAREN = re.compile(r"^\((?P<id>\d{1,3}[A-Za-z]{0,3}|[a-zA-Z]{1,4})\)$")
 INSIDE = "()"  # the kind of a section numbered "(2)" or "(a)": a part of the provision it is under
 TITLE_LABEL = re.compile(r"^(?P<word>[^\W\d_]{3,})\s+(?P<id>\d+[A-Z]{0,3}|[IVXLC]+|[A-Z])\b(?!\.\d)")
+TITLE_NUMBER = re.compile(r"^(?P<id>(?:[A-Z]|\d{1,3})(?:\.\d{1,3})+)\.?\s+\S")  # dotted only: not "3D printing"
 CONTENTS_TITLE = re.compile(
     r"^\W*(?:(?:table of )?contents|list of [a-z ]{3,30}|arrangement of (?:sections|provisions|regulations)"
     r"|table of provisions)\W*$", re.I)
@@ -191,10 +192,11 @@ class Targets:
     and what the document calls the provisions of each run ("this section", "this paragraph")."""
 
     def __init__(self, sections: Sequence[dict[str, Any]], texts: Sequence[str] | None = None,
-                 skip: set[int] | None = None) -> None:
+                 skip: set[int] | None = None, own_names: Sequence[str] = ()) -> None:
         self.sections = sections
         self.n = len(sections)
         self.texts = list(texts or ())
+        self.own_names = {_key(n) for n in own_names if len(_key(n)) >= 4}  # what the running head calls the document
         self._self_words: dict[int, set[str]] = {}
         self.by_index: dict[int, Target] = {}
         self.by_key: dict[tuple[str | None, tuple[str, ...]], list[int]] = {}
@@ -269,6 +271,15 @@ class Targets:
                 out.append(m.end())
         return out
 
+    def own_name(self, name: str, whole: bool = False) -> bool:
+        """`name` is this document: every word of it is in the document's title (with `whole`, it is
+        the whole title), or it is printed in the running head ("RFC 9716" on every page of RFC 9716)."""
+        words = set(re.findall(r"\w+", name.lower())) - {"the", "of", "and", "for", "c"}
+        if words and (words == self.title_words if whole else words <= self.title_words):
+            return True
+        key = _key(name)
+        return len(key) >= 6 and any(key in own for own in self.own_names)
+
     def other_instrument(self, text: str) -> bool:
         """`text` names a dated instrument other than this document ("Immigration Act 1971 (c. 77)")."""
         m = INSTRUMENT.search(text)
@@ -328,11 +339,15 @@ class Targets:
             if m:
                 return self._kind_of(m.group("word")), _components(m.group("id") or "")
             return None, ()
-        m = TITLE_LABEL.match(str(sec.get("title") or ""))
+        title = str(sec.get("title") or "")
+        m = TITLE_LABEL.match(title)
         if m:  # the label is in the title: "Chapter 1 Introduction"
             kind = FORMS.get(m.group("word").lower())
             if kind is not None and (kind.role in ("container", "attachment") or kind.name == "chapter"):
                 return kind.name, _components(m.group("id"))
+        m = TITLE_NUMBER.match(title)
+        if m:  # the number is in the title: "H.1. Finding Z"
+            return None, _components(m.group("id"))
         return None, ()
 
     def _kind_of(self, word: str) -> str:
@@ -555,6 +570,11 @@ class Vocabulary:
         self.keyword = re.compile(rf"(?<![\w§¶-])(?:(?P<det>this|these|the)\s+)?(?P<kw>{alt})", re.I)
         heads = {t.comps[0] for t in targets.by_index.values() if t.comps}
         self.letter_heads = {h for h in heads if not h[0].isdigit()}
+        # How the document writes a unit word inside a sentence: "under section 5" or "in Section 5".
+        style: Counter[bool] = Counter()
+        for text in targets.texts:
+            style.update(m.group(1)[0].isupper() for m in MID_SENTENCE.finditer(text))
+        self.lower_case_units = style[False] >= 5 and style[False] >= 4 * style[True]
 
     def form(self, word: str) -> tuple[Kind, bool] | None:
         """(kind, plural) of a matched word, or None when its spelling rules it out ("part 2" in
@@ -605,11 +625,12 @@ class Mention:
     marker: str | None = None
     why: str | None = None
     direction: str | None = None  # "above" or "below"
+    title: str | None = None  # the section is named by a quoted title, not a number
 
 
 _SUB = r"\((?:\d{1,3}[A-Za-z]{0,3}|[a-z]{1,3}|[A-Z]\d{0,2}|[IVXLC]{1,5})\)"
 HEAD = re.compile(
-    r"(?P<num>\d{1,4}(?:[A-Z]{1,3}|[a-z](?![a-z]))?(?:\.\d{1,4}[A-Z]{0,2})*)(?![\w%])"
+    r"(?P<num>\d{1,4}(?:[A-Z]{1,3}|[a-z](?![a-z]))?(?:\.\d{1,4}[A-Z]{0,2})*(?:\.[a-z](?!\w))?)(?![\w%])"
     r"|(?P<let>[A-Z](?:\.\d{1,3})+)(?!\w)|(?P<rom>[IVXLC]{2,7})(?!\w)|(?P<one>[A-Z])(?!\w)")
 SUBS = re.compile(rf"(?:{_SUB})+")
 GAP = re.compile(r"[ \t]*\n?[ \t]*")
@@ -623,12 +644,23 @@ THE_TAIL = re.compile(r"\s*,?\s*(?:of|in|to)\s+the\s+(?P<w>[A-Z][a-z]+)\b(?!\s+(
 HERE_TAIL = re.compile(r"\s*,?\s+(?:above|below|hereof|herein|hereto|hereunder)\b", re.I)
 CITED_TAIL = re.compile(r"\s*,?\s*(?:of|in|to|from)\s+\[[^\]\n]{1,40}\]")
 NAMED_TAIL = re.compile(r"\s*,?\s*(?P<w>of|to),?\s+(?P<det>the|that|those|said|such|an?)\s+(?:said\s+)?")
-DIRECT_TAIL = re.compile(r"\s*,?\s*(?:of|to),?\s+(?=[A-Z][\w/.()-]*)(?!This\b|These\b|The\b)")
+DIRECT_TAIL = re.compile(r"\s*,?\s*(?:of|to),?\s+(?=[A-Z][\w/.()-]*)(?!This\b|These\b)")
+# "Section 5.6 of )": the name after "of" is not in the text (a PDF can print a link's words elsewhere on
+# the page), and "Section 3 of draft-x": a name that is not capitalised. Either way, another document.
+OF_NOTHING = re.compile(r"\s+of\s*(?=[).,;:\]\"“]|$)")
+THEIRS = re.compile(r"\b(?:its|their)\s+$")
+OF_OTHER = re.compile(r"\s+of\s+(?!(?:which|whom|each|all|both|any|some|its|their|our|it|them|those|these|this|that|the|a|an|said"
+                      r"|such|same|one|two|three|four|five)\b)[a-z]")
+ALSO_LISTED = re.compile(r"(?:\s*(?:,|,?\s*and|,?\s*or)\s+(?:Figures?|Tables?|Figs?\.|Equations?|Eqs?\.)\s+[\w.-]+)+")
+GLOSS = re.compile(r"\s*\([^)\n]{1,60}\)")
 DANGLING_TAIL = re.compile(r"\s+of,\s")  # "section 55 of, and Schedule 5 to, the 1992 Act"
-CITED_BEFORE = re.compile(r"(?:\[(?:\d[\d,\s–-]*|[A-Z][A-Za-z+.-]*\s?\d[\w.-]*)\]|\b[A-Z]{2,}[- ]?\d[\w./:-]*)\s*,?\s*\(?$")
-NAME_TOKEN = re.compile(r"\s*(?:(?:1[6-9]|20)\d\d|[A-Z][\w’'.-]*|\([^)\n]{1,30}\))")
+# A citation before the reference: "[RFC7230], Section 3.1" (a key in brackets, then a comma) or "RFC 7230, Section 3.1".
+CITED_BEFORE = re.compile(r"(?:\[[^\]\s]{1,40}\]\s*,|(?P<name>\b[A-Z]{2,}[- ]?\d[\w./:-]*)\s*,?)\s*\(?$")
+NAME_TOKEN = re.compile(r"\s*(?:(?:1[6-9]|20)\d\d|[A-Z](?:[\w’'/-]|\.(?=\w))*\.?|\([^)\n]{1,30}\))")
+NAME_NUMBER = re.compile(r"\s*\d(?:[\w/:-]|\.(?=\w))*")  # "RFC 7841", "ISO 9001:2015"
 NAME_JOIN = re.compile(r"\s*,?\s+(?:of|and|for|on|in|to|the|&|etc\.?)(?=\s+(?:[A-Z]|\())")
 PLAIN_NOUN = re.compile(r"(?:[a-z]+\s+){0,2}(?=(?:(?:1[6-9]|20)\d\d\s+)?[A-Z])")
+MID_SENTENCE = re.compile(r"(?<=[a-z,] )((?:[Ss]ection|[Cc]lause|[Aa]rticle|[Pp]aragraph|[Rr]ule|[Rr]egulation)s?) \d")
 LABEL_LINE = re.compile(r"[ \t]*(?:[:—–]|-\s)")
 
 
@@ -642,7 +674,7 @@ def detect(text: str, vocabulary: Vocabulary) -> list[Mention]:
         mention = _mention_at(text, m, vocabulary)
         if mention is None:
             continue
-        if _label_line(text, mention):  # a label with its title: the rest of the line is not read either
+        if _label_line(text, mention, vocabulary):  # a label with its title: the rest of the line is not read either
             end = text.find("\n", mention.end)
             pos = len(text) if end < 0 else end
             continue
@@ -651,9 +683,11 @@ def detect(text: str, vocabulary: Vocabulary) -> list[Mention]:
     return out
 
 
-def _label_line(text: str, mention: Mention) -> bool:
-    """The expression is a label, not a reference: alone on its line ("PART 5"), or opening a line
-    and followed by a title ("Chapter 3: Using libtool", "Schedule 12 — Taking control of goods")."""
+def _label_line(text: str, mention: Mention, vocab: Vocabulary) -> bool:
+    """The expression is a label, not a reference: a division's label alone on its line ("PART 5",
+    "Chapter 9"; a unit word alone, "Section 4.2", is a table cell and is read, unless it is
+    capitalised in a document that writes "section 4" in its sentences), or one opening a
+    line and followed by a title ("Chapter 3: Using libtool", "Schedule 12 — Taking control of goods")."""
     line_start = text.rfind("\n", 0, mention.start) + 1
     line_end = text.find("\n", mention.end)
     line_end = len(text) if line_end < 0 else line_end
@@ -661,7 +695,12 @@ def _label_line(text: str, mention: Mention) -> bool:
             or mention.plural or mention.items[0].to is not None:
         return False  # a label is one number; only a number may stand before it ("2007 CHAPTER 15")
     rest = text[mention.end:line_end]
-    return not rest.strip() or bool(LABEL_LINE.match(rest))
+    if LABEL_LINE.match(rest):
+        return True
+    word = text[mention.start:mention.end].split()[0]
+    heading_like = (mention.kind.role in ("container", "attachment") or mention.kind.name == "chapter" or word.isupper()
+                    or (word[0].isupper() and vocab.lower_case_units))
+    return not rest.strip() and heading_like  # "PART 5", "Chapter 9", "SECTION 3"; "Section 4.2" alone is a table cell
 
 
 def _mention_at(text: str, m: re.Match[str], vocab: Vocabulary) -> Mention | None:
@@ -680,7 +719,7 @@ def _mention_at(text: str, m: re.Match[str], vocab: Vocabulary) -> Mention | Non
         if first is not None and (m.group("kw").lower() not in ("s.", "ss.") or text[gap.end()].isdigit()):
             items.append(first)
     if not items:
-        return _bare_mention(text, m, kind, plural, det, vocab)
+        return _titled_mention(text, m, kind, plural, vocab) or _bare_mention(text, m, kind, plural, det, vocab)
     pos = items[-1].end
     while True:  # list members
         sep = LIST.match(text, pos)
@@ -695,9 +734,42 @@ def _mention_at(text: str, m: re.Match[str], vocab: Vocabulary) -> Mention | Non
         pos = nxt.end
     mention = Mention(start, pos, pos, kind, plural, det, items)
     _tail(text, mention, vocab)
-    before = text[max(0, start - 48):start]
-    if mention.marker is None and CITED_BEFORE.search(before):
-        mention.marker, mention.why = "external", "citation"
+    if mention.marker is None and THEIRS.search(text, max(0, start - 8), start):
+        mention.marker, mention.why = "external", "named_document"  # "RFC 7252 describes this in its Section 11.3"
+    cited = CITED_BEFORE.search(text[max(0, start - 48):start]) if mention.marker is None else None
+    if cited is not None:
+        if cited.group("name") and vocab.targets.own_name(cited.group("name")):
+            mention.marker = "own"  # "RFC 9176, Section 9.4" inside RFC 9176
+        else:
+            mention.marker, mention.why = "external", "citation"
+    return mention
+
+
+TITLED = re.compile(r"\s+[“\"](?P<title>[^”\"\n]{3,90})[”\"]")
+TITLED_IN = re.compile(r"\s*,?\s+(?:in|of)\s+(?:the\s+)?(?=[A-Z\[])")
+
+
+def _titled_mention(text: str, m: re.Match[str], kind: Kind, plural: bool, vocab: Vocabulary) -> Mention | None:
+    """A section named by its title in quotation marks: 'Section "Overview" in the Regex manual'
+    (another document's), 'Section "Security Considerations"' (looked up by title)."""
+    if plural or kind.role != "unit" or not m.group("kw")[0].isupper() or m.group("det"):
+        return None  # 'a section "Entitled XYZ"' and 'In this Chapter "landlord" means' are not references
+    t = TITLED.match(text, m.end("kw"))
+    if t is None:
+        return None
+    mention = Mention(m.start("kw"), t.end(), t.end(), kind, False, "", title=" ".join(t.group("title").split()))
+    tail = TITLED_IN.match(text, t.end())
+    if THIS_TAIL.match(text, t.end()):
+        mention.marker = "internal"
+    elif tail is not None:
+        end = _name_end(text, tail.end()) or tail.end()
+        if vocab.targets.own_name(text[tail.end():end], whole=True):
+            mention.marker = "own"
+        else:
+            mention.marker, mention.why = "external", "citation" if text[tail.end()] == "[" else "named_document"
+        mention.stop = end
+    elif not any(t.title_key == _key(mention.title or "") for t in vocab.targets.by_index.values()):
+        return None  # quoted words that are no heading of this document and name no other
     return mention
 
 
@@ -818,28 +890,15 @@ def _tail(text: str, mention: Mention, vocab: Vocabulary) -> None:
         if found is not None and found[0].role == "attachment" and found[0].name in vocab.targets.labelled:
             mention.scope, mention.stop = ("the", found[0].name), m.end()
             return
-    m = CITED_TAIL.match(text, pos)
-    if m is not None:
-        mention.marker, mention.why, mention.stop = "external", "citation", m.end()
-        return
-    m = NAMED_TAIL.match(text, pos)
-    if m is not None and (m.group("w") == "of" or wide):
-        plain = PLAIN_NOUN.match(text, m.end())
-        name_end = _name_end(text, plain.end()) if plain is not None else None
-        if plain is not None and name_end is not None:
-            again = m.group("det") != "the" or bool(re.search(r"\b(?:same|said|principal|former|latter)\b", plain.group()))
-            _named(text[plain.end():name_end], again, mention, vocab)
-            mention.stop = name_end
+    # "Section 3 and Figure 2 of RFC 4187", "Section 7.1 (RSAES-OAEP) of RFC 8017": the name comes after them
+    also = ALSO_LISTED.match(text, pos)
+    starts = [pos] if also is None else [also.end()]
+    gloss = GLOSS.match(text, starts[0])
+    if gloss is not None:
+        starts.append(gloss.end())
+    for at in starts:
+        if _document_tail(text, at, mention, vocab, wide):
             return
-    if DANGLING_TAIL.match(text, pos):
-        mention.marker, mention.why = "unclear", "target_document_unclear"
-        return
-    m = DIRECT_TAIL.match(text, pos)
-    if m is not None and ("of" in m.group() or wide):
-        name_end = _name_end(text, m.end()) or m.end()
-        _named(text[m.end():name_end], True, mention, vocab)
-        mention.stop = name_end
-        return
     m = HERE_TAIL.match(text, pos)
     if m is not None:
         word = m.group().strip(" ,\n\t").lower()
@@ -848,6 +907,42 @@ def _tail(text: str, mention: Mention, vocab: Vocabulary) -> None:
             mention.direction = word
         else:
             mention.marker = "internal"
+
+
+def _document_tail(text: str, pos: int, mention: Mention, vocab: Vocabulary, wide: bool) -> bool:
+    """A document named at `pos`: "of [RFC7230]", "of the 1998 Act", "of RFC 7841", "to, SGA 1979"."""
+    m = CITED_TAIL.match(text, pos)
+    if m is not None:
+        mention.marker, mention.why, mention.stop = "external", "citation", m.end()
+        return True
+    m = NAMED_TAIL.match(text, pos)
+    if m is not None and (m.group("w") == "of" or wide):
+        plain = PLAIN_NOUN.match(text, m.end())
+        name_end = _name_end(text, plain.end()) if plain is not None else None
+        if plain is not None and name_end is not None:
+            again = m.group("det") != "the" or bool(re.search(r"\b(?:same|said|principal|former|latter)\b", plain.group()))
+            _named(text[plain.end():name_end], again, mention, vocab)
+            mention.stop = name_end
+            return True
+    if DANGLING_TAIL.match(text, pos):
+        mention.marker, mention.why = "unclear", "target_document_unclear"
+        return True
+    m = DIRECT_TAIL.match(text, pos)
+    if m is not None and ("of" in m.group() or wide):
+        name_end = _name_end(text, m.end()) or m.end()
+        name = text[m.end():name_end]
+        if name.strip().lower() in FORMS:
+            mention.marker, mention.why = "unclear", "target_document_unclear"  # "of Schedule" with no number
+        elif vocab.targets.own_name(name, whole=True):
+            mention.marker = "own"
+        else:
+            mention.marker, mention.why = "external", "named_document"
+        mention.stop = name_end
+        return True
+    if OF_NOTHING.match(text, pos) or OF_OTHER.match(text, pos):
+        mention.marker, mention.why = "external", "named_document"
+        return True
+    return False
 
 
 def _holds(outer: Kind, inner: Kind, word: str) -> bool:
@@ -868,7 +963,7 @@ def _named(name: str, again: bool, mention: Mention, vocab: Vocabulary) -> None:
     Act): this one. One general word that is not in the title, or comes with "that" or "the same"
     ("of that Act", "of the Schedule" where no schedule was found): unclear. Any other name: another."""
     words = set(re.findall(r"\w+", name.lower())) - {"the", "of", "and", "for", "c"}
-    own = bool(words) and words <= vocab.targets.title_words
+    own = vocab.targets.own_name(name)
     plain = len(words) == 1 and not re.search(r"\d", name)
     if own and not again:
         mention.marker = "own"
@@ -886,6 +981,9 @@ def _name_end(text: str, pos: int) -> int | None:
     if m is None:
         return None
     end, words = m.end(), 1
+    number = NAME_NUMBER.match(text, end)
+    if number is not None and "\n" not in number.group() and not re.fullmatch(r"\s*(?:1[6-9]|20)\d\d", number.group()):
+        return number.end()  # a designation: "RFC 7841"
     while words < 16:
         year = bool(re.fullmatch(r"\s*\d{4}", m.group())) and words > 1
         j = NAME_JOIN.match(text, end)
@@ -932,6 +1030,7 @@ AMENDING_BEFORE = re.compile(r"\b(?:Omit|Repeal|omit|repeal)\s+$")
 NAMED_REACH = 800  # characters a named instrument stays the subject of the numbered references after it
 AMENDED = re.compile(r"\b(?:is|are|shall be|is hereby|are hereby)\s+(?:further\s+)?amended\b"
                      r"|\b(?:insert(?:ed)?|substitut(?:e|ed))\s*[—–-]|\b(?:insert|substitute)\s+“")
+LEANS = re.compile(r"[\s,;]*(?:and|or|and/or)?[\s,]*(?:in|see|also|under|to|by|with)?\s*")
 FULL_STOP = re.compile(r"\.\s+(?=[A-Z(“\"])")
 SENTENCE_END = re.compile(r"[.;]\s+(?=[A-Z(“\"])|\n\s*\(\w{1,4}\)\s")
 
@@ -968,15 +1067,16 @@ class _Resolver:
         return False
 
     def _local_numbers(self) -> set[str]:
-        """The numbers of a numbered list in the referring section's own text ("1. ...", "2. ...",
-        "3. ..." at line starts, three or more in a row): "section 3" there may mean the list's."""
-        found = sorted({int(n) for n in re.findall(r"(?m)^\s*(\d{1,3})[.)]\s+\S", self.text)})
+        """The numbers of a long numbered list of worded items in the referring section's own text
+        ("1. APPLICABILITY", "2. VERBATIM COPYING", ... at line starts, five or more in a row; not
+        the steps of a calculation): "section 3" there may mean the list's (an embedded licence)."""
+        found = sorted({int(n) for n in re.findall(r"(?m)^\s*(\d{1,3})[.)]\s+[A-Z][A-Za-z]", self.text)})
         out: set[str] = set()
         for k, n in enumerate(found):
             run = [n]
             while k + len(run) < len(found) and found[k + len(run)] == run[-1] + 1:
                 run.append(found[k + len(run)])
-            if len(run) >= 3:
+            if len(run) >= 5:
                 out.update(str(x) for x in run)
         return out
 
@@ -994,7 +1094,9 @@ class _Resolver:
             return "external_context"
         if self.last_external is not None and mention.start - self.last_external <= 200 \
                 and not SENTENCE_END.search(self.text, self.last_external, mention.start + 1):
-            return "external_context"
+            relative = not (mention.items and mention.items[0].head)
+            if relative or LEANS.fullmatch(self.text, self.last_external, mention.start):
+                return "external_context"  # "section 5 of the 1998 Act, subsection (2)", "... of the 1998 Act or section 7"
         if AMENDING.match(self.text, mention.stop) or AMENDING_BEFORE.search(self.text, max(0, mention.start - 12), mention.start):
             return "external_context"  # "after Schedule 3 insert", "in section 4, the words ... are repealed"
         cue = AMENDING_LATER.search(self.text, mention.stop, min(len(self.text), mention.stop + 300))
@@ -1050,6 +1152,11 @@ class _Resolver:
             if inner.status != "resolved":
                 return [_Found(inner.status, inner.reason, candidates=list(inner.candidates)) for _ in mention.items]
             scope = inner.targets[0]
+        if mention.title is not None:  # by title: the one section headed so
+            key = _key(mention.title)
+            named = self.t.distinct_all([i for i, t in self.t.by_index.items() if t.title_key == key])
+            return [_Found("resolved", targets=named) if len(named) == 1 else
+                    _Found("ambiguous", "several_candidates", candidates=named) if named else _Found("unresolved", "no_such_title")]
         if not mention.items:  # "this Part", "the Schedule"
             if mention.det == "this":
                 here = self.t.enclosing(self.source, kind.name)
@@ -1176,7 +1283,8 @@ class _Resolver:
                 return _Found("unresolved", "no_such_number")
             distinct = near_home
             first = t.by_index[distinct[0]]
-        if bare and depth == 1 and first.comps[0] in self.local and self.source not in distinct:
+        outside = home is not None or srun is None or all(t.by_index[c].run != srun for c in distinct)
+        if bare and depth == 1 and first.comps[0] in self.local and self.source not in distinct and outside:
             # the referring section has a numbered list of its own with this number (an embedded document)
             return _Found("ambiguous", "local_numbering", candidates=distinct)
         if len(distinct) == 1:
@@ -1223,23 +1331,44 @@ class _Body:
         k = max(bisect.bisect_right(self.starts, pos) - 1, 0)
         return self.raw[k] + (pos - self.starts[k]) if self.starts else pos
 
+    def span(self, start: int, end: int) -> tuple[int, int]:
+        """[start, end) of the read text as a range of the section's text. When the pieces it runs
+        over are not in the section's order (a row put back together), the range of its first piece."""
+        a, b = self.at(start), self.at(end - 1) + 1
+        if a < b <= a + 3 * (end - start) + 200:
+            return a, b
+        k = max(bisect.bisect_right(self.starts, start) - 1, 0)
+        nxt = self.starts[k + 1] - 1 if k + 1 < len(self.starts) else len(self.text)
+        return a, a + (min(end, nxt) - start)
+
     def page(self, pos: int) -> int | None:
         return self.pages[max(bisect.bisect_right(self.starts, pos) - 1, 0)] if self.pages else None
 
 
 def _body(text: str, pieces: Sequence[tuple[int, int, int | None]]) -> _Body:
+    """The pieces of `text` joined by newlines. A piece that ends in a hyphenated word ("see Sec-")
+    before one that starts in lower case ("tion 4.10") is joined to it without the hyphen."""
     parts, starts, raw, pages = [], [], [], []
     pos = 0
-    for a, b, page in pieces:
+    glue = False  # the piece before ended in a hyphen that was dropped
+    for k, (a, b, page) in enumerate(pieces):
         a, b = max(0, a), min(len(text), b)
         if b <= a:
             continue
+        if parts and not glue:
+            parts.append("\n")
+            pos += 1
+        nxt = pieces[k + 1] if k + 1 < len(pieces) else None
+        glue = (nxt is not None and b - a >= 3 and text[b - 1] == "-" and text[b - 2].isalpha()
+                and text[max(0, nxt[0]):nxt[1]][:1].islower())
+        if glue:
+            b -= 1
         starts.append(pos)
         raw.append(a)
         pages.append(page)
         parts.append(text[a:b])
-        pos += b - a + 1
-    return _Body("\n".join(parts), starts, raw, pages)
+        pos += b - a
+    return _Body("".join(parts), starts, raw, pages)
 
 
 def _heading_end(sec: dict[str, Any], text: str) -> int:
@@ -1308,7 +1437,8 @@ Review = Callable[[list[Reference], Sequence[dict[str, Any]]], list[Reference]]
 
 def find_references(sections: Sequence[dict[str, Any]], *,
                     keep: Sequence[Sequence[tuple[int, int, int | None]] | None] | None = None,
-                    skip: set[int] | None = None, review: Review | None = None) -> list[Reference]:
+                    skip: set[int] | None = None, own_names: Sequence[str] = (),
+                    review: Review | None = None) -> list[Reference]:
     """Every internal cross-reference in `sections`, in reading order (`Reference`).
 
     `sections` are section dicts (as in `SectionTree.sections` or `to_dict(text=True)`) with `text`:
@@ -1316,7 +1446,9 @@ def find_references(sections: Sequence[dict[str, Any]], *,
     leading heading line is not read. `keep[i]` lists the (start, end, page) pieces of section `i`'s
     text to read, for a caller that knows which lines are running headers or contents entries;
     `skip` holds sections that are neither read nor linked to (contents entries taken for sections).
-    Sections under a contents or list heading are left out as well.
+    Sections under a contents or list heading are left out as well. `own_names` are other names
+    the document goes by (what its running head prints, "RFC 9716"): "Section 4 of RFC 9716" is
+    then this document's, as "of the <title>" always is.
 
     Nothing is guessed: a reference whose number several sections carry is ``ambiguous`` with its
     candidates, one with no target is ``unresolved`` with a reason, and one to another document is
@@ -1334,7 +1466,7 @@ def find_references(sections: Sequence[dict[str, Any]], *,
         text = str(sec.get("text") or "")
         pieces = keep[i] if keep is not None and keep[i] is not None else [(_heading_end(sec, text), len(text), sec.get("page_start"))]
         bodies.append(_body(text, pieces))
-    targets = Targets(secs, [b.text for b in bodies], skip)
+    targets = Targets(secs, [b.text for b in bodies], skip, own_names)
     vocabulary = Vocabulary(targets)
     out: list[Reference] = []
     quoting: tuple[int, int] | None = None
@@ -1358,13 +1490,16 @@ def _reference(source: int, body: _Body, m: Mention, item: Item | None, found: _
     if item is not None:
         number = _written(item.path, item.head) + (f" to {_written(item.to, item.head)}" if item.to is not None else "")
     ends = found.candidates if is_range and found.status == "resolved" and len(found.candidates) == 2 else None
+    words = " ".join(body.text[start:end].split())
+    a, b = body.span(start, end)
+    ea, eb = body.span(m.start, m.end)
     return {
-        "source": source, "start": body.at(start), "end": body.at(end - 1) + 1,
-        "text": " ".join(body.text[start:end].split()),
-        "expression_start": body.at(m.start), "expression_end": body.at(m.end - 1) + 1,
+        "source": source, "start": a, "end": b,
+        "text": words,
+        "expression_start": ea, "expression_end": eb,
         "page": body.page(start),
-        "kind": "range" if is_range else "relative" if relative else "single",
-        "label": m.kind.name, "number": number,
+        "kind": "range" if is_range else "single" if m.title is not None else "relative" if relative else "single",
+        "label": m.kind.name, "number": f'"{m.title}"' if m.title is not None else number,
         "status": found.status, "reason": found.reason,
         "targets": list(found.targets),
         "candidates": list(found.candidates) if found.status == "ambiguous" else [],
@@ -1393,13 +1528,67 @@ def tree_references(tree: Any, review: Review | None = None) -> list[Reference]:
     skip: set[int] = set()
     for k, (sec, res) in enumerate(zip(tree.sections, tree.resolved, strict=True)):
         stop = starts[k + 1] if k + 1 < len(starts) else len(lines)
-        seg = [ln for ln in lines[res["first_line"]:stop] if ln.i not in unread]
+        seg = []
+        for ln in lines[res["first_line"]:stop]:
+            # A wrapped reference's number alone on its line ("... as described in Section" / "5.5.") looks
+            # like a page number to the furniture rules: it is read when the line before ends in the word.
+            wrapped = (ln.i in unread and ln.i not in listed and seg and seg[-1].page == ln.page
+                       and WRAPPED_NUMBER.match(ln.text.strip()) and seg[-1].text.split()[-1:] != []
+                       and seg[-1].text.split()[-1].lower() in FORMS)
+            if ln.i not in unread or wrapped:
+                seg.append(ln)
         if res["first_line"] in listed:
             skip.add(k)
         if "front_matter" not in sec["flags"] and seg:
             seg = seg[max(heading_lines(seg, heading_text(sec)), 0):]
+        seg = _rows(seg)
         keep.append([(ln.start - sec["start"], ln.end - sec["start"], ln.page) for ln in seg])
-    return find_references(sections, keep=keep, skip=skip, review=review)
+    heads: Counter[str] = Counter()
+    for i in furniture_of(ext):
+        heads[" ".join(lines[i].text.split())] += 1
+    often = max(3, len(ext.pages) // 3)  # printed on a third of the pages or more: the running head
+    own = [text for text, n in heads.items() if n >= often]
+    return find_references(sections, keep=keep, skip=skip, own_names=own, review=review)
+
+
+WRAPPED_NUMBER = re.compile(r"^(?:\d{1,3}|[A-Z])(?:\.\d{1,3})*(?:\([0-9a-z]{1,3}\))*[.,;:)]*$")
+
+
+def _rows(lines: list[Any]) -> list[Any]:
+    """`lines` with the pieces of one printed line put back in order. A PDF can draw a line in
+    several pieces (a link's words apart from the sentence around them), and the extractor can then
+    return them out of order: "... See" / "of [RFC2330]" / "for the definition" / "Section 11.3".
+    Pieces on the same baseline that touch end to start are one row, read left to right at the
+    place of the piece that came first. Columns stay apart: there is a gutter between them."""
+    rows: dict[tuple[int, int], list[int]] = {}
+    for k, ln in enumerate(lines):
+        rows.setdefault((ln.page, round(ln.y0)), []).append(k)
+    chain_of: dict[int, list[int]] = {}
+    for members in rows.values():
+        if len(members) < 2:
+            continue
+        members.sort(key=lambda k: lines[k].x0)
+        chain = [members[0]]
+        for k in members[1:]:
+            prev, ln = lines[chain[-1]], lines[k]
+            touching = -0.3 * ln.size <= ln.x0 - prev.x1 <= 1.0 * ln.size and abs(ln.size - prev.size) <= 0.5
+            if touching and abs(ln.y0 - prev.y0) <= 0.2 * ln.size:
+                chain.append(k)
+            else:
+                chain = [k]
+                continue
+            for j in chain:
+                chain_of[j] = chain
+    out: list[Any] = []
+    done: set[int] = set()
+    for k in range(len(lines)):
+        if k in done:
+            continue
+        for j in chain_of.get(k, [k]):
+            if j not in done:
+                done.add(j)
+                out.append(lines[j])
+    return out
 
 
 def referenced_sections(references: Sequence[Reference], sources: Sequence[int], limit: int) -> list[tuple[int, list[int]]]:
@@ -1426,7 +1615,7 @@ def reference_records(tree: Any) -> list[dict[str, Any]]:
     """`tree.references()` with each target written out, for reading without the tree: every
     record also has `source_number`, `source_title`, `document_start` and `document_end` (the
     reference's character range in `tree.text`), and `target_sections` and `candidate_sections`,
-    lists of ``{"index", "number", "label", "title", "page_start"}`` (`label` is the structural
+    lists of ``{"index", "number", "label", "title", "page_start", "number_read"}`` (`label` is the structural
     word of the target's heading, "schedule" for "SCHEDULE 1", or None for a bare number). What
     ``section-anything FILE.pdf --references`` prints."""
     sections = tree.sections
@@ -1435,7 +1624,9 @@ def reference_records(tree: Any) -> list[dict[str, Any]]:
     def described(i: int) -> dict[str, Any]:
         sec = sections[i]
         label = labels[i].kind if i in labels and labels[i].kind != INSIDE else None
-        return {"index": i, "number": sec["number"], "label": label, "title": sec["title"], "page_start": sec["page_start"]}
+        read = ".".join(labels[i].comps).upper() if i in labels and labels[i].kind != INSIDE else ""
+        return {"index": i, "number": sec["number"], "label": label, "title": sec["title"], "page_start": sec["page_start"],
+                "number_read": read}  # the number as the resolver read it ("H.1" from a title "H.1. Finding Z")
 
     out = []
     for ref in tree.references():
