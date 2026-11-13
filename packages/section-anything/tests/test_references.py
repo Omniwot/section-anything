@@ -474,6 +474,7 @@ def test_cli_references(refs_pdf, capsys):
     assert (first["text"], first["status"], first["kind"], first["page"], first["source_number"]) == (
         "Section 2", "resolved", "single", 1, "1")
     assert first["target_sections"] == [{"index": 3, "number": "2", "label": None, "title": "Methods", "page_start": 2}]
+    assert first["document_end"] - first["document_start"] == len("Section 2") == first["end"] - first["start"]
     assert (last["text"], last["status"], last["reason"], last["target_sections"]) == ("Section 9", "unresolved", "no_such_number", [])
     assert main([str(refs_pdf), "--format", "json", "-q"]) == 0
     assert "references" not in json.loads(capsys.readouterr().out)  # unchanged without the flag

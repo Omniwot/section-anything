@@ -3,6 +3,41 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Added
+
+- **Internal cross-references: `tree.references()` and `find_references()`.** Phrases in a section's
+  text that point at another part of the same document ("see Section 4.2", "subject to clause
+  12(3)", "paragraphs (a) to (c)", "Appendix B", "this Part") are found by a small grammar and each
+  is linked to the section it names. Rules only (new module `section_anything.references`): no
+  model, no new dependency, the same result every time. Detection (`detect`: the expression, its
+  character span, its list members, range ends and nested path) is separate from resolution.
+  - The vocabulary is the document's own: the labels its headings carry ("Part 2", "SCHEDULE 1",
+    "Lesson 3") and its bare numbering, which the unit words (section, clause, article, paragraph,
+    chapter; "Sec.", "§", "ss.") refer to. No rule depends on the type of document.
+  - Lists give one link per member; a range has its two ends (`range_start`, `range_end`) and
+    every covered section in `targets`; relative references ("this Part", "subsection (2)",
+    "paragraph 3 of Schedule 2") are resolved from the referring section outwards.
+  - Every reference has a `status`: `resolved`, `ambiguous` (several sections carry the number:
+    `candidates`, never the first match), `unresolved` (with a `reason` such as `no_such_number`)
+    or `external` ("section 5 of the 1998 Act", "Section 3.1 of [RFC7230]": never linked). A path
+    deeper than the tree ("section 12(3)(a)") is a `partial` link to the nearest section that
+    exists, with the rest in `remainder`. Unresolved references stay in the list.
+  - Headings, contents lists, running headers and footers and label lines are not read; quoted
+    and amending text is reported, not linked.
+  - `tree.references_from(i)` and `tree.references_to(i)` give a section's outgoing and incoming
+    references. `to_dict(references=True)` / `to_json(references=True)` add `references` (new
+    `Reference` type, in the JSON Schema as an optional key); `section-anything doc.pdf
+    --references` prints them as JSON with each target's number, label and title.
+  - Optional expansion, off by default: `tree.chunks(expand_references=N, reference_chars=500)`
+    and `chunk_sections(...)` list up to N referenced sections on each chunk (`Chunk.referenced`),
+    and the MCP tool `read_sections(..., referenced=N, referenced_max_chars=2000)` returns them
+    beside the requested sections.
+  - Additive: the default output of `to_dict()`, `to_json()`, `chunks()`, the command line and the
+    MCP tools is unchanged (`Chunk` gains a `referenced` field, empty unless asked for). English
+    wording only; not yet measured against a ground truth, so no accuracy figure is given.
+
 ## 0.1.11 (unreleased)
 
 ### Changed

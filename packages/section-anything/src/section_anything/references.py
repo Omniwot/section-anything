@@ -11,8 +11,9 @@ Two stages, kept apart:
   word ("section", "Schedule", "§"), its items (a single number, the members of a list, a range with
   its two ends, a nested path such as 12(3)(a)(ii), or a relative path such as "(2)" after
   "subsection"), a qualifier ("of Schedule 2", "of this Part") and what the words around it say about
-  the document meant ("of this Act", "above": this one; "of the 1998 Act", "of [RFC7230]": another).
-- **Resolution** (`resolve`) maps each item to a section of the tree, or says why it did not.
+  the document meant ("of this Act", "hereof": this one; "of the 1998 Act", "of [RFC7230]": another).
+- **Resolution** (`find_references`, which runs both stages) maps each item to a section of the
+  tree, or says why it did not.
 
 The vocabulary is the document's own (`Vocabulary`): the labels its headings carry ("Part 2",
 "SCHEDULE 1", "Annexe IV", "Lesson 3") and its bare numbering ("4.2", "12"), which the unit words
@@ -25,10 +26,15 @@ Every reference gets a status, and nothing is dropped:
   tree ("section 12(3)(a)" where the tree stops at 12): the link is to the nearest section that
   exists and `remainder` holds the rest of the path.
 - ``ambiguous``: several sections carry the number and nothing in the text says which
-  (`candidates`, nearest first). Never the first match.
-- ``unresolved``: no target, with `reason` (``no_such_number``, ``no_such_label``,
-  ``external_context``, ``quoted_text``, ``target_document_unclear``, ``range_out_of_order``, ...).
-- ``external``: the words around it name another document; never linked.
+  (`candidates`, nearest first; ``several_candidates``), or the referring section has a numbered
+  list of its own with that number (``local_numbering``). Never the first match.
+- ``unresolved``: no target, with `reason`: ``no_such_number``, ``no_such_label`` (the document
+  has no heading of that kind), ``no_enclosing_label`` ("this Part" outside every Part),
+  ``external_context`` (amending text, or another document was named last), ``quoted_text``,
+  ``target_document_unclear`` ("of that Act"), ``direction_mismatch`` ("section 9 above", but 9
+  comes later), ``range_out_of_order``.
+- ``external``: the words around it name another document (``named_document``, ``citation``);
+  never linked.
 
 Text in headings, contents lists and running headers and footers is not read: `SectionTree.references`
 leaves those lines out, and a line that only prints a label ("Chapter 3: Using libtool") is skipped.
@@ -1012,7 +1018,7 @@ class _Resolver:
         inner: _Found | None = None
         if mention.of is not None:
             out.extend(self.resolve(mention.of))
-            inner = out[-1][2] if len(mention.of.items) == 1 else _Found("unresolved", "qualifier_is_a_list")
+            inner = out[-1][2]  # the qualifier has one item (`_tail`)
         if mention.marker == "external":
             found = [_Found("external", mention.why) for _ in mention.items or [None]]
             self.last_external = mention.stop
@@ -1042,8 +1048,7 @@ class _Resolver:
                         for _ in mention.items or [None]]
         elif inner is not None:
             if inner.status != "resolved":
-                return [_Found(inner.status, inner.reason or "qualifier_" + inner.status, candidates=list(inner.candidates))
-                        for _ in mention.items]
+                return [_Found(inner.status, inner.reason, candidates=list(inner.candidates)) for _ in mention.items]
             scope = inner.targets[0]
         if not mention.items:  # "this Part", "the Schedule"
             if mention.det == "this":
@@ -1419,7 +1424,8 @@ def referenced_sections(references: Sequence[Reference], sources: Sequence[int],
 
 def reference_records(tree: Any) -> list[dict[str, Any]]:
     """`tree.references()` with each target written out, for reading without the tree: every
-    record also has `source_number`, `source_title`, and `target_sections` and `candidate_sections`,
+    record also has `source_number`, `source_title`, `document_start` and `document_end` (the
+    reference's character range in `tree.text`), and `target_sections` and `candidate_sections`,
     lists of ``{"index", "number", "label", "title", "page_start"}`` (`label` is the structural
     word of the target's heading, "schedule" for "SCHEDULE 1", or None for a bare number). What
     ``section-anything FILE.pdf --references`` prints."""
@@ -1434,7 +1440,9 @@ def reference_records(tree: Any) -> list[dict[str, Any]]:
     out = []
     for ref in tree.references():
         src = sections[ref["source"]]
+        at = int(src.get("start") or 0)
         out.append({**ref, "source_number": src["number"], "source_title": src["title"],
+                    "document_start": at + ref["start"], "document_end": at + ref["end"],
                     "target_sections": [described(i) for i in ref["targets"]],
                     "candidate_sections": [described(i) for i in ref["candidates"]]})
     return out
