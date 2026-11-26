@@ -665,7 +665,10 @@ The table is release 0.1.11, run end to end from the PDFs on 13 November 2026 (o
 | Docling 2.140 (heading hierarchy on; measured October 2026) | 905 | 49.4 |
 
 On these papers `quick` is 1.9 points ahead of `standard` (95% CI +1.2 to +2.6), and `standard` is 1.9
-lower than its October run (95% CI −2.5 to −1.3); which release caused that is not isolated.
+lower than its October run (95% CI −2.5 to −1.3). The cause is how 0.1.11 reads section titles from the
+printed line (paragraph text left in run-in titles, wrapped titles cut, ligatures, number dots; research
+finding F145). 0.1.12 fixes the first three: re-scored at no cost on the saved outputs, `standard` gains 0.83
+on these papers (95% CI +0.64 to +1.03). The scores above are 0.1.11's.
 
 Before 0.1.11 this table read `standard` 70.0 (October), `quick` 68.0 (release 0.1.2) and `free` 60.0
 (release 0.1.5), on text extracted by earlier releases. 0.1.1 found the abstract's heading (journals often set it
