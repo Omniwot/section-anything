@@ -243,16 +243,18 @@ def _halves(ext: Extraction, a: int, b: int) -> list[tuple[int, int]] | None:
 
 def _proposals(ext: Extraction, secs: list[TextSection]) -> list[RawSection]:
     """The model's section starts with the number, printed title and start marker read from each start line as
-    Free reads a heading (`headings_at`: number split off, wrapped lines and a bare label's title line joined).
+    Free reads a heading (`headings_at`: number split off, wrapped lines and a bare label's title line joined), and
+    the title the result shows (`shown_title`: a run-in heading cut before its paragraph, a wrapped title completed).
     A section with no printed heading keeps the model's title (none given: the line's). The marker is the printed heading, so the pipeline places the start on that line."""
     heads = headings_at(ext, [s.start_line for s in secs])
     out = []
     for s in secs:
-        line, number, printed_title, marker = heads.get(s.start_line, (s.start_line, "", "", ""))
+        line, number, printed_title, marker, shown = heads.get(s.start_line, (s.start_line, "", "", "", ""))
         title = s.title.strip() if not s.title_from_text else ""
         out.append(RawSection(
             title=title or printed_title, level=s.level, number=number.strip(),
             start_marker=marker[:160], start_line=line, title_from_text=s.title_from_text or not title,
+            shown_title=shown if not title and shown != printed_title else None,
         ))
     return out
 

@@ -138,7 +138,7 @@ def level_map(free: list[dict], model: list[dict]) -> dict[int, int]:
 
 def as_raw(sec: dict, level: int) -> RawSection:
     return RawSection(title=sec["title"], level=level, number=sec["number"], start_marker=sec["start_marker"],
-                      start_line=sec["first_line"])
+                      start_line=sec["first_line"], shown_title=sec.get("shown_title"))
 
 
 ASK_SYSTEM = """You check section headings a first reading of a document left out.

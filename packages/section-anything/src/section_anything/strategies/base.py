@@ -21,6 +21,9 @@ class RawSection:
     start_line: int | None = None  # global line index hint
     title_from_text: bool = True
     flags: list[str] = field(default_factory=list)  # passed on to the resolved section
+    # The title as the result writes it, when it differs from `title` (a run-in heading cut before its paragraph, a
+    # wrapped title completed: `rules._finish_title`). The pipeline's checks read `title`; the result shows this.
+    shown_title: str | None = None
 
 
 @dataclass

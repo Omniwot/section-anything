@@ -42,6 +42,7 @@ from section_anything.strategies.base import Context, RawSection, Strategy
 from section_anything.strategies.llm_text import LlmReviewStrategy, LlmTextStrategy
 from section_anything.strategies.rules import RulesStrategy
 from section_anything.structure import Toc, toc_of
+from section_anything.titles import tidy_title
 
 FRONT_MATTER_MIN_CHARS = 300
 
@@ -185,6 +186,7 @@ def resolve(raw: list[RawSection], ext: Extraction, loc: Locator, toc: Toc | Non
                 "end_agrees": end_agrees,
                 "title_verified": title_ok,
                 "flags": flags,
+                "shown_title": r.shown_title,  # internal: replaces `title` when `run` returns (`_tidy`)
             }
         )
     return out, {"dropped": dropped, "toc_lines": len(toc.lines)}
@@ -192,7 +194,9 @@ def resolve(raw: list[RawSection], ext: Extraction, loc: Locator, toc: Toc | Non
 
 def finish(raw: list[RawSection], ext: Extraction, loc: Locator) -> list[dict]:
     """Resolve proposals into sections (no metrics); used for replays."""
-    return resolve(raw, ext, loc)[0]
+    sections = resolve(raw, ext, loc)[0]
+    _tidy(sections)
+    return sections
 
 
 def _rate(xs: list[bool | None]) -> float | None:
@@ -273,7 +277,19 @@ async def run(
     if not strategy.uses_llm:
         annotate(sections, ext)  # Free's own evidence for each heading; mode "auto" decides on it
     extra["possible_misses"] = possible_misses(sections, ext, unresolved, model=strategy.uses_llm)
+    _tidy(sections)
     return raw, sections, metrics(sections, ext, usage, time.monotonic() - t0, extra)
+
+
+def _tidy(sections: list[dict]) -> None:
+    """The titles as the result writes them, the same in every mode (`titles`): the title as shown
+    (`RawSection.shown_title`: a run-in heading cut, a wrapped title completed) with its ligatures spelled out.
+    Numbers stay as printed. Done last, so that every check before reads the headings as before."""
+    for sec in sections:
+        shown = sec.pop("shown_title", None)
+        if shown and sec.get("title_from_text", True) and "front_matter" not in sec["flags"]:
+            sec["title"] = shown
+        sec["title"] = tidy_title(sec["title"])
 
 
 async def free_sections(ext: Extraction, settings: Settings | None = None) -> list[dict]:

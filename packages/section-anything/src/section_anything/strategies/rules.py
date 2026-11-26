@@ -15,6 +15,7 @@ from section_anything.extract import Extraction, Line
 from section_anything.outline_check import LETTER_SPACED
 from section_anything.strategies.base import Context, RawSection, Strategy
 from section_anything.structure import NUMBER_ALONE, TOC_TITLE, furniture_of, listing_of, outline_backbone, split_number, toc_of
+from section_anything.titles import run_in_end
 
 NUMBERING = re.compile(
     r"^(?P<num>(?:chapter|part|section|appendix|article|annex|unit|lesson)\s+[\dA-Z]+[.:]?"
@@ -1332,6 +1333,90 @@ def _title_line(cands: list[tuple[Line, str, str]]) -> int | None:
     return 0 if cands[0][0].size >= max(ln.size for ln, _, _ in cands[1:]) + 1.0 else None
 
 
+def _next_line(ext: Extraction, ln: Line, side: set[int]) -> Line | None:
+    """The line after `ln` in reading order, past the side notes."""
+    j = ln.i + 1
+    while j < len(ext.lines) and j in side:
+        j += 1
+    return ext.lines[j] if j < len(ext.lines) else None
+
+
+def _last_of(ext: Extraction, first: Line, text: str, side: set[int]) -> Line:
+    """The last line of a heading joined by `_merge_wrapped` (first line `first`, its lines joined by "\\n")."""
+    ln, need = first, text.count("\n")
+    while need and (nx := _next_line(ext, ln, side)) is not None:
+        ln, need = nx, need - 1
+    return ln
+
+
+def _goes_on(a: Line, b: Line) -> bool:
+    """`b` is the next line of `a`'s text block: same page, about `a`'s size, set right under it."""
+    return b.page == a.page and abs(b.size - a.size) <= 0.5 and 0.5 * a.size < a.y0 - b.y0 <= WRAP_LEADING * max(a.size, 1.0)
+
+
+def _finish_title(ext: Extraction, last: Line, title: str, stop: set[int], side: set[int], body: float,
+                  height: int = 1) -> str:
+    """A heading's title (its last line `last`) cut where a run-in heading's paragraph starts, or completed with
+    the lines its title wraps onto.
+
+    Run-in: on its last line the title runs on into the paragraph after a sentence end (`titles.run_in_end`:
+    "Xibor rates, OIS rates and spot multiplicative spreads. The underlying quantities of"), and the line goes on
+    into a line of body weight right under it: the title is cut before that sentence end. A title whose line ends
+    at the sentence, or that stops at a line in another style, is not cut ("Experiment and theory. A comparison"
+    alone on its line).
+
+    Wrapped: a title (`height` lines so far) that has not ended (no closing ".", "?" or "!") takes the lines set right under it in its
+    size, weight and slant (at most `WRAPPED_MAX` lines in all), even when Free does not read them as heading
+    lines ("Both bounds of price of anarchy; the retailer is the leader" / "in pull serial supply chain"). It stops
+    at a line in body type (body size, regular, upright), at a numbered line or a caption, at a line in `stop`
+    (another heading), at a line much wider than the title's last line ("Abstract" over its first paragraph) or with
+    fewer than three letters (maths, a table's unit), and it
+    takes nothing when the lines in its style run on past that limit (a paragraph set in the heading's style) or
+    when the title is a theorem's run-in label ("Lemma 2. Suppose that ...") or has fewer letters than other
+    characters (`_few_letters`)."""
+    nx = _next_line(ext, last, side)
+    # Where the last line's text starts in the title (a one-line title is all its last line).
+    line_start = 0 if height == 1 else title.rfind(last.text.strip()[:20]) if last.text.strip() else -1
+    if nx is not None and nx.i not in stop and not nx.bold and _goes_on(last, nx) and line_start >= 0:
+        cut = run_in_end(title, line_start)
+        if cut is not None:
+            return title[:cut].rstrip()
+    if (title.rstrip().endswith((".", "?", "!")) or THEOREM.match(title) or _few_letters(title, None)
+            or not title.rstrip().endswith(last.text.strip()[-12:])):
+        # Ended; a theorem's run-in label (the statement after it is no title); maths or a table cell; or cut
+        # short on its line.
+        return title
+
+    def body_type(ln: Line) -> bool:
+        return abs(ln.size - body) <= 0.5 and not ln.bold and not ln.italic
+
+    def same_style(a: Line, b: Line) -> bool:
+        return b.size == a.size and b.bold == a.bold and b.italic == a.italic and _goes_on(a, b)
+
+    def wider(b: Line) -> bool:  # a title's next line is no wider than its line before ("Abstract" over a paragraph)
+        return (b.x1 - b.x0) > 1.3 * (last.x1 - last.x0) + last.size
+
+    if body_type(last):
+        return title
+    def own_line(ln: Line) -> bool:  # a line that is not part of a title before it
+        text = ln.text.strip()
+        return (ln.i in stop or sum(c.isalpha() for c in text) < 3 or wider(ln)
+                or bool(NUMBERING.match(text) or CAPTION.match(text)))
+
+    taken, cur = [], last
+    room = WRAPPED_MAX - height
+    while (nx := _next_line(ext, cur, side)) is not None and same_style(cur, nx) and not own_line(nx):
+        if len(taken) >= room:
+            return title  # the style runs on: a paragraph set in the heading's style, not a wrapped title
+        taken.append(nx)
+        cur = nx
+        if nx.text.strip().endswith((".", "?", "!")):
+            break
+    if not taken:
+        return title
+    return " ".join([title.rstrip(), *(ln.text.strip() for ln in taken)])
+
+
 def _heading_parts(ext: Extraction, ln: Line, num: str, text: str, side: set[int], body: float) -> tuple[str, str, str]:
     """A merged heading (`_merge_wrapped`: first line `ln`, numbering `num`, its lines joined by "\\n") as Free
     reports it: (number, title without the number, the heading as printed for the start marker)."""
@@ -1353,9 +1438,17 @@ def _heading_parts(ext: Extraction, ln: Line, num: str, text: str, side: set[int
     return num, title, marker
 
 
-def headings_at(ext: Extraction, starts: list[int]) -> dict[int, tuple[int, str, str, str]]:
+def _shown_title(ext: Extraction, ln: Line, text: str, title: str, stop: set[int], side: set[int], body: float) -> str:
+    """The title of a merged heading (first line `ln`, its lines `text` joined by "\\n", its title as
+    `_heading_parts` reads it) as the result shows it (`_finish_title`; `stop`: the lines that open headings)."""
+    if not title:
+        return title
+    return _finish_title(ext, _last_of(ext, ln, text, side), title, stop, side, body, text.count("\n") + 1)
+
+
+def headings_at(ext: Extraction, starts: list[int]) -> dict[int, tuple[int, str, str, str, str]]:
     """Free's reading of the headings that open on the lines `starts` (a model's section starts): {line: (the
-    heading's first line, number, title, the heading as printed)}.
+    heading's first line, number, title, the heading as printed, the title as the result shows it)}.
 
     A line's number is split off its title as Free splits it, and the heading takes the lines Free joins with it
     (`_merge_wrapped`): a title that wraps onto Free's next heading line in its style, a bare label ("CHAPTER 4",
@@ -1364,12 +1457,17 @@ def headings_at(ext: Extraction, starts: list[int]) -> dict[int, tuple[int, str,
     before it on its baseline ("4" | "Section 3: ...") starts at the number, as Free reads a bookmark that names
     the title line. A heading never takes a line another start opens on, nor a line Free does not count as
     heading-like (body text after a heading in body type). Free's titles are kept otherwise, except that a label
-    or number left in one ("CHAPTER 1 INTRODUCTION", "A.2.1. Update Test Vector") becomes the number."""
+    or number left in one ("CHAPTER 1 INTRODUCTION", "A.2.1. Update Test Vector") becomes the number.
+
+    The title shown in the result (`_finish_title`) is cut where a run-in heading's paragraph starts on its line, or
+    completed with the lines a wrapped title goes on to in its style, though Free does not count them as heading
+    lines; the title the pipeline's checks read stays Free's."""
     lines = ext.lines
     side = side_notes(ext)
     free = dict((ln.i, num) for ln, num in candidates(ext))
     hints, body = hints_of(ext), ext.body_size()
     opens = set(starts)
+    stop = opens | set(free)  # lines that open a heading of their own: no title takes them
 
     def bare(ln: Line) -> bool:  # a section number alone ("1", "4.2"), not an index letter ("A")
         return bool(NUMBER_ALONE.match(ln.text.strip())) and any(c.isdigit() for c in ln.text)
@@ -1379,7 +1477,7 @@ def headings_at(ext: Extraction, starts: list[int]) -> dict[int, tuple[int, str,
             j += 1
         return j
 
-    def read(i: int, own: set[int], title_line: bool = False) -> tuple[int, str, str, str]:
+    def read(i: int, own: set[int], title_line: bool = False) -> tuple[int, str, str, str, str]:
         ln = lines[i]
         m = NUMBERING.match(ln.text)
         num = free.get(i, ln.text.strip() if split_number(ext, ln) else m.group("num").strip() if m else "")
@@ -1396,8 +1494,8 @@ def headings_at(ext: Extraction, starts: list[int]) -> dict[int, tuple[int, str,
         if "\n" not in text and bare(first) and not title_line:
             nxt = after(i + 1)
             if nxt < len(lines) and lines[nxt].page == first.page and (nxt not in opens or nxt in own):
-                _, n2, t2, p2 = read(nxt, own, True)
-                return i, text.strip(), f"{n2} {t2}".strip(), f"{text.strip()} {p2}"
+                _, n2, t2, p2, s2 = read(nxt, own, True)
+                return i, text.strip(), f"{n2} {t2}".strip(), f"{text.strip()} {p2}", f"{n2} {s2}".strip()
         if not num:
             head_line, _, rest_lines = text.partition("\n")
             head, _, rest = title.partition(" ")
@@ -1405,9 +1503,11 @@ def headings_at(ext: Extraction, starts: list[int]) -> dict[int, tuple[int, str,
                 num, title = _label_text(head_line), rest_lines.replace("\n", " ")
             elif rest and NUMBER_ALONE.match(head) and re.search(r"[\d.]", head):
                 num, title = head, rest.strip()
-        return i, num, title, printed
+        shown = _finish_title(ext, _last_of(ext, first, text, side), title, stop, side, body,
+                              text.count("\n") + 1) if title else title
+        return i, num, title, printed, shown
 
-    out: dict[int, tuple[int, str, str, str]] = {}
+    out: dict[int, tuple[int, str, str, str, str]] = {}
     for i in sorted(opens):
         if not 0 <= i < len(lines):
             continue
@@ -1483,7 +1583,9 @@ class RulesStrategy(Strategy):
 
     def _rules(self, ext: Extraction) -> list[RawSection]:
         side = side_notes(ext)
-        cands = _merge_wrapped(candidates(ext), hints_of(ext), side, ext)
+        found = candidates(ext)
+        cands = _merge_wrapped(found, hints_of(ext), side, ext)
+        stop = {ln.i for ln, _ in found}  # heading lines: no title takes them (`_heading_parts`)
         # The abstract's heading does not take part in the style levels, so its style cannot shift
         # the other levels (see _abstract_levels).
         abstract = {ln.i for ln, _, _ in cands if _abstract_heading(ln)}
@@ -1510,7 +1612,9 @@ class RulesStrategy(Strategy):
         for k, (ln, num, text) in enumerate(cands):
             level = 1 if ln.i in abstract else levels[k]  # the abstract's is set by _abstract_levels below
             num, title, marker = _heading_parts(ext, ln, num, text, side, body)
-            out.append(RawSection(title=title, level=level, number=num, start_marker=marker[:160], start_line=ln.i))
+            shown = _shown_title(ext, ln, text, title, stop, side, body)
+            out.append(RawSection(title=title, level=level, number=num, start_marker=marker[:160], start_line=ln.i,
+                                  shown_title=shown if shown != title else None))
         if cross:
             # The cross-headings take the level of the sections under them, and every heading at that level
             # or deeper goes one level down.
