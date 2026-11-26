@@ -136,6 +136,7 @@ section-anything paper.pdf --mode quick --format json        # JSON with spans a
 section-anything paper.pdf --mode standard --max-usd 0.5     # cap this document at $0.50
 section-anything paper.pdf --mode local:qwen3:4b --body      # headings plus section text
 section-anything paper.pdf --format json --body              # JSON with each section's text
+section-anything paper.pdf --references                      # its internal cross-references, as JSON
 section-anything paper.pdf --docling paper.json              # Docling's labels as hints (below)
 section-anything guidance a.pdf b.pdf -o sheet.md            # guidance sheet for standard (above)
 ```
@@ -287,6 +288,8 @@ section-anything scanned.json                        # the Docling document itse
   have as headings, best first, with page, text, the evidence in words and a score from 0 to 1, at
   most one per 5 pages. It is a short list to check by eye: on held-out documents it held 1% to 4% of
   the headings `free` missed, at 0.2 to 0.5 wrong entries per 10 pages (research finding F057).
+- `tree.references()`: the internal cross-references in the text, each linked to its section
+  ([Cross-references](#cross-references)).
 - `section_anything.Section` and `TreeDict` type the sections and `to_dict()`;
   `SectionTree.json_schema()` returns the JSON Schema of the JSON output.
 - `tree.extraction` holds the lines with their boxes (PDF points), for highlighting.
@@ -324,6 +327,96 @@ for chunk in tree.chunks(max_chars=1500):
 
 Pure Python, deterministic, no model and no extra package. The LangChain loader and LlamaIndex
 reader take `chunk=True` or a dict of these options.
+
+### Cross-references
+
+`tree.references()` finds the phrases in the sections' text that point at another part of the same
+document ("see Section 4.2", "Sections 3 to 5", "paragraphs (a) to (c)", "Appendix B", "this
+chapter") and links each to the section it names. Rules only: no model, nothing leaves the
+machine, the same result every time.
+
+```python
+tree = section_anything.section("rfc9716.pdf")
+for ref in tree.references():
+    src = tree.sections[ref["source"]]
+    print(src["number"], ref["text"], ref["status"], [tree.sections[t]["number"] for t in ref["targets"]])
+# 4.1 Section 7.2 resolved ['7.2']
+# 4.1 Appendix A resolved ['Appendix A']
+# 6 Section 3.1 external []          <- "Section 3.1 of [RFC7230]"
+
+tree.references_from(7)   # the references in section 7's text
+tree.references_to(12)    # the resolved references that point at section 12
+```
+
+Each reference is a dict (`section_anything.Reference`):
+
+| Key | Meaning |
+|---|---|
+| `source` | index in `tree.sections` of the section whose text holds the reference |
+| `start`, `end` | character range in that section's own text (`tree.text[sec["start"]:sec["end"]]`) |
+| `text` | the matched words, whitespace collapsed: `"Section 4.2"`, or `"5"` for a later member of a list |
+| `expression_start`, `expression_end` | range of the whole expression the item belongs to (`"Sections 3, 5 and 9"`) |
+| `page` | 1-based page the reference starts on |
+| `kind` | `single`, `range`, or `relative` (read from where it stands: "this Part", "subsection (2)") |
+| `label`, `number` | the structural word (`"section"`, `"appendix"`, `"paragraph"`) and the number as written, list members and ranges filled in: `"12(3)(b)"`, `"4 to 7"` |
+| `status` | `resolved`, `ambiguous`, `unresolved` or `external` |
+| `reason` | why it is not a plain link: `several_candidates`, `local_numbering`, `no_such_number`, `no_such_title`, `no_such_label`, `no_enclosing_label`, `external_context`, `quoted_text`, `target_document_unclear`, `direction_mismatch`, `range_out_of_order`, `named_document`, `citation`; `target_deeper_than_tree` on a partial link |
+| `targets` | resolved: the target section's index; for a range every covered section, in order |
+| `range_start`, `range_end` | range: the sections of its two ends |
+| `partial`, `remainder` | the exact target is deeper than the tree ("section 12(3)(a)" where the tree stops at 12): `targets` is the nearest section that exists and `remainder` the rest of the path, `"(3)(a)"` |
+| `candidates` | ambiguous: the sections that carry the number, nearest first |
+
+- **The words come from the document.** The labels its headings carry ("Part 2", "Appendix B",
+  "Annex IV", "Lesson 3") are read as written; the unit words (section, clause, article,
+  paragraph, chapter, with their plurals and short forms: "Sec.", "§", "ss.", "para.") name its
+  bare numbers ("4.2", "12"). Nothing depends on the type of document.
+- **Lists, ranges and nested paths.** "sections 3, 5(2)(a) to (c) and 9 to 11" gives one link per
+  member; a range has its two ends and every section it covers; "(b)" after "12(3)(a)" is 12(3)(b).
+- **Relative references** are read from the referring section outwards: "this Part" is the Part it
+  is in; "subsection (2)" and "paragraph (b)" are inside the referring section (a partial link to
+  it, unless the tree has sections numbered "(2)"); "paragraph 3 of Appendix B" and "section 4 of
+  this Part" are looked up inside that division only.
+- **Another document is never linked.** "Section 3.1 of [RFC7230]", "[RFC7230], Section 3.1",
+  "Section 2 of RFC 7841" and 'Section "Overview" in the Regex manual' are `external`, as is a
+  reference whose "of" names nothing readable ("Section 5.6 of )": a PDF can print a link's words
+  elsewhere on the page). "hereof", the document's own title and the name its running head prints
+  ("Section 4 of RFC 9716" inside RFC 9716) mark a reference as this document's.
+- **Read as printed.** Pieces of one printed line that the PDF draws apart are put back in order,
+  a word hyphenated at a line end ("see Sec-" / "tion 4.10") is joined, and a wrapped reference's
+  number alone on its line is read. A section named by its quoted title ('Section "Security
+  Considerations"') is looked up by title.
+- **Nothing is guessed, and nothing is dropped.** A number that several sections carry (numbering
+  that restarts in each Part or Appendix) is resolved only when the text says which ("of Part 2"),
+  or the reference stands in the body among its own run of numbers; otherwise it is `ambiguous` with
+  its candidates. A reference with no target stays in the list as `unresolved` with its reason.
+- **Not read:** headings, contents lists, running headers and footers, and lines that only print
+  a label ("Chapter 3: Using libtool"). Text inside quotation marks, text that says it changes another
+  document ("after section 4 insert", "is amended as follows") and bare numbers that follow the
+  name of another document are reported as `unresolved` (`quoted_text`, `external_context`), not linked.
+- `tree.to_json(references=True)` / `to_dict(references=True)` add the list as `references`; the
+  default output is unchanged. `section-anything doc.pdf --references` prints the references as
+  JSON, each with its range in the whole text (`document_start`, `document_end`) and its target
+  sections written out (index, number, label, title, first page).
+- `section_anything.find_references(sections)` does the same on section dicts with `text`. Its
+  `review=` argument takes a function that gets the finished list and returns the one to use.
+- **Expansion is optional and off by default.** `tree.chunks(expand_references=2,
+  reference_chars=500)` gives each chunk a `referenced` list: up to two of the sections its text
+  refers to, each with `section_index`, `heading_path`, the first 500 characters of its body and
+  `truncated`. The chunk's own `text` does not change. Only resolved links are followed, one step.
+
+Limits: English wording only. References by title alone ("see Installation"), to the next or
+previous section, and to tables, figures and equations are not read. A link is only as good as the
+sections: a heading the tree lacks cannot be a target (the reference is then `unresolved`, or a
+partial link to the section above it), and text placed in the wrong section resolves its relative
+references from there.
+
+Measured on xref-bench, text-only track (link-stripped PDFs, references and targets from the
+publishers' source markup; RFCs and GNU manuals only; research finding F095), test split, one
+pre-registered run of release 0.1.12's resolver with `free` sections and no model: 130 documents
+(116 RFCs, 14 GNU manuals), 8,242 scored references, end-to-end F1 (found and resolved correctly)
+0.905 against 0.709 for the benchmark's regex baseline (+0.197, 95% interval +0.152 to +0.253).
+The benchmark and the resolver come from the same project, and nothing was measured on other
+kinds of document.
 
 ### Use Docling's or Unstructured's chunkers
 
@@ -379,7 +472,7 @@ claude mcp add --transport stdio section-anything -- section-anything-mcp --max-
 | Tool | Returns |
 |---|---|
 | `section_pdf(path, mode="free", model=None, max_usd=None)` | the `to_dict()` output: every section with level, pages, `parent`, `heading_path` and span, no text |
-| `read_sections(path, indexes, mode="free", ..., max_chars=20000)` | the chosen sections' text, reflowed as `--body` prints it (at most 50 per call) |
+| `read_sections(path, indexes, mode="free", ..., max_chars=20000, referenced=0)` | the chosen sections' text, reflowed as `--body` prints it (at most 50 per call). With `referenced=N` (off by default, at most 20), also up to N sections that their text refers to ("see Section 4.2"), in `referenced`, each with `referenced_by` and its text cut at `referenced_max_chars` (2,000) |
 | `estimate_cost(path, max_usd=None)` | calls, tokens and dollars for each mode, without calling a model |
 
 - All three are read-only. Results are cached (the last 8 PDFs and modes), so `read_sections` after

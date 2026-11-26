@@ -49,11 +49,13 @@ from section_anything.export import heading_boxes, heading_text, markdown_hashes
 from section_anything.extract import Extraction
 from section_anything.isolate import PdfInput, extract_pdf
 from section_anything.llm import Usage
+from section_anything.references import Reference
 
 if TYPE_CHECKING:
     from docling_core.types.doc import DoclingDocument
 
     from section_anything.chunking import Chunk
+    from section_anything.references import Review
 
 MODES = ("free", "quick", "standard", "local", "auto")
 STRATEGY = {"free": "rules", "quick": "llm_review", "standard": "llm_text", "local": "llm_review"}
@@ -130,6 +132,7 @@ class TreeDict(TypedDict):
     auto: NotRequired[AutoInfo]  # only from mode "auto"
     usage: dict[str, Any]
     possible_misses: list[PossibleMiss]
+    references: NotRequired[list[Reference]]  # only from `to_dict(references=True)`
 
 
 def link_sections(sections: list[dict]) -> None:
@@ -221,6 +224,7 @@ class SectionTree:
     resolved: list[dict] = field(default_factory=list, repr=False)  # full pipeline output
     auto: AutoInfo | None = None
     possible_misses: list[PossibleMiss] = field(default_factory=list)
+    _references: list[Reference] | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         links = any(k not in s for s in self.sections for k in LINK_KEYS)
@@ -290,18 +294,52 @@ class SectionTree:
             out.append(f"{markdown_hashes(sec)} {heading_text(sec)}")
         return "\n".join(out) + ("\n" if out else "")
 
-    def to_dict(self, text: bool = False) -> TreeDict:
+    def to_dict(self, text: bool = False, references: bool = False) -> TreeDict:
         """The run summary, usage and sections (`TreeDict`). With `text`, each section also
         carries `text`: ``self.text[start:end]``, its own text exactly as extracted, from its
-        heading up to the next heading of any level."""
+        heading up to the next heading of any level. With `references`, the result also carries
+        `references`: what `references()` returns."""
         from section_anything import __version__
 
         sections = [{**s, "text": self.text[s["start"]:s["end"]]} for s in self.sections] if text else self.sections
-        return {"section_anything": __version__, **self.summary(), "usage": self.usage,  # type: ignore[typeddict-item]
-                "sections": sections, "possible_misses": [dict(m) for m in self.possible_misses]}
+        out: TreeDict = {"section_anything": __version__, **self.summary(), "usage": self.usage,  # type: ignore[typeddict-item]
+                         "sections": sections, "possible_misses": [dict(m) for m in self.possible_misses]}
+        if references:
+            out["references"] = [dict(r) for r in self.references()]  # type: ignore[misc]
+        return out
 
-    def to_json(self, indent: int | None = 2, text: bool = False) -> str:
-        return json.dumps(self.to_dict(text=text), ensure_ascii=False, indent=indent)
+    def to_json(self, indent: int | None = 2, text: bool = False, references: bool = False) -> str:
+        return json.dumps(self.to_dict(text=text, references=references), ensure_ascii=False, indent=indent)
+
+    def references(self, review: Review | None = None) -> list[Reference]:
+        """The internal cross-references in the sections' text (`section_anything.find_references`),
+        in reading order: "see Section 4.2", "Sections 3, 5 and 9", "paragraphs (a) to (c)", "this
+        Part", each with the section it is in (`source`), its character range in that section's
+        text (`start`, `end`), the matched words (`text`), its page, a `status` and its target.
+
+        `status` is ``resolved`` (`targets`: one section; for a range every covered section, with
+        the two ends in `range_start` and `range_end`; `partial` when the exact target is deeper
+        than the tree and the link is to the nearest section that exists), ``ambiguous`` (several
+        sections carry the number: `candidates`, never the first match), ``unresolved`` (with a
+        `reason`) or ``external`` ("Section 3.1 of [RFC7230]": another document, never linked).
+        Rules only, no model. Headings, contents lists and running headers and footers are not
+        read. The result is computed once and kept; `review` (see `find_references`) is not kept."""
+        from section_anything.references import tree_references
+
+        if review is not None:
+            return tree_references(self, review)
+        if self._references is None:
+            self._references = tree_references(self)
+        return self._references
+
+    def references_from(self, index: int) -> list[Reference]:
+        """The references in section `index`'s text (outgoing), in reading order."""
+        return [r for r in self.references() if r["source"] == index]
+
+    def references_to(self, index: int) -> list[Reference]:
+        """The resolved references that point at section `index` (incoming): as the target, or as
+        a section a range covers."""
+        return [r for r in self.references() if r["status"] == "resolved" and index in r["targets"]]
 
     def to_unstructured_elements(self, filename: str | os.PathLike[str] | None = None) -> list[dict[str, Any]]:
         """The sections as Unstructured element dicts (its JSON format), for its `chunk_by_title`.
@@ -332,7 +370,8 @@ class SectionTree:
         return docling_document(self, filename)
 
     def chunks(self, max_chars: int = 2000, min_chars: int = 200, *, overlap_chars: int = 0,
-               length: Callable[[str], int] = len, prefix: bool = False) -> list[Chunk]:
+               length: Callable[[str], int] = len, prefix: bool = False, expand_references: int = 0,
+               reference_chars: int = 500) -> list[Chunk]:
         """Section-aware chunks with a size cap (`section_anything.chunk_sections`), in reading
         order. Each section's text is its body as `to_markdown(body=True)` prints it (reflowed
         into paragraphs, heading lines and running headers and footers removed); a section over
@@ -340,7 +379,10 @@ class SectionTree:
         under `min_chars` are merged; a heading with no body is one chunk of its own. Every
         `Chunk` has `text`, `heading_path`, `section_index`, `chunk_index`, `page_start` and
         `page_end`, and `prefixed_text` ("3 Safety > 3.2 Storage\n\n..."); with `prefix`, `text`
-        is that. Sizes are in units of `length` (`len`; pass a token counter to cap by tokens)."""
+        is that. Sizes are in units of `length` (`len`; pass a token counter to cap by tokens).
+        Off by default: with `expand_references` > 0, each chunk lists in `referenced` up to that many
+        of the sections its text refers to (`references()`, resolved links only), each cut at
+        `reference_chars` characters."""
         from section_anything.chunking import chunk_sections
 
         if self.extraction is not None and self.resolved:
@@ -354,7 +396,9 @@ class SectionTree:
         else:
             secs = [{**s, "text": self.text[s["start"]:s["end"]]} for s in self.sections]
         return chunk_sections(secs, max_chars=max_chars, min_chars=min_chars, overlap_chars=overlap_chars,
-                              length=length, prefix=prefix)
+                              length=length, prefix=prefix, expand_references=expand_references,
+                              reference_chars=reference_chars,
+                              references=self.references() if expand_references else None)
 
     @staticmethod
     def json_schema() -> dict:

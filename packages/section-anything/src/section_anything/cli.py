@@ -49,6 +49,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--body", action="store_true",
                    help="include each section's text: md reflowed under its heading; json as `text`, "
                         "exactly tree.text[start:end]")
+    p.add_argument("--references", action="store_true",
+                   help="print the internal cross-references (\"see Section 4.2\", \"Sections 3 to 5\") as JSON instead of "
+                        "the sections: each with its page, character span, words, kind, status and target sections")
     p.add_argument("--max-usd", type=float, default=None, help="per-document cost cap in USD (default 0.50)")
     p.add_argument("--over-budget", choices=("downgrade", "fail"), default=None,
                    help="over the cap: downgrade standard -> quick -> free (default), or fail")
@@ -142,6 +145,15 @@ def _options(args: argparse.Namespace) -> dict:
 
 
 def _render(tree, args: argparse.Namespace) -> str:
+    if args.references:
+        import json
+
+        from section_anything import __version__
+        from section_anything.references import reference_records
+
+        return json.dumps({"section_anything": __version__, "mode": tree.mode, "pages": tree.pages,
+                           "sections": len(tree.sections), "references": reference_records(tree)},
+                          ensure_ascii=False, indent=2) + "\n"
     return tree.to_json(text=args.body) + "\n" if args.format == "json" else tree.to_markdown(body=args.body)
 
 
@@ -256,7 +268,7 @@ def _folder_mode(args: argparse.Namespace) -> int:
     from section_anything.batch import section_many
 
     t0 = time.monotonic()
-    jobs = plan_outputs(args.pdf, args.output, args.format, args.recursive)
+    jobs = plan_outputs(args.pdf, args.output, "json" if args.references else args.format, args.recursive)
     todo = []
     for pdf, target in jobs:
         if args.skip_existing and target.exists():

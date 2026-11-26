@@ -3,7 +3,63 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## Unreleased
+## 0.1.12 (unreleased)
+
+### Added
+
+- **Internal cross-references: `tree.references()` and `find_references()` (research finding F095).**
+  Phrases in a section's text that point at another part of the same document ("see Section 4.2",
+  "Sections 3 to 5", "paragraphs (a) to (c)", "Appendix B", "this chapter") are found by a small
+  grammar and each is linked to the section it names. Rules only (new module
+  `section_anything.references`): no model, no new dependency, the same result every time.
+  Detection (`detect`: the expression, its character span, its list members, range ends and nested
+  path) is separate from resolution.
+  - The vocabulary is the document's own: the labels its headings carry ("Part 2", "Appendix B",
+    "Lesson 3") and its bare numbering, which the unit words (section, clause, article, paragraph,
+    chapter; "Sec.", "§", "ss.") refer to. No rule depends on the type of document.
+  - Lists give one link per member; a range has its two ends (`range_start`, `range_end`) and
+    every covered section in `targets`; relative references ("this Part", "subsection (2)",
+    "paragraph 3 of Appendix B") are resolved from the referring section outwards.
+  - Every reference has a `status`: `resolved`, `ambiguous` (several sections carry the number:
+    `candidates`, never the first match), `unresolved` (with a `reason` such as `no_such_number`)
+    or `external` ("Section 3.1 of [RFC7230]", "Section 2 of RFC 7841": never linked). A path
+    deeper than the tree ("section 12(3)(a)") is a `partial` link to the nearest section that
+    exists, with the rest in `remainder`. Unresolved references stay in the list.
+  - Headings, contents lists, running headers and footers and label lines are not read; quoted
+    text and text that says it changes another document are reported, not linked.
+  - Read as printed: pieces of one printed line that a PDF draws apart (a link's words) are put
+    back in order, a keyword hyphenated at a line end is joined, a wrapped number alone on its line
+    is read, and a number printed in a heading's title ("H.1. Finding Z") is a target. The name in
+    the running head is the document's own ("Section 4 of RFC 9716" inside RFC 9716); a name that
+    is missing or not capitalised after "of" is another document's; a section can be named by its
+    quoted title.
+  - `tree.references_from(i)` and `tree.references_to(i)` give a section's outgoing and incoming
+    references. `to_dict(references=True)` / `to_json(references=True)` add `references` (new
+    `Reference` type, in the JSON Schema as an optional key); `section-anything doc.pdf
+    --references` prints them as JSON with each target's number, label and title.
+  - Optional expansion, off by default: `tree.chunks(expand_references=N, reference_chars=500)`
+    and `chunk_sections(...)` list up to N referenced sections on each chunk (`Chunk.referenced`),
+    and the MCP tool `read_sections(..., referenced=N, referenced_max_chars=2000)` returns them
+    beside the requested sections.
+  - Additive: the default output of `to_dict()`, `to_json()`, `chunks()`, the command line and the
+    MCP tools is unchanged (`Chunk` gains a `referenced` field, empty unless asked for). English
+    wording only. Free regression: 3,060 / 3,060 document-modes identical.
+  - Measured on xref-bench, text-only track (research findings F094 and F095): link-stripped copies
+    of the PDFs, references and their targets taken from the publishers' source markup (RFCXML,
+    Texinfo), the benchmark's scorer unchanged; technical documents only (RFCs and GNU manuals).
+    Test split, one pre-registered run (resolver at commit 57d924a, sections from `free` mode, no
+    model): 130 documents (116 RFCs, 14 GNU manuals), 8,242 scored references. End-to-end F1
+    (reference found and resolved correctly, micro-averaged over references) 0.905 (precision
+    0.864, recall 0.950) against 0.709 (0.735, 0.683) for the benchmark's regex baseline:
+    difference +0.197, paired bootstrap over documents 95% interval +0.152 to +0.253, 115 documents
+    higher, 4 same, 11 lower. By genre: RFCs 0.908 against 0.671 (+0.236, 95% interval +0.185 to
+    +0.300); GNU manuals 0.898 against 0.830 (+0.068, +0.009 to +0.151). Of the resolver's links
+    matched to a scored gold reference, 99.6% (RFCs) and 100% (manuals) name the gold section. The
+    gain is on RFCs and comes mostly from telling references to other RFCs apart from internal ones.
+    Conditions to read with the numbers: the benchmark and the resolver come from the same project;
+    the original PDFs carry a link under about 99% of these references, so the link-stripped
+    condition is constructed; only RFCs and GNU manuals were measured, and the figures say nothing
+    about other kinds of document.
 
 ### Documentation
 

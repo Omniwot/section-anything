@@ -245,6 +245,14 @@ for chunk in section("report.pdf").chunks(max_chars=1500, min_chars=200):
 the LangChain loader and LlamaIndex reader take `chunk=True` or `chunk={"max_chars": 1500}` to
 return chunks with `heading_path` and `chunk_index` in their metadata.
 
+**Cross-references** in the text ("see Section 4.2", "Sections 3 to 5", "Appendix B") come from
+`tree.references()`: each phrase is linked to the section it names, with a status (`resolved`,
+`ambiguous`, `unresolved` or `external` for another document) and never a guess; rules only, no
+model ([how](packages/section-anything/README.md#cross-references)). On xref-bench's 130 test
+documents (116 RFCs, 14 GNU manuals; 8,242 references; link-stripped PDFs; one pre-registered run,
+release 0.1.12), end-to-end F1 0.905 against 0.709 for a regex baseline (research finding F095;
+the benchmark and the resolver come from the same project).
+
 To run Docling's `HybridChunker` or Unstructured's `chunk_by_title` on these headings, export the
 tree with `tree.to_docling_document()` or `tree.to_unstructured_elements()`
 ([how](packages/section-anything/README.md#use-doclings-or-unstructureds-chunkers)). If you already
