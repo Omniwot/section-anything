@@ -68,21 +68,25 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   the model says a section starts. On a run-in heading ("2.1. Xibor rates. The underlying quantities of ...")
   the title kept the paragraph's first words, a title wrapped onto a second line lost that line when it was not
   a `free` heading line, and "ﬁ" or "ﬃ" stayed as printed. Now, in the title the result shows:
-  - a run-in heading is cut at the first sentence end when its line goes on into the paragraph (not after a
-    number, an initial, a Roman numeral or a common abbreviation such as "Fig." or "e.g.");
+  - a run-in heading is cut at its first sentence end when its line runs on to the paragraph's right edge and
+    into the paragraph; when that first dot follows a number, an initial, a Roman numeral or a common
+    abbreviation ("Model 2.", "Fig."), the title is left whole;
   - a title that has not ended takes the lines set right under it in its own size, weight and slant (never body
     type, a numbered line, a caption or another section's start);
   - ligatures are spelled out ("ﬁ" to "fi"), in every mode. The document text and every character offset are
-    unchanged.
+    unchanged; chunking, Markdown export, heading boxes and references find a heading's printed line whatever
+    its ligatures.
 
   Section starts, ends, levels, numbers and every other field are unchanged, and the checks inside the
   pipeline (`keep_strong`, the outline check, `free`'s confidence and so mode `auto`'s choice, the headings
   shown to the model for its next window) still read the title as before. `free` regression on 3,060 saved
-  document-modes: 520 differ, in titles only (304 run-in cuts, 991 wrapped titles completed, 490 with
-  ligatures). Re-scored at $0 on the saved 13 November outputs (READoc heading-tree TEDS, the model's
-  sections and levels unchanged, paired 95% bootstrap): 905 arXiv papers `standard` +0.85 (+0.66 to +1.05),
-  `free` +0.18 (+0.14 to +0.24), `quick` +0.09 (+0.08 to +0.11); 1,124 READMEs unchanged in every mode
-  (`standard` +0.01, +0.00 to +0.03). Section numbers keep the printed separator dot ("2.1."): dropping it
+  document-modes: 518 differ, in titles only (286 run-in cuts, 1,018 wrapped titles completed, 490 with
+  ligatures). Where a run-in title no longer covers its whole line, that line's paragraph text stays in the
+  section's body, chunks and Markdown (before, it was dropped with the heading), and references in it are found.
+  Re-scored at $0 on the saved 13 November outputs (READoc heading-tree TEDS, the model's sections and levels
+  unchanged, paired 95% bootstrap): 905 arXiv papers `standard` +0.83 (+0.64 to +1.03), `free` +0.18 (+0.13
+  to +0.24), `quick` +0.09 (+0.08 to +0.11); 1,124 READMEs unchanged in every mode (`standard` +0.01, +0.00
+  to +0.03). Section numbers keep the printed separator dot ("2.1."): dropping it
   helps the papers but lowers the READMEs slightly, so it is left for a later decision.
 
 ### Documentation
