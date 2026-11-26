@@ -27,6 +27,12 @@ def tidy_title(title: str) -> str:
     return title.translate(LIGATURES)
 
 
+def fold(text: str) -> str:
+    """Letters and digits only, lower case, ligatures spelled out: how a title is compared with the line that prints
+    it (chunking, export, references), whichever of the two spells out its ligatures."""
+    return re.sub(r"\W+", "", text.translate(LIGATURES).lower())
+
+
 def _ends_sentence(word: str) -> bool:
     """`word` (the text before a dot, up to the white space before it) can end a sentence: not an initial or a
     single letter ("A.", "U.S.", "e.g."), not a number or a Roman numeral ("2.1.", "Lemma 2.", "Part II."), not a
@@ -41,14 +47,14 @@ def _ends_sentence(word: str) -> bool:
 
 
 def run_in_end(text: str, frm: int = 0) -> int | None:
-    """Where the heading ends in `text` when a sentence follows it on the same line: the index of the first dot
-    at or after `frm` that ends a sentence (`_ends_sentence`) and is followed by a capital letter, with a title
-    of at least two letters before it. None when there is no such dot."""
+    """Where the heading ends in `text` when a sentence follows it on the same line: the index of the first dot at
+    or after `frm` followed by white space and a capital letter, when that dot ends a sentence (`_ends_sentence`)
+    and has a title of at least two letters before it. None otherwise: a first dot that does not end a sentence
+    ("Model 2. We now ...", "state of the art. We ...") means the line is not cut at all, never at a later one."""
     for m in _SENTENCE_END.finditer(text, frm):
         if not text[m.end()].isupper():
             continue
         before = text[:m.start()]
         word = before.rsplit(None, 1)[-1] if before.strip() else ""
-        if _ends_sentence(word) and sum(c.isalpha() for c in before) >= 2:
-            return m.start()
+        return m.start() if _ends_sentence(word) and sum(c.isalpha() for c in before) >= 2 else None
     return None

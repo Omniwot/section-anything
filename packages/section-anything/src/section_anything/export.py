@@ -13,6 +13,8 @@ import statistics
 from dataclasses import dataclass, field
 from typing import Any
 
+from section_anything.titles import fold
+
 SENTENCE_END = re.compile(r"[.!?:;)\]\"”']$")
 
 
@@ -84,7 +86,7 @@ def reflow(lines: list[Any]) -> list[str]:
 
 
 def _key(text: str) -> str:
-    return re.sub(r"\W+", "", text.lower())
+    return fold(text)  # ligatures spelled out: result titles spell them out, the printed lines may not
 
 
 def heading_lines(seg: list[Any], head: str) -> int:

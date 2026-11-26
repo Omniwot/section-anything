@@ -55,6 +55,7 @@ from typing import Any
 from typing_extensions import TypedDict
 
 from section_anything.export import heading_text
+from section_anything.titles import fold
 
 STATUSES = ("resolved", "ambiguous", "unresolved", "external")
 
@@ -168,7 +169,7 @@ def _roman(text: str) -> int | None:
 
 
 def _key(text: str) -> str:
-    return re.sub(r"\W+", "", text.lower())
+    return fold(text)  # ligatures spelled out: result titles spell them out, the printed lines may not
 
 
 def _flags(sec: dict[str, Any]) -> list[str]:

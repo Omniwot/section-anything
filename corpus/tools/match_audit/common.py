@@ -24,7 +24,7 @@ from section_anything.extract import Extraction, read_outline
 from section_anything.llm import Usage
 from section_anything.markers import canon
 from section_anything.outline_check import demote_unlisted_headings
-from section_anything.pipeline import Locator, mark_doc_title, resolve
+from section_anything.pipeline import Locator, mark_doc_title, resolve, show_titles
 from section_anything.strategies import rules as R
 from section_anything.strategies.base import Context
 from section_anything.structure import (furniture_of, listing_of, split_number,
@@ -363,6 +363,7 @@ def free_trace(ext: Extraction, settings: Settings | None = None) -> dict:
     final = resolved
     if "free" in s.demote_unlisted_headings:
         final = demote_unlisted_headings(resolved, ext, strict=False).sections
+    show_titles(final)  # the titles as the result shows them, as mode "free" ends
     first = lambda xs: {x["first_line"] for x in xs if "front_matter" not in (x.get("flags") or [])}  # noqa: E731
     from section_anything.api import _public
 

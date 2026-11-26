@@ -220,12 +220,15 @@ async def _sample_titles(ext: Extraction, settings: Settings) -> set[str]:
     from section_anything.pipeline import free_sections
 
     out: set[str] = set()
-    for sec in await free_sections(ext, settings):
+    for sec in await free_sections(ext, settings, internal=True):
         if "front_matter" in sec["flags"]:
             continue
-        for f in (_norm(sec["title"]), _norm(f"{sec['number']} {sec['title']}")):
-            if f:
-                out.add(f)
+        # The title as read from the line and as the result shows it (a run-in heading cut, a wrapped title
+        # completed): a sheet that copies either is redacted.
+        for title in {sec["title"], sec.get("shown_title") or sec["title"]}:
+            for f in (_norm(title), _norm(f"{sec['number']} {title}")):
+                if f:
+                    out.add(f)
     return out
 
 

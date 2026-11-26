@@ -1354,14 +1354,31 @@ def _goes_on(a: Line, b: Line) -> bool:
     return b.page == a.page and abs(b.size - a.size) <= 0.5 and 0.5 * a.size < a.y0 - b.y0 <= WRAP_LEADING * max(a.size, 1.0)
 
 
+def _runs_to_margin(ext: Extraction, ln: Line, nx: Line, stop: set[int], side: set[int]) -> bool:
+    """`ln` is a full line of its paragraph: it reaches the paragraph's right edge (the furthest right of the up to
+    three lines under it, `nx` first) within two font sizes, as a line that runs on does. A heading alone on its
+    line ("Background. Related work" over its paragraph) stops short of it."""
+    right, cur, k = nx.x1, nx, 1
+    while k < 3 and (b := _next_line(ext, cur, side)) is not None and b.i not in stop and _goes_on(cur, b):
+        right, cur, k = max(right, b.x1), b, k + 1
+    return ln.x1 >= right - 2.0 * max(ln.size, 1.0)
+
+
+def _wordy(text: str) -> bool:
+    """A line that can end a title: three letters or more, or a short word alone ("AI", "of", "US", "Go"), not
+    maths or a table's unit ("k 1", "(ms)")."""
+    return sum(c.isalpha() for c in text) >= 3 or bool(re.fullmatch(r"[^\W\d_]{2}[.?!]?", text))
+
+
 def _finish_title(ext: Extraction, last: Line, title: str, stop: set[int], side: set[int], body: float,
                   height: int = 1) -> str:
     """A heading's title (its last line `last`) cut where a run-in heading's paragraph starts, or completed with
     the lines its title wraps onto.
 
-    Run-in: on its last line the title runs on into the paragraph after a sentence end (`titles.run_in_end`:
-    "Xibor rates, OIS rates and spot multiplicative spreads. The underlying quantities of"), and the line goes on
-    into a line of body weight right under it: the title is cut before that sentence end. A title whose line ends
+    Run-in: on its last line the title runs on into the paragraph after its first sentence end (`titles.run_in_end`:
+    "Xibor rates, OIS rates and spot multiplicative spreads. The underlying quantities of"), the line goes on into a
+    line of body weight right under it, and it reaches the paragraph's right edge (`_runs_to_margin`): the title is
+    cut before that sentence end. A title whose line ends
     at the sentence, or that stops at a line in another style, is not cut ("Experiment and theory. A comparison"
     alone on its line).
 
@@ -1377,7 +1394,8 @@ def _finish_title(ext: Extraction, last: Line, title: str, stop: set[int], side:
     nx = _next_line(ext, last, side)
     # Where the last line's text starts in the title (a one-line title is all its last line).
     line_start = 0 if height == 1 else title.rfind(last.text.strip()[:20]) if last.text.strip() else -1
-    if nx is not None and nx.i not in stop and not nx.bold and _goes_on(last, nx) and line_start >= 0:
+    if nx is not None and nx.i not in stop and not nx.bold and _goes_on(last, nx) and line_start >= 0 \
+            and _runs_to_margin(ext, last, nx, stop, side):
         cut = run_in_end(title, line_start)
         if cut is not None:
             return title[:cut].rstrip()
@@ -1391,7 +1409,7 @@ def _finish_title(ext: Extraction, last: Line, title: str, stop: set[int], side:
         return abs(ln.size - body) <= 0.5 and not ln.bold and not ln.italic
 
     def same_style(a: Line, b: Line) -> bool:
-        return b.size == a.size and b.bold == a.bold and b.italic == a.italic and _goes_on(a, b)
+        return abs(b.size - a.size) <= 0.1 and b.bold == a.bold and b.italic == a.italic and _goes_on(a, b)
 
     def wider(b: Line) -> bool:  # a title's next line is no wider than its line before ("Abstract" over a paragraph)
         return (b.x1 - b.x0) > 1.3 * (last.x1 - last.x0) + last.size
@@ -1400,8 +1418,7 @@ def _finish_title(ext: Extraction, last: Line, title: str, stop: set[int], side:
         return title
     def own_line(ln: Line) -> bool:  # a line that is not part of a title before it
         text = ln.text.strip()
-        return (ln.i in stop or sum(c.isalpha() for c in text) < 3 or wider(ln)
-                or bool(NUMBERING.match(text) or CAPTION.match(text)))
+        return (ln.i in stop or not _wordy(text) or wider(ln) or bool(NUMBERING.match(text) or CAPTION.match(text)))
 
     taken, cur = [], last
     room = WRAPPED_MAX - height
@@ -1503,9 +1520,7 @@ def headings_at(ext: Extraction, starts: list[int]) -> dict[int, tuple[int, str,
                 num, title = _label_text(head_line), rest_lines.replace("\n", " ")
             elif rest and NUMBER_ALONE.match(head) and re.search(r"[\d.]", head):
                 num, title = head, rest.strip()
-        shown = _finish_title(ext, _last_of(ext, first, text, side), title, stop, side, body,
-                              text.count("\n") + 1) if title else title
-        return i, num, title, printed, shown
+        return i, num, title, printed, _shown_title(ext, first, text, title, stop, side, body)
 
     out: dict[int, tuple[int, str, str, str, str]] = {}
     for i in sorted(opens):

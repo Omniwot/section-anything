@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 from typing_extensions import TypedDict
 
 from section_anything.export import heading_text
+from section_anything.titles import fold
 
 if TYPE_CHECKING:
     from section_anything.references import Reference
@@ -147,7 +148,7 @@ def _body(sec: dict[str, Any]) -> str:
 
 
 def _key(text: str) -> str:
-    return re.sub(r"\W+", "", text.lower())
+    return fold(text)  # ligatures spelled out: result titles spell them out, the printed lines may not
 
 
 def _chunk(secs: list[dict[str, Any]], bodies: list[str], *, max_chars: int, min_chars: int,

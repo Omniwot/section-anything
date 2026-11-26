@@ -122,6 +122,8 @@ def _assign(raw: list[RawSection], ext: Extraction, loc: Locator, toc: Toc) -> t
 
 
 def resolve(raw: list[RawSection], ext: Extraction, loc: Locator, toc: Toc | None = None) -> tuple[list[dict], dict]:
+    """Place the proposals in the text. Each section keeps the title as read from the line, and the title the result
+    shows under the internal key "shown_title": call `show_titles` before handing the sections out."""
     text, lines = ext.text, ext.lines
     toc = toc if toc is not None else toc_of(ext)
     deduped, dropped = _assign(raw, ext, loc, toc)
@@ -186,7 +188,7 @@ def resolve(raw: list[RawSection], ext: Extraction, loc: Locator, toc: Toc | Non
                 "end_agrees": end_agrees,
                 "title_verified": title_ok,
                 "flags": flags,
-                "shown_title": r.shown_title,  # internal: replaces `title` when `run` returns (`_tidy`)
+                "shown_title": r.shown_title,  # internal: replaces `title` in `show_titles`, the last step of every exit
             }
         )
     return out, {"dropped": dropped, "toc_lines": len(toc.lines)}
@@ -195,7 +197,7 @@ def resolve(raw: list[RawSection], ext: Extraction, loc: Locator, toc: Toc | Non
 def finish(raw: list[RawSection], ext: Extraction, loc: Locator) -> list[dict]:
     """Resolve proposals into sections (no metrics); used for replays."""
     sections = resolve(raw, ext, loc)[0]
-    _tidy(sections)
+    show_titles(sections)
     return sections
 
 
@@ -255,7 +257,7 @@ async def run(
     how = s.keep_strong
     if strategy.uses_llm and how != "off":
         # Strong Free headings the model left out are put back, or asked about once (`keep`).
-        added = await keep.put_back(await free_sections(ext, settings), sections, ext, ctx, how, strategy.effort)
+        added = await keep.put_back(await free_sections(ext, settings, internal=True), sections, ext, ctx, how, strategy.effort)
         if added:
             raw = raw + added
             checked = {k: extra[k] for k in ("contents_check",) if k in extra}
@@ -277,14 +279,20 @@ async def run(
     if not strategy.uses_llm:
         annotate(sections, ext)  # Free's own evidence for each heading; mode "auto" decides on it
     extra["possible_misses"] = possible_misses(sections, ext, unresolved, model=strategy.uses_llm)
-    _tidy(sections)
+    show_titles(sections)
     return raw, sections, metrics(sections, ext, usage, time.monotonic() - t0, extra)
 
 
-def _tidy(sections: list[dict]) -> None:
+def show_titles(sections: list[dict]) -> None:
     """The titles as the result writes them, the same in every mode (`titles`): the title as shown
     (`RawSection.shown_title`: a run-in heading cut, a wrapped title completed) with its ligatures spelled out.
-    Numbers stay as printed. Done last, so that every check before reads the headings as before."""
+    Numbers stay as printed.
+
+    Why last, and not in `resolve`: the checks between `resolve` and the result (the outline check, `keep_strong`,
+    Free's confidence and so mode "auto", `mark_doc_title`, possible misses) were set and measured on the title as
+    read from the line; given the shown title they drop or demote other sections. So `resolve` keeps both, under
+    an internal key, and every function that hands resolved sections out (`run`, `finish`, `free_sections` unless
+    asked for the internal form) ends here, which removes that key."""
     for sec in sections:
         shown = sec.pop("shown_title", None)
         if shown and sec.get("title_from_text", True) and "front_matter" not in sec["flags"]:
@@ -292,14 +300,17 @@ def _tidy(sections: list[dict]) -> None:
         sec["title"] = tidy_title(sec["title"])
 
 
-async def free_sections(ext: Extraction, settings: Settings | None = None) -> list[dict]:
-    """Free's resolved headings, as mode "free" returns them, without its confidence."""
+async def free_sections(ext: Extraction, settings: Settings | None = None, *, internal: bool = False) -> list[dict]:
+    """Free's resolved headings, as mode "free" returns them, without its confidence. `internal`: titles as read
+    from the line, with the shown title under its internal key (`keep_strong` compares them with the model's)."""
     strategy = BY_ID["rules"]
     ctx = Context(model="", usage=Usage(), cost_cap_usd=0.0, settings=settings)
     sections, _ = resolve(await strategy.run(ext, ctx), ext, Locator(ext.text), strategy.contents(ext))
     mark_doc_title(sections, ext)
     if "free" in (settings or Settings()).demote_unlisted_headings:
         sections = demote_unlisted_headings(sections, ext, strict=False).sections
+    if not internal:
+        show_titles(sections)
     return sections
 
 

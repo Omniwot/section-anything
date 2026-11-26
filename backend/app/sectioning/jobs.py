@@ -71,7 +71,13 @@ def save_raw(doc_id: int, run_id: int, strategy: str, raw: list) -> None:
     against them without new model calls (scripts/evaluate_corpus.py)."""
     d = doc_dir(doc_id) / "runs"
     d.mkdir(exist_ok=True)
-    payload = {"strategy": strategy, "raw": [asdict(r) for r in raw]}
+    # Shown titles (`RawSection.shown_title`) go in a map of their own, so that each raw entry keeps the fields an
+    # older `RawSection(**r)` accepts; scripts/evaluate_corpus.py puts them back.
+    rows = [asdict(r) for r in raw]
+    shown = {str(k): row.pop("shown_title") for k, row in enumerate(rows) if row.get("shown_title")}
+    for row in rows:
+        row.pop("shown_title", None)
+    payload = {"strategy": strategy, "raw": rows, "shown_titles": shown}
     (d / f"{run_id}.raw.json").write_text(json.dumps(payload, separators=(",", ":")))
 
 

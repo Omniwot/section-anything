@@ -78,7 +78,9 @@ async def main() -> None:
                 saved = json.loads(raw_path.read_text())
                 if args.strategy and saved["strategy"] not in args.strategy:
                     continue
-                raw = [RawSection(**r) for r in saved["raw"]]
+                # Runs saved before shown titles (no "shown_titles" map) replay with the title as read from the line.
+                shown = saved.get("shown_titles", {})
+                raw = [RawSection(**r, shown_title=shown.get(str(k))) for k, r in enumerate(saved["raw"])]
                 sections = pipeline.finish(raw, ext, Locator(ext.text))
                 acc = score(gold, sections)
                 print(_line(f"replay run {raw_path.stem.split('.')[0]} ({saved['strategy']})", acc, len(sections)))
