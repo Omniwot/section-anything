@@ -67,3 +67,9 @@ SHA-256, and `corpus/tools/` fetches or regenerates them.
 | synthetic | Generated | 2: synth-encrypted, synth-truncated |
 | synthetic | Generated; filler text from public-domain Project Gutenberg books | 11: synth-bold-body-size, synth-dot-leader-toc, synth-false-positives, synth-image-pages, synth-numbering-only, synth-rotated-pages, synth-run-in, synth-running-headers, synth-six-levels, synth-stress-500, synth-two-column |
 | wikipedia | CC BY-SA 4.0 | 10: wiki-01-en, wiki-02-en, wiki-03-en, wiki-04-en, wiki-05-en, wiki-06-en, wiki-07-en, wiki-08-en, wiki-09-en, wiki-10-en |
+
+## Benchmarks
+
+The folders under [`benchmarks/`](../benchmarks/) follow the same rules: no PDFs and no body text are stored, quoted
+strings (titles, headings) are cut to at most 120 characters, and each folder's `documents.tsv` records every
+document's source, SHA-256 and terms.

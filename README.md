@@ -141,6 +141,12 @@ more than 0.5 points). Nougat, an OCR model trained on arXiv, has the highest pu
 scanned pages with OCR; Section Anything needs a text layer. Better headings improved RAG retrieval in our
 [Qasper test](docs/rag-qasper.md) but not answer quality.
 
+Two smaller benchmarks come with their scripts and saved results, in Free mode at no cost
+([`benchmarks/`](benchmarks/)): on 20 public long documents, an outline plus one section is a median 18.4x
+fewer tokens than the full text (token counts only, no accuracy test); on 40 documents in four families,
+Free's section tree scores section F1 0.792 against 0.686 for PageIndex Flash's model-free tree (not a
+held-out test for Section Anything: its rules were developed on these families).
+
 ## Settings and cost
 
 | Mode | What runs | Sent to a model | Cost per 1,000 pages |
@@ -285,6 +291,7 @@ run Docling, `section("report.pdf", docling=doc)` takes its layout labels as hin
 | `backend/`, `frontend/` | a demo web app: upload a PDF, see the sections highlighted ([docs/app.md](docs/app.md)) |
 | `site/` | project website and benchmark tables (`site/data/results.js`) |
 | `corpus/` | our test corpus: answer keys, results and the tools that rebuild it (no PDFs stored) |
+| `benchmarks/` | benchmarks you can rerun at no cost, with their scripts and saved results (no PDFs stored) |
 | `docs/` | write-ups: [RAG on Qasper](docs/rag-qasper.md), [the Docling contribution](docs/docling-pr/), plans and a paper draft |
 
 ## Data and credits
