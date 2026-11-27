@@ -239,7 +239,9 @@ for sec in section("rfc8747.pdf").to_dict(text=True)["sections"]:
 **Chunks with a size cap** come from the tree itself: `tree.chunks()` splits a long section on
 paragraph breaks (then sentence ends, then cuts) up to `max_chars`, merges short sibling sections
 up to `min_chars`, keeps a heading with no body as a chunk of its own, and gives every chunk its
-heading path and pages ([`examples/section_chunks.py`](examples/section_chunks.py)):
+heading path and pages; a chunk that starts inside a list also gets the line that introduces the list
+(`lead_in`, for example "Apply the following changes to Method 2:")
+([`examples/section_chunks.py`](examples/section_chunks.py)):
 
 ```python
 from section_anything import section

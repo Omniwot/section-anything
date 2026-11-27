@@ -3,6 +3,26 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Added
+
+- **A chunk that starts inside a list carries the line that introduces the list.** `Chunk.lead_in`
+  holds that line when it is in an earlier chunk of the same section ("Apply the following changes to
+  Method 2:" for a chunk that starts at "(ii) Record the result of step 5 in the log."), and
+  `prefixed_text` shows it on its own line under the heading path, so the chunk's items read on their
+  own. Only chunks that start with a list item get one; the line is the last sentence ending in ":", a
+  dash, "as follows" or "the following" (or running into the list's first item), whose list has items
+  of the same kind as the chunk's first item; at most 300 characters, not counted in `max_chars`.
+  `text` does not change; `tree.chunks(lead_in=False)` and `chunk_sections(..., lead_in=False)` turn it
+  off. Measured at no cost on 2,512 public documents (Free sections, default chunks): 1,317 of 112,053
+  chunks (1.2%) get a lead-in, a median 71 characters; every chunk's text, heading path, indexes and
+  pages are unchanged. In a hand check of 30 chunks drawn at random, 28 carried the right line (the
+  pass rule, written before the code, asked for 27); a first version reached 24 of 30 and was fixed
+  before that draw. It covers 970 of the 1,913 chunks (51%) that a separate line-based count marks as
+  starting inside a list after its lead-in: of the rest, 220 start in the middle of an item, which is
+  not covered, and 723 start at an item whose lead-in the rules did not find (research finding F151).
+
 ## 0.1.12 (2026-11-27)
 
 ### Added

@@ -296,10 +296,11 @@ section-anything scanned.json                        # the Docling document itse
 
 ### Chunks with a size cap
 
-`tree.chunks(max_chars=2000, min_chars=200, overlap_chars=0, length=len, prefix=False)` returns
-section-aware chunks in reading order, each a `Chunk` with `text`, `heading_path` (outermost
+`tree.chunks(max_chars=2000, min_chars=200, overlap_chars=0, length=len, prefix=False, lead_in=True)`
+returns section-aware chunks in reading order, each a `Chunk` with `text`, `heading_path` (outermost
 heading down to the chunk's section), `section_index`, `chunk_index` (within the section),
-`page_start`, `page_end` and `prefixed_text` (the heading path on top: `"3 Safety > 3.2 Storage\n\n..."`).
+`page_start`, `page_end`, `lead_in` (see below) and `prefixed_text` (the heading path on top:
+`"3 Safety > 3.2 Storage\n\n..."`).
 
 ```python
 tree = section_anything.section("report.pdf")
@@ -322,6 +323,13 @@ for chunk in tree.chunks(max_chars=1500):
 - `length` measures `max_chars`, `min_chars` and `overlap_chars`: `len` by default, or a token
   counter, for example tiktoken's `length=lambda s: len(enc.encode(s))`.
 - `prefix=True` puts the heading path into `text` itself.
+- A chunk that starts with an item of a list whose introducing line is in an earlier chunk of the
+  same section carries that line in `lead_in`, and `prefixed_text` shows it on its own line above
+  the text: a chunk starting at "(ii) Record the result of step 5 in the log." gets "2.) Apply the
+  following changes to Method 2:", so its items read on their own. The line is the last sentence
+  that ends in ":", a dash, "as follows" or "the following" (or that runs into the list's first
+  item), found by looking back over list items only; at most 300 characters; not counted in
+  `max_chars`. `text` does not change, and `lead_in=False` turns it off.
 - `section_anything.chunk_sections(sections, ...)` does the same on section dicts with `text`
   (as `to_dict(text=True)` gives), for trees loaded back from JSON.
 

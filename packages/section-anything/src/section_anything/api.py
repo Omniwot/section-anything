@@ -371,7 +371,7 @@ class SectionTree:
 
     def chunks(self, max_chars: int = 2000, min_chars: int = 200, *, overlap_chars: int = 0,
                length: Callable[[str], int] = len, prefix: bool = False, expand_references: int = 0,
-               reference_chars: int = 500) -> list[Chunk]:
+               reference_chars: int = 500, lead_in: bool = True) -> list[Chunk]:
         """Section-aware chunks with a size cap (`section_anything.chunk_sections`), in reading
         order. Each section's text is its body as `to_markdown(body=True)` prints it (reflowed
         into paragraphs, heading lines and running headers and footers removed); a section over
@@ -382,7 +382,8 @@ class SectionTree:
         is that. Sizes are in units of `length` (`len`; pass a token counter to cap by tokens).
         Off by default: with `expand_references` > 0, each chunk lists in `referenced` up to that many
         of the sections its text refers to (`references()`, resolved links only), each cut at
-        `reference_chars` characters."""
+        `reference_chars` characters. A chunk that starts inside a list carries the line that
+        introduces the list in `lead_in` (also in `prefixed_text`); `lead_in=False` turns that off."""
         from section_anything.chunking import chunk_sections
 
         if self.extraction is not None and self.resolved:
@@ -398,7 +399,7 @@ class SectionTree:
         return chunk_sections(secs, max_chars=max_chars, min_chars=min_chars, overlap_chars=overlap_chars,
                               length=length, prefix=prefix, expand_references=expand_references,
                               reference_chars=reference_chars,
-                              references=self.references() if expand_references else None)
+                              references=self.references() if expand_references else None, lead_in=lead_in)
 
     @staticmethod
     def json_schema() -> dict:
