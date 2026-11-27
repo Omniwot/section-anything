@@ -104,6 +104,6 @@ def test_chunks_with_a_size_cap(paper_pdf):
     scope = next(d for d in docs if d.metadata["heading_path"] == ["1 Introduction", "1.1 Scope"])
     assert scope.page_content.startswith("1 Introduction > 1.1 Scope\n\nSectioning splits")
     assert (scope.metadata["title"], scope.metadata["level"], scope.metadata["chunk_index"]) == ("Scope", 2, 0)
-    assert set(scope.metadata) == (KEYS | {"chunk_index"}) - {"start", "end"}
+    assert set(scope.metadata) == (KEYS | {"chunk_index", "lead_in"}) - {"start", "end"}
     assert [d.metadata["chunk_index"] for d in docs if d.metadata["section_index"] == scope.metadata["section_index"]] == [0, 1]
     assert SectionAnythingLoader(paper_pdf, chunk=True).load()[2].page_content.startswith("1 Introduction > 1.1 Scope")

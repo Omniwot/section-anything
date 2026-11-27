@@ -328,8 +328,10 @@ for chunk in tree.chunks(max_chars=1500):
   the text: a chunk starting at "(ii) Record the result of step 5 in the log." gets "2.) Apply the
   following changes to Method 2:", so its items read on their own. The line is the last sentence
   that ends in ":", a dash, "as follows" or "the following" (or that runs into the list's first
-  item), found by looking back over list items only; at most 300 characters; not counted in
-  `max_chars`. `text` does not change, and `lead_in=False` turns it off.
+  item) and whose list has items of the same kind as the chunk's first item, found by looking back
+  over list items only, within the chunk's own section; at most 300 characters; not counted in
+  `max_chars`. With `overlap_chars`, the chunk's own first paragraph (after the repeated tail)
+  decides. `text` does not change, and `lead_in=False` turns it off.
 - `section_anything.chunk_sections(sections, ...)` does the same on section dicts with `text`
   (as `to_dict(text=True)` gives), for trees loaded back from JSON.
 

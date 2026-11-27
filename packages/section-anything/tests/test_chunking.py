@@ -258,3 +258,58 @@ def test_a_lead_in_that_holds_an_item_of_its_own_list_is_not_carried():
     body = "\n\n".join(["Rules for entry, b) a rule that runs on:", "c) the next rule of the list"])
     chunks = chunk_sections([sec("13", "Entry", 1, body)], max_chars=45, min_chars=0)
     assert chunks[-1].text.startswith("c)") and chunks[-1].lead_in == ""
+
+
+def test_merged_sibling_sections_do_not_lend_each_other_a_lead_in():
+    secs = [sec("(a)", "Needs", 2, "The applicant must provide all of the following:"),
+            sec("(b)", "Scope", 2, "This part covers the rest of the plan in some detail.")]
+    for s in secs:
+        s["parent"], s["heading_path"] = None, [f"{s['number']} {s['title']}"]
+    chunks = chunk_sections(secs, max_chars=62, min_chars=150)
+    assert any(c.text.startswith("(b) Scope") for c in chunks)
+    assert all(c.lead_in == "" for c in chunks)  # (b)'s chunk starts its own section
+
+
+def test_a_lead_in_that_cites_earlier_items_is_kept():
+    body = "\n\n".join(["In addition to (a) and (b), the following apply:", "(c) the third rule of the plan",
+                       "(d) the fourth rule of the plan"])
+    chunks = chunk_sections([sec("14", "Rules", 1, body)], max_chars=50, min_chars=0)
+    assert [c.lead_in for c in chunks][1:] == ["In addition to (a) and (b), the following apply:"] * 2
+
+
+def test_lettered_items_i_v_x_are_letters_after_h_u_w():
+    body = "Check these:\n\n" + "\n\n".join(f"({ch}) item {ch} of the list" for ch in "ghij")
+    chunks = chunk_sections([sec("15", "Checks", 1, body)], max_chars=22, min_chars=0)
+    assert [c.text[:3] for c in chunks] == ["Che", "(g)", "(h)", "(i)", "(j)"]
+    assert all(c.lead_in == "Check these:" for c in chunks[1:])
+
+
+def test_a_generic_lead_in_is_carried_even_if_its_words_recur_in_the_chunk():
+    body = "Do the following:\n\n" + "\n\n".join(["1. Open the box.", "2. Read the note.",
+                                                 "3. Do the following: check the seal.", "4. Close the box."])
+    chunks = chunk_sections([sec("16", "Steps", 1, body)], max_chars=60, min_chars=0)
+    late = next(c for c in chunks if c.text.startswith("3."))
+    assert late.lead_in == "Do the following:"
+
+
+def test_with_overlap_the_chunks_own_first_paragraph_decides():
+    body = "Do these:\n\n- first step of many words\n\n- second step words"
+    chunk = chunk_sections([sec("17", "Steps", 1, body)], max_chars=40, min_chars=0, overlap_chars=15)[-1]
+    assert "- second step words" in chunk.text and not chunk.text.startswith("-")  # starts with the repeated tail
+    assert chunk.lead_in == "Do these:"
+
+
+def test_a_lead_in_glued_to_the_end_of_the_previous_item_is_carried():
+    body = "\n\n".join(["Advantages of this pattern include:", "• one place to enforce policy for every API",
+                       "• easy setup for teams. Disadvantages of this pattern include:",
+                       "• shared outages for all of the APIs", "• noisy neighbours that slow other APIs"])
+    chunks = chunk_sections([sec("18", "Gateway", 1, body)], max_chars=60, min_chars=0)
+    assert chunks[-1].text.startswith("• noisy") and chunks[-1].lead_in == "Disadvantages of this pattern include:"
+
+
+def test_a_list_that_starts_inside_another_item_has_no_lead_in():
+    body = "\n\n".join(["(4) A person who breaks the rule shall be liable—", "(a) to a small fine, or",
+                       "(b) to a larger fine.", "(5) (a) Where a company breaks the rule, its officers are liable too.",
+                       "(b) Where a company is run by its members, (a) applies to each member."])
+    chunks = chunk_sections([sec("19", "Penalties", 1, body)], max_chars=75, min_chars=0)
+    assert chunks[-1].text.startswith("(b) Where a company") and chunks[-1].lead_in == ""

@@ -104,7 +104,9 @@ def chunk_records(tree: Any, chunk: bool | dict[str, Any]) -> list[SectionRecord
     (`max_chars`, `min_chars`, `overlap_chars`, `length`, `prefix`). Each chunk's text starts with
     its heading path ("3 Method > 3.1 Data") unless `prefix` is False; `section_index`, `title`,
     `number`, `level`, `heading_bbox` and `flags` are its section's (the first one, for merged short
-    sections)."""
+    sections). With section-anything 0.1.13 or newer, a chunk that starts inside a list has the line
+    that introduces the list in `lead_in` ("" otherwise), and with `prefix` also in its text, under the
+    heading path (not counted in `max_chars`)."""
     options = {"prefix": True, **(chunk if isinstance(chunk, dict) else {})}
     sections = tree.sections
     doc_title = next((heading_text(s) for s in sections if "doc_title" in s["flags"]), None)
@@ -114,6 +116,7 @@ def chunk_records(tree: Any, chunk: bool | dict[str, Any]) -> list[SectionRecord
         records.append(SectionRecord(text=c.text, parent=None, metadata={
             "section_index": c.section_index,
             "chunk_index": c.chunk_index,
+            "lead_in": getattr(c, "lead_in", ""),  # Chunk.lead_in exists from section-anything 0.1.13
             "title": sec["title"],
             "number": sec["number"],
             "level": sec["level"],

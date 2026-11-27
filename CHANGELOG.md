@@ -11,17 +11,21 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   holds that line when it is in an earlier chunk of the same section ("Apply the following changes to
   Method 2:" for a chunk that starts at "(ii) Record the result of step 5 in the log."), and
   `prefixed_text` shows it on its own line under the heading path, so the chunk's items read on their
-  own. Only chunks that start with a list item get one; the line is the last sentence ending in ":", a
-  dash, "as follows" or "the following" (or running into the list's first item), whose list has items
-  of the same kind as the chunk's first item; at most 300 characters, not counted in `max_chars`.
-  `text` does not change; `tree.chunks(lead_in=False)` and `chunk_sections(..., lead_in=False)` turn it
-  off. Measured at no cost on 2,512 public documents (Free sections, default chunks): 1,317 of 112,053
-  chunks (1.2%) get a lead-in, a median 71 characters; every chunk's text, heading path, indexes and
-  pages are unchanged. In a hand check of 30 chunks drawn at random, 28 carried the right line (the
-  pass rule, written before the code, asked for 27); a first version reached 24 of 30 and was fixed
-  before that draw. It covers 970 of the 1,913 chunks (51%) that a separate line-based count marks as
-  starting inside a list after its lead-in: of the rest, 220 start in the middle of an item, which is
-  not covered, and 723 start at an item whose lead-in the rules did not find (research finding F151).
+  own. Only chunks whose own text (after any repeated overlap) starts with a list item get one; the
+  line is the last sentence ending in ":", a dash, "as follows" or "the following" (or running into
+  the list's first item) whose list has items of the same kind as the chunk's first item, found by
+  looking back over list items within the chunk's own section; at most 300 characters, not counted in
+  `max_chars`. `text` does not change; `tree.chunks(lead_in=False)` and `chunk_sections(...,
+  lead_in=False)` turn it off. The LangChain loader and LlamaIndex reader put it in each chunk
+  record's `lead_in` metadata (and, with their default `prefix`, in the text).
+  Measured at no cost on 2,512 public documents (Free sections, default chunks): 1,351 of 112,053
+  chunks (1.2%) get a lead-in, a median 69 characters; every chunk's text, heading path, indexes and
+  pages are unchanged. Hand checks of 30 chunks drawn at random, a fresh draw for each version: the
+  released version carried the right line in 29 (the pass rule, written before the code, asked for
+  27); earlier versions reached 24, 28 and 27, and were fixed in between, partly after a code review.
+  It covers 1,003 of the 1,913 chunks (52%) that a separate line-based count marks as starting inside
+  a list after its lead-in: of the rest, 220 start in the middle of an item, which is not covered, and
+  690 start at an item whose lead-in the rules did not find (research finding F151).
 
 ## 0.1.12 (2026-11-27)
 

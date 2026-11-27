@@ -138,7 +138,7 @@ def test_chunks_with_a_size_cap(paper_pdf):
     scope = next(d for d in docs if d.metadata["heading_path"] == "1 Introduction > 1.1 Scope")
     assert scope.text.startswith("1 Introduction > 1.1 Scope\n\nSectioning splits")
     assert (scope.metadata["title"], scope.metadata["level"], scope.metadata["chunk_index"]) == ("Scope", 2, 0)
-    assert set(scope.metadata) == (KEYS | {"chunk_index"}) - {"start", "end"}
+    assert set(scope.metadata) == (KEYS | {"chunk_index", "lead_in"}) - {"start", "end"}
     assert NodeRelationship.PARENT not in scope.relationships and NodeRelationship.NEXT in scope.relationships
     for doc in docs:
         node_to_metadata_dict(doc, flat_metadata=True)
