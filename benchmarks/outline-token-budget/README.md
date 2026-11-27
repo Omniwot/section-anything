@@ -194,7 +194,10 @@ Full-text tokens, section counts, and each document's median and largest section
 all 21 documents. Seven compact outlines grew by 3 to 172 tokens, because 0.1.12 keeps the second
 line of a title that wraps (for example "Peak Number" became "Peak Number of Packets/Sec" in
 longdocurl-4174854); the words moved from the section's body into its title, so a few more bodies
-are empty. Two outlines shrank by 4 and 6 tokens (docbench-1 and docbench-0). Together this moves
-the median ratio from 18.7x to 18.4x. The `section_pdf` JSON grew because 0.1.10 added
+are empty. On some documents the longer titles belong to lines that are not real headings (in
+longdocurl-4046780, sentence fragments taken as headings now carry their second line too), so part
+of this growth is noise, not better titles. Two outlines shrank by 4 and 6 tokens (docbench-1 and
+docbench-0), because 0.1.12 turns ligature characters such as "ﬁ" into plain letters. Together this
+moves the median ratio from 18.7x to 18.4x. The `section_pdf` JSON grew because 0.1.10 added
 `heading_bbox` (where each heading is printed) to every section. `outline_pdf` did not exist in
 0.1.9; it was added in 0.1.10.
