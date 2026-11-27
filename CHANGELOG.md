@@ -3,7 +3,7 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## 0.1.12 (unreleased)
+## 0.1.12 (2026-11-27)
 
 ### Added
 
