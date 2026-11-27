@@ -1,0 +1,252 @@
+Section Anything baseline: 0.1.10 (Free). Strict section scorer, keys/ (40 documents).
+
+== all (primary variant; means over documents; a document with no output scores 0) ==
+arm                        n out      P      R     F1  level  (n) pooled P pooled R
+sa-0.1.10-free-nobm       40  40  0.784  0.856  0.792  0.847   40    0.752    0.782
+sa-0.1.10-free-bm         40  40  0.907  0.835  0.854  0.871   40    0.853    0.776
+pageindex-raw-nobm        40  40  0.781  0.702  0.686  0.912   40    0.693    0.578
+pageindex-merge-nobm      40  40  0.887  0.481  0.577  0.924   40    0.847    0.388
+pdfstructx                40  40  0.585  0.702  0.568  0.715   40    0.561    0.461
+sectionminer-heur         40  39  0.498  0.455  0.409  0.705   32    0.441    0.239
+pageindex-raw-bm          40  40  0.676  0.738  0.637  0.892   40    0.600    0.587
+pageindex-merge-bm        40  40  0.851  0.520  0.603  0.922   40    0.811    0.403
+nodechunker-bm            40  28  0.641  0.569  0.592  0.987   28    0.925    0.308
+
+== uk-acts (primary variant; means over documents; a document with no output scores 0) ==
+arm                        n out      P      R     F1  level  (n) pooled P pooled R
+sa-0.1.10-free-nobm       10  10  0.889  0.660  0.746  0.793   10    0.804    0.667
+sa-0.1.10-free-bm         10  10  0.889  0.660  0.746  0.793   10    0.804    0.667
+pageindex-raw-nobm        10  10  0.871  0.352  0.466  0.827   10    0.816    0.376
+pageindex-merge-nobm      10  10  0.903  0.250  0.357  0.829   10    0.832    0.259
+pdfstructx                10  10  0.790  0.313  0.437  0.788   10    0.658    0.269
+sectionminer-heur         10   9  0.252  0.012  0.022  0.877    7    0.219    0.011
+pageindex-raw-bm          10  10  0.871  0.352  0.466  0.827   10    0.816    0.376
+pageindex-merge-bm        10  10  0.903  0.250  0.357  0.829   10    0.832    0.259
+nodechunker-bm            10   0  0.000  0.000  0.000    n/a    0    0.000    0.000
+
+== rfcs (primary variant; means over documents; a document with no output scores 0) ==
+arm                        n out      P      R     F1  level  (n) pooled P pooled R
+sa-0.1.10-free-nobm       10  10  0.828  0.971  0.892  1.000   10    0.852    0.981
+sa-0.1.10-free-bm         10  10  0.947  0.980  0.961  0.996   10    0.937    0.981
+pageindex-raw-nobm        10  10  0.765  0.802  0.779  0.927   10    0.800    0.829
+pageindex-merge-nobm      10  10  0.938  0.469  0.618  0.964   10    0.967    0.497
+pdfstructx                10  10  0.484  0.943  0.637  0.848   10    0.475    0.895
+sectionminer-heur         10  10  0.791  0.717  0.740  0.882   10    0.791    0.652
+pageindex-raw-bm          10  10  0.630  1.000  0.770  0.994   10    0.647    1.000
+pageindex-merge-bm        10  10  0.991  0.624  0.762  0.990   10    0.984    0.640
+nodechunker-bm            10  10  1.000  1.000  1.000  0.996   10    1.000    1.000
+
+== theses (primary variant; means over documents; a document with no output scores 0) ==
+arm                        n out      P      R     F1  level  (n) pooled P pooled R
+sa-0.1.10-free-nobm       10  10  0.764  0.985  0.837  0.597   10    0.763    0.990
+sa-0.1.10-free-bm         10  10  0.827  0.926  0.866  0.697   10    0.832    0.974
+pageindex-raw-nobm        10  10  0.821  0.865  0.834  0.910   10    0.829    0.850
+pageindex-merge-nobm      10  10  0.828  0.755  0.779  0.913   10    0.838    0.717
+pdfstructx                10  10  0.442  0.628  0.464  0.489   10    0.426    0.453
+sectionminer-heur         10  10  0.085  0.375  0.134  0.298    5    0.134    0.216
+pageindex-raw-bm          10  10  0.727  0.858  0.777  0.776   10    0.724    0.839
+pageindex-merge-bm        10  10  0.801  0.753  0.766  0.877   10    0.808    0.723
+nodechunker-bm            10   8  0.677  0.615  0.634  0.959    8    0.851    0.514
+
+== gnu-manuals (primary variant; means over documents; a document with no output scores 0) ==
+arm                        n out      P      R     F1  level  (n) pooled P pooled R
+sa-0.1.10-free-nobm       10  10  0.653  0.807  0.692  1.000   10    0.606    0.862
+sa-0.1.10-free-bm         10  10  0.968  0.773  0.843  1.000   10    0.986    0.843
+pageindex-raw-nobm        10  10  0.666  0.787  0.664  0.985   10    0.480    0.853
+pageindex-merge-nobm      10  10  0.880  0.449  0.555  0.989   10    0.834    0.439
+pdfstructx                10  10  0.624  0.925  0.733  0.736   10    0.625    0.877
+sectionminer-heur         10  10  0.863  0.716  0.740  0.612   10    0.824    0.802
+pageindex-raw-bm          10  10  0.477  0.741  0.535  0.973   10    0.374    0.828
+pageindex-merge-bm        10  10  0.710  0.453  0.527  0.992   10    0.694    0.446
+nodechunker-bm            10  10  0.886  0.661  0.734  1.000   10    0.932    0.773
+
+== paired, arm minus Section Anything Free (bootstrap over documents, 10,000 draws, seed 7; 95% CI; higher/same/lower) ==
+pageindex-raw-nobm/primary - sa-0.1.10-free-nobm/primary/all [n=40]: precision -0.003 (-0.059, +0.054) 22/1/17; recall -0.154 (-0.212, -0.100) 3/11/26; f1 -0.106 (-0.168, -0.047) 12/0/28; level +0.065 (-0.015, +0.153) n=40
+pageindex-raw-nobm/primary - sa-0.1.10-free-nobm/primary/uk-acts [n=10]: precision -0.018 (-0.061, +0.024) 5/1/4; recall -0.308 (-0.389, -0.234) 0/0/10; f1 -0.280 (-0.385, -0.190) 0/0/10; level +0.033 (-0.147, +0.268) n=10
+pageindex-raw-nobm/primary - sa-0.1.10-free-nobm/primary/rfcs [n=10]: precision -0.064 (-0.181, +0.060) 4/0/6; recall -0.169 (-0.309, -0.039) 2/2/6; f1 -0.113 (-0.241, +0.012) 3/0/7; level -0.073 (-0.141, -0.028) n=10
+pageindex-raw-nobm/primary - sa-0.1.10-free-nobm/primary/theses [n=10]: precision +0.057 (-0.007, +0.122) 8/0/2; recall -0.120 (-0.225, -0.036) 0/3/7; f1 -0.003 (-0.064, +0.057) 4/0/6; level +0.313 (+0.153, +0.480) n=10
+pageindex-raw-nobm/primary - sa-0.1.10-free-nobm/primary/gnu-manuals [n=10]: precision +0.013 (-0.148, +0.175) 5/0/5; recall -0.020 (-0.051, +0.002) 1/6/3; f1 -0.028 (-0.123, +0.071) 5/0/5; level -0.015 (-0.028, -0.004) n=10
+pageindex-raw-nobm/oracle - sa-0.1.10-free-nobm/primary/all [n=40]: precision -0.003 (-0.059, +0.054) 22/1/17; recall -0.154 (-0.212, -0.100) 3/11/26; f1 -0.106 (-0.168, -0.047) 12/0/28; level +0.064 (-0.015, +0.152) n=40
+pageindex-raw-nobm/oracle - sa-0.1.10-free-nobm/primary/uk-acts [n=10]: precision -0.018 (-0.061, +0.024) 5/1/4; recall -0.308 (-0.389, -0.234) 0/0/10; f1 -0.280 (-0.385, -0.190) 0/0/10; level +0.033 (-0.147, +0.268) n=10
+pageindex-raw-nobm/oracle - sa-0.1.10-free-nobm/primary/rfcs [n=10]: precision -0.064 (-0.181, +0.060) 4/0/6; recall -0.169 (-0.309, -0.039) 2/2/6; f1 -0.113 (-0.241, +0.012) 3/0/7; level -0.073 (-0.141, -0.028) n=10
+pageindex-raw-nobm/oracle - sa-0.1.10-free-nobm/primary/theses [n=10]: precision +0.057 (-0.007, +0.122) 8/0/2; recall -0.120 (-0.225, -0.036) 0/3/7; f1 -0.003 (-0.064, +0.057) 4/0/6; level +0.313 (+0.153, +0.480) n=10
+pageindex-raw-nobm/oracle - sa-0.1.10-free-nobm/primary/gnu-manuals [n=10]: precision +0.013 (-0.148, +0.175) 5/0/5; recall -0.020 (-0.051, +0.002) 1/6/3; f1 -0.028 (-0.123, +0.071) 5/0/5; level -0.018 (-0.033, -0.004) n=10
+pageindex-raw-nobm/textonly - sa-0.1.10-free-nobm/primary/all [n=40]: precision -0.002 (-0.058, +0.055) 23/1/16; recall -0.154 (-0.212, -0.100) 3/11/26; f1 -0.105 (-0.167, -0.046) 12/0/28; level +0.065 (-0.015, +0.153) n=40
+pageindex-raw-nobm/textonly - sa-0.1.10-free-nobm/primary/uk-acts [n=10]: precision -0.018 (-0.061, +0.024) 5/1/4; recall -0.308 (-0.389, -0.234) 0/0/10; f1 -0.280 (-0.385, -0.190) 0/0/10; level +0.033 (-0.147, +0.268) n=10
+pageindex-raw-nobm/textonly - sa-0.1.10-free-nobm/primary/rfcs [n=10]: precision -0.064 (-0.181, +0.060) 4/0/6; recall -0.169 (-0.309, -0.039) 2/2/6; f1 -0.113 (-0.241, +0.012) 3/0/7; level -0.073 (-0.141, -0.028) n=10
+pageindex-raw-nobm/textonly - sa-0.1.10-free-nobm/primary/theses [n=10]: precision +0.060 (-0.003, +0.124) 9/0/1; recall -0.120 (-0.225, -0.036) 0/3/7; f1 -0.002 (-0.063, +0.058) 4/0/6; level +0.314 (+0.155, +0.481) n=10
+pageindex-raw-nobm/textonly - sa-0.1.10-free-nobm/primary/gnu-manuals [n=10]: precision +0.015 (-0.146, +0.175) 5/0/5; recall -0.020 (-0.051, +0.002) 1/6/3; f1 -0.026 (-0.123, +0.073) 5/0/5; level -0.015 (-0.028, -0.004) n=10
+pageindex-raw-nobm/primary - sa-0.1.10-free-nobm/noselfflag/all [n=40]: precision -0.003 (-0.059, +0.054) 22/1/17; recall -0.154 (-0.212, -0.100) 3/11/26; f1 -0.106 (-0.168, -0.047) 12/0/28; level +0.065 (-0.015, +0.153) n=40
+pageindex-raw-nobm/primary - sa-0.1.10-free-nobm/noselfflag/uk-acts [n=10]: precision -0.018 (-0.061, +0.024) 5/1/4; recall -0.308 (-0.389, -0.234) 0/0/10; f1 -0.280 (-0.385, -0.190) 0/0/10; level +0.033 (-0.147, +0.268) n=10
+pageindex-raw-nobm/primary - sa-0.1.10-free-nobm/noselfflag/rfcs [n=10]: precision -0.064 (-0.181, +0.060) 4/0/6; recall -0.169 (-0.309, -0.039) 2/2/6; f1 -0.113 (-0.241, +0.012) 3/0/7; level -0.073 (-0.141, -0.028) n=10
+pageindex-raw-nobm/primary - sa-0.1.10-free-nobm/noselfflag/theses [n=10]: precision +0.057 (-0.007, +0.122) 8/0/2; recall -0.120 (-0.225, -0.036) 0/3/7; f1 -0.003 (-0.064, +0.057) 4/0/6; level +0.313 (+0.153, +0.480) n=10
+pageindex-raw-nobm/primary - sa-0.1.10-free-nobm/noselfflag/gnu-manuals [n=10]: precision +0.013 (-0.148, +0.175) 5/0/5; recall -0.020 (-0.051, +0.002) 1/6/3; f1 -0.028 (-0.123, +0.071) 5/0/5; level -0.015 (-0.028, -0.004) n=10
+pageindex-merge-nobm/primary - sa-0.1.10-free-nobm/primary/all [n=40]: precision +0.104 (+0.058, +0.153) 30/1/9; recall -0.375 (-0.431, -0.320) 0/1/39; f1 -0.215 (-0.285, -0.145) 7/0/33; level +0.076 (-0.003, +0.164) n=40
+pageindex-merge-nobm/primary - sa-0.1.10-free-nobm/primary/uk-acts [n=10]: precision +0.014 (-0.019, +0.048) 5/1/4; recall -0.410 (-0.477, -0.340) 0/0/10; f1 -0.390 (-0.477, -0.300) 0/0/10; level +0.036 (-0.162, +0.275) n=10
+pageindex-merge-nobm/primary - sa-0.1.10-free-nobm/primary/rfcs [n=10]: precision +0.109 (+0.031, +0.179) 8/0/2; recall -0.502 (-0.596, -0.419) 0/0/10; f1 -0.273 (-0.372, -0.191) 0/0/10; level -0.036 (-0.077, +0.000) n=10
+pageindex-merge-nobm/primary - sa-0.1.10-free-nobm/primary/theses [n=10]: precision +0.064 (+0.003, +0.132) 8/0/2; recall -0.230 (-0.330, -0.133) 0/1/9; f1 -0.058 (-0.138, +0.023) 4/0/6; level +0.317 (+0.155, +0.485) n=10
+pageindex-merge-nobm/primary - sa-0.1.10-free-nobm/primary/gnu-manuals [n=10]: precision +0.227 (+0.099, +0.349) 9/0/1; recall -0.358 (-0.468, -0.264) 0/0/10; f1 -0.138 (-0.310, +0.034) 3/0/7; level -0.011 (-0.024, +0.000) n=10
+pageindex-merge-nobm/oracle - sa-0.1.10-free-nobm/primary/all [n=40]: precision +0.110 (+0.066, +0.159) 32/1/7; recall -0.373 (-0.428, -0.318) 0/1/39; f1 -0.212 (-0.281, -0.142) 7/0/33; level +0.076 (-0.004, +0.164) n=40
+pageindex-merge-nobm/oracle - sa-0.1.10-free-nobm/primary/uk-acts [n=10]: precision +0.025 (-0.001, +0.053) 7/1/2; recall -0.409 (-0.475, -0.340) 0/0/10; f1 -0.387 (-0.472, -0.298) 0/0/10; level +0.036 (-0.162, +0.275) n=10
+pageindex-merge-nobm/oracle - sa-0.1.10-free-nobm/primary/rfcs [n=10]: precision +0.122 (+0.053, +0.186) 8/0/2; recall -0.498 (-0.588, -0.417) 0/0/10; f1 -0.267 (-0.360, -0.188) 0/0/10; level -0.036 (-0.077, +0.000) n=10
+pageindex-merge-nobm/oracle - sa-0.1.10-free-nobm/primary/theses [n=10]: precision +0.064 (+0.003, +0.132) 8/0/2; recall -0.230 (-0.330, -0.133) 0/1/9; f1 -0.058 (-0.138, +0.023) 4/0/6; level +0.317 (+0.155, +0.485) n=10
+pageindex-merge-nobm/oracle - sa-0.1.10-free-nobm/primary/gnu-manuals [n=10]: precision +0.231 (+0.100, +0.355) 9/0/1; recall -0.356 (-0.467, -0.260) 0/0/10; f1 -0.135 (-0.309, +0.040) 3/0/7; level -0.014 (-0.032, +0.000) n=10
+pageindex-merge-nobm/textonly - sa-0.1.10-free-nobm/primary/all [n=40]: precision +0.117 (+0.070, +0.168) 33/1/6; recall -0.376 (-0.431, -0.321) 0/1/39; f1 -0.212 (-0.284, -0.142) 7/0/33; level +0.077 (-0.002, +0.164) n=40
+pageindex-merge-nobm/textonly - sa-0.1.10-free-nobm/primary/uk-acts [n=10]: precision +0.024 (-0.002, +0.052) 7/1/2; recall -0.412 (-0.479, -0.343) 0/0/10; f1 -0.392 (-0.478, -0.303) 0/0/10; level +0.036 (-0.162, +0.274) n=10
+pageindex-merge-nobm/textonly - sa-0.1.10-free-nobm/primary/rfcs [n=10]: precision +0.120 (+0.049, +0.185) 8/0/2; recall -0.502 (-0.596, -0.419) 0/0/10; f1 -0.272 (-0.370, -0.190) 0/0/10; level -0.036 (-0.077, +0.000) n=10
+pageindex-merge-nobm/textonly - sa-0.1.10-free-nobm/primary/theses [n=10]: precision +0.067 (+0.006, +0.133) 9/0/1; recall -0.230 (-0.330, -0.133) 0/1/9; f1 -0.057 (-0.137, +0.024) 4/0/6; level +0.317 (+0.155, +0.485) n=10
+pageindex-merge-nobm/textonly - sa-0.1.10-free-nobm/primary/gnu-manuals [n=10]: precision +0.255 (+0.123, +0.386) 9/0/1; recall -0.359 (-0.469, -0.264) 0/0/10; f1 -0.129 (-0.307, +0.047) 3/0/7; level -0.009 (-0.021, +0.000) n=10
+pageindex-merge-nobm/primary - sa-0.1.10-free-nobm/noselfflag/all [n=40]: precision +0.104 (+0.058, +0.153) 30/1/9; recall -0.375 (-0.431, -0.320) 0/1/39; f1 -0.215 (-0.285, -0.145) 7/0/33; level +0.076 (-0.003, +0.164) n=40
+pageindex-merge-nobm/primary - sa-0.1.10-free-nobm/noselfflag/uk-acts [n=10]: precision +0.014 (-0.019, +0.048) 5/1/4; recall -0.410 (-0.477, -0.340) 0/0/10; f1 -0.390 (-0.477, -0.300) 0/0/10; level +0.036 (-0.162, +0.275) n=10
+pageindex-merge-nobm/primary - sa-0.1.10-free-nobm/noselfflag/rfcs [n=10]: precision +0.109 (+0.031, +0.179) 8/0/2; recall -0.502 (-0.596, -0.419) 0/0/10; f1 -0.273 (-0.372, -0.191) 0/0/10; level -0.036 (-0.077, +0.000) n=10
+pageindex-merge-nobm/primary - sa-0.1.10-free-nobm/noselfflag/theses [n=10]: precision +0.064 (+0.003, +0.132) 8/0/2; recall -0.230 (-0.330, -0.133) 0/1/9; f1 -0.058 (-0.138, +0.023) 4/0/6; level +0.317 (+0.155, +0.485) n=10
+pageindex-merge-nobm/primary - sa-0.1.10-free-nobm/noselfflag/gnu-manuals [n=10]: precision +0.227 (+0.099, +0.349) 9/0/1; recall -0.358 (-0.468, -0.264) 0/0/10; f1 -0.138 (-0.310, +0.034) 3/0/7; level -0.011 (-0.024, +0.000) n=10
+pdfstructx/primary - sa-0.1.10-free-nobm/primary/all [n=40]: precision -0.199 (-0.260, -0.136) 3/1/36; recall -0.154 (-0.247, -0.067) 11/7/22; f1 -0.224 (-0.296, -0.152) 5/0/35; level -0.132 (-0.216, -0.045) n=40
+pdfstructx/primary - sa-0.1.10-free-nobm/primary/uk-acts [n=10]: precision -0.100 (-0.162, -0.042) 1/1/8; recall -0.347 (-0.414, -0.265) 0/0/10; f1 -0.309 (-0.372, -0.235) 0/0/10; level -0.005 (-0.177, +0.180) n=10
+pdfstructx/primary - sa-0.1.10-free-nobm/primary/rfcs [n=10]: precision -0.344 (-0.411, -0.279) 0/0/10; recall -0.028 (-0.106, +0.036) 4/3/3; f1 -0.255 (-0.313, -0.198) 0/0/10; level -0.152 (-0.215, -0.085) n=10
+pdfstructx/primary - sa-0.1.10-free-nobm/primary/theses [n=10]: precision -0.322 (-0.422, -0.215) 0/0/10; recall -0.357 (-0.567, -0.163) 0/3/7; f1 -0.373 (-0.532, -0.225) 0/0/10; level -0.107 (-0.328, +0.126) n=10
+pdfstructx/primary - sa-0.1.10-free-nobm/primary/gnu-manuals [n=10]: precision -0.029 (-0.130, +0.099) 2/0/8; recall +0.117 (-0.003, +0.222) 7/1/2; f1 +0.041 (-0.068, +0.155) 5/0/5; level -0.264 (-0.386, -0.149) n=10
+pdfstructx/oracle - sa-0.1.10-free-nobm/primary/all [n=40]: precision -0.198 (-0.259, -0.135) 3/1/36; recall -0.152 (-0.246, -0.065) 11/7/22; f1 -0.223 (-0.295, -0.151) 5/0/35; level -0.133 (-0.218, -0.045) n=40
+pdfstructx/oracle - sa-0.1.10-free-nobm/primary/uk-acts [n=10]: precision -0.099 (-0.161, -0.041) 1/1/8; recall -0.347 (-0.414, -0.264) 0/0/10; f1 -0.309 (-0.371, -0.235) 0/0/10; level -0.005 (-0.177, +0.180) n=10
+pdfstructx/oracle - sa-0.1.10-free-nobm/primary/rfcs [n=10]: precision -0.343 (-0.410, -0.278) 0/0/10; recall -0.026 (-0.104, +0.037) 4/3/3; f1 -0.254 (-0.311, -0.198) 0/0/10; level -0.153 (-0.219, -0.085) n=10
+pdfstructx/oracle - sa-0.1.10-free-nobm/primary/theses [n=10]: precision -0.322 (-0.422, -0.215) 0/0/10; recall -0.357 (-0.567, -0.163) 0/3/7; f1 -0.373 (-0.532, -0.225) 0/0/10; level -0.107 (-0.328, +0.126) n=10
+pdfstructx/oracle - sa-0.1.10-free-nobm/primary/gnu-manuals [n=10]: precision -0.027 (-0.129, +0.101) 2/0/8; recall +0.120 (-0.002, +0.228) 7/1/2; f1 +0.043 (-0.067, +0.158) 5/0/5; level -0.267 (-0.396, -0.149) n=10
+pdfstructx/textonly - sa-0.1.10-free-nobm/primary/all [n=40]: precision -0.192 (-0.253, -0.130) 3/1/36; recall -0.154 (-0.247, -0.067) 11/7/22; f1 -0.218 (-0.291, -0.146) 5/0/35; level -0.124 (-0.208, -0.036) n=40
+pdfstructx/textonly - sa-0.1.10-free-nobm/primary/uk-acts [n=10]: precision -0.100 (-0.162, -0.042) 1/1/8; recall -0.347 (-0.414, -0.265) 0/0/10; f1 -0.309 (-0.372, -0.235) 0/0/10; level -0.005 (-0.177, +0.180) n=10
+pdfstructx/textonly - sa-0.1.10-free-nobm/primary/rfcs [n=10]: precision -0.330 (-0.397, -0.267) 0/0/10; recall -0.028 (-0.106, +0.036) 4/3/3; f1 -0.242 (-0.301, -0.187) 0/0/10; level -0.120 (-0.186, -0.055) n=10
+pdfstructx/textonly - sa-0.1.10-free-nobm/primary/theses [n=10]: precision -0.318 (-0.420, -0.206) 0/0/10; recall -0.357 (-0.567, -0.163) 0/3/7; f1 -0.369 (-0.531, -0.217) 0/0/10; level -0.105 (-0.324, +0.126) n=10
+pdfstructx/textonly - sa-0.1.10-free-nobm/primary/gnu-manuals [n=10]: precision -0.021 (-0.120, +0.104) 2/0/8; recall +0.117 (-0.003, +0.222) 7/1/2; f1 +0.047 (-0.059, +0.159) 5/0/5; level -0.264 (-0.386, -0.149) n=10
+pdfstructx/primary - sa-0.1.10-free-nobm/noselfflag/all [n=40]: precision -0.199 (-0.260, -0.136) 3/1/36; recall -0.154 (-0.247, -0.067) 11/7/22; f1 -0.224 (-0.296, -0.152) 5/0/35; level -0.132 (-0.216, -0.045) n=40
+pdfstructx/primary - sa-0.1.10-free-nobm/noselfflag/uk-acts [n=10]: precision -0.100 (-0.162, -0.042) 1/1/8; recall -0.347 (-0.414, -0.265) 0/0/10; f1 -0.309 (-0.372, -0.235) 0/0/10; level -0.005 (-0.177, +0.180) n=10
+pdfstructx/primary - sa-0.1.10-free-nobm/noselfflag/rfcs [n=10]: precision -0.344 (-0.411, -0.279) 0/0/10; recall -0.028 (-0.106, +0.036) 4/3/3; f1 -0.255 (-0.313, -0.198) 0/0/10; level -0.152 (-0.215, -0.085) n=10
+pdfstructx/primary - sa-0.1.10-free-nobm/noselfflag/theses [n=10]: precision -0.322 (-0.422, -0.215) 0/0/10; recall -0.357 (-0.567, -0.163) 0/3/7; f1 -0.373 (-0.532, -0.225) 0/0/10; level -0.107 (-0.328, +0.126) n=10
+pdfstructx/primary - sa-0.1.10-free-nobm/noselfflag/gnu-manuals [n=10]: precision -0.029 (-0.130, +0.099) 2/0/8; recall +0.117 (-0.003, +0.222) 7/1/2; f1 +0.041 (-0.068, +0.155) 5/0/5; level -0.264 (-0.386, -0.149) n=10
+pdfstructx/primary - sa-0.1.10-free-bm/primary/all [n=40]: precision -0.323 (-0.381, -0.264) 1/1/38; recall -0.133 (-0.232, -0.039) 13/6/21; f1 -0.286 (-0.347, -0.226) 2/0/38; level -0.156 (-0.242, -0.065) n=40
+pdfstructx/primary - sa-0.1.10-free-bm/primary/uk-acts [n=10]: precision -0.100 (-0.162, -0.042) 1/1/8; recall -0.347 (-0.414, -0.265) 0/0/10; f1 -0.309 (-0.372, -0.235) 0/0/10; level -0.005 (-0.177, +0.180) n=10
+pdfstructx/primary - sa-0.1.10-free-bm/primary/rfcs [n=10]: precision -0.462 (-0.523, -0.388) 0/0/10; recall -0.037 (-0.104, +0.014) 3/4/3; f1 -0.324 (-0.372, -0.273) 0/0/10; level -0.147 (-0.213, -0.079) n=10
+pdfstructx/primary - sa-0.1.10-free-bm/primary/theses [n=10]: precision -0.385 (-0.464, -0.289) 0/0/10; recall -0.297 (-0.543, -0.059) 3/1/6; f1 -0.402 (-0.547, -0.271) 0/0/10; level -0.207 (-0.436, +0.051) n=10
+pdfstructx/primary - sa-0.1.10-free-bm/primary/gnu-manuals [n=10]: precision -0.343 (-0.441, -0.242) 0/0/10; recall +0.151 (+0.013, +0.287) 7/1/2; f1 -0.110 (-0.220, +0.018) 2/0/8; level -0.264 (-0.386, -0.149) n=10
+pdfstructx/oracle - sa-0.1.10-free-bm/primary/all [n=40]: precision -0.322 (-0.380, -0.264) 1/1/38; recall -0.131 (-0.232, -0.037) 13/6/21; f1 -0.285 (-0.347, -0.225) 2/0/38; level -0.157 (-0.244, -0.066) n=40
+pdfstructx/oracle - sa-0.1.10-free-bm/primary/uk-acts [n=10]: precision -0.099 (-0.161, -0.041) 1/1/8; recall -0.347 (-0.414, -0.264) 0/0/10; f1 -0.309 (-0.371, -0.235) 0/0/10; level -0.005 (-0.177, +0.180) n=10
+pdfstructx/oracle - sa-0.1.10-free-bm/primary/rfcs [n=10]: precision -0.462 (-0.521, -0.387) 0/0/10; recall -0.036 (-0.102, +0.015) 3/4/3; f1 -0.322 (-0.369, -0.272) 0/0/10; level -0.149 (-0.215, -0.080) n=10
+pdfstructx/oracle - sa-0.1.10-free-bm/primary/theses [n=10]: precision -0.385 (-0.464, -0.289) 0/0/10; recall -0.297 (-0.543, -0.059) 3/1/6; f1 -0.402 (-0.547, -0.271) 0/0/10; level -0.207 (-0.436, +0.051) n=10
+pdfstructx/oracle - sa-0.1.10-free-bm/primary/gnu-manuals [n=10]: precision -0.342 (-0.441, -0.238) 0/0/10; recall +0.154 (+0.015, +0.290) 7/1/2; f1 -0.108 (-0.218, +0.021) 2/0/8; level -0.267 (-0.396, -0.149) n=10
+pdfstructx/textonly - sa-0.1.10-free-bm/primary/all [n=40]: precision -0.316 (-0.372, -0.259) 1/1/38; recall -0.133 (-0.232, -0.039) 13/6/21; f1 -0.281 (-0.342, -0.221) 2/0/38; level -0.147 (-0.235, -0.058) n=40
+pdfstructx/textonly - sa-0.1.10-free-bm/primary/uk-acts [n=10]: precision -0.100 (-0.162, -0.042) 1/1/8; recall -0.347 (-0.414, -0.265) 0/0/10; f1 -0.309 (-0.372, -0.235) 0/0/10; level -0.005 (-0.177, +0.180) n=10
+pdfstructx/textonly - sa-0.1.10-free-bm/primary/rfcs [n=10]: precision -0.448 (-0.508, -0.376) 0/0/10; recall -0.037 (-0.104, +0.014) 3/4/3; f1 -0.311 (-0.361, -0.261) 0/0/10; level -0.116 (-0.183, -0.050) n=10
+pdfstructx/textonly - sa-0.1.10-free-bm/primary/theses [n=10]: precision -0.380 (-0.459, -0.286) 0/0/10; recall -0.297 (-0.543, -0.059) 3/1/6; f1 -0.398 (-0.545, -0.266) 0/0/10; level -0.205 (-0.432, +0.052) n=10
+pdfstructx/textonly - sa-0.1.10-free-bm/primary/gnu-manuals [n=10]: precision -0.336 (-0.431, -0.237) 0/0/10; recall +0.151 (+0.013, +0.287) 7/1/2; f1 -0.104 (-0.210, +0.021) 2/0/8; level -0.264 (-0.386, -0.149) n=10
+pdfstructx/primary - sa-0.1.10-free-bm/noselfflag/all [n=40]: precision -0.323 (-0.381, -0.264) 1/1/38; recall -0.133 (-0.232, -0.039) 13/6/21; f1 -0.286 (-0.347, -0.226) 2/0/38; level -0.156 (-0.242, -0.065) n=40
+pdfstructx/primary - sa-0.1.10-free-bm/noselfflag/uk-acts [n=10]: precision -0.100 (-0.162, -0.042) 1/1/8; recall -0.347 (-0.414, -0.265) 0/0/10; f1 -0.309 (-0.372, -0.235) 0/0/10; level -0.005 (-0.177, +0.180) n=10
+pdfstructx/primary - sa-0.1.10-free-bm/noselfflag/rfcs [n=10]: precision -0.462 (-0.523, -0.388) 0/0/10; recall -0.037 (-0.104, +0.014) 3/4/3; f1 -0.324 (-0.372, -0.273) 0/0/10; level -0.147 (-0.213, -0.079) n=10
+pdfstructx/primary - sa-0.1.10-free-bm/noselfflag/theses [n=10]: precision -0.385 (-0.464, -0.289) 0/0/10; recall -0.297 (-0.543, -0.059) 3/1/6; f1 -0.402 (-0.547, -0.271) 0/0/10; level -0.207 (-0.436, +0.051) n=10
+pdfstructx/primary - sa-0.1.10-free-bm/noselfflag/gnu-manuals [n=10]: precision -0.343 (-0.441, -0.242) 0/0/10; recall +0.151 (+0.013, +0.287) 7/1/2; f1 -0.110 (-0.220, +0.018) 2/0/8; level -0.264 (-0.386, -0.149) n=10
+sectionminer-heur/primary - sa-0.1.10-free-nobm/primary/all [n=40]: precision -0.286 (-0.428, -0.143) 13/0/27; recall -0.401 (-0.514, -0.293) 3/1/36; f1 -0.383 (-0.502, -0.262) 4/0/36; level -0.208 (-0.330, -0.089) n=32
+sectionminer-heur/primary - sa-0.1.10-free-nobm/primary/uk-acts [n=10]: precision -0.638 (-0.828, -0.417) 1/0/9; recall -0.648 (-0.750, -0.553) 0/0/10; f1 -0.724 (-0.803, -0.647) 0/0/10; level +0.102 (-0.050, +0.240) n=7
+sectionminer-heur/primary - sa-0.1.10-free-nobm/primary/rfcs [n=10]: precision -0.037 (-0.114, +0.024) 4/0/6; recall -0.254 (-0.360, -0.159) 0/0/10; f1 -0.152 (-0.230, -0.084) 0/0/10; level -0.118 (-0.187, -0.053) n=10
+sectionminer-heur/primary - sa-0.1.10-free-nobm/primary/theses [n=10]: precision -0.679 (-0.813, -0.524) 0/0/10; recall -0.610 (-0.892, -0.317) 1/1/8; f1 -0.703 (-0.844, -0.552) 0/0/10; level -0.463 (-0.785, +0.021) n=5
+sectionminer-heur/primary - sa-0.1.10-free-nobm/primary/gnu-manuals [n=10]: precision +0.211 (+0.034, +0.392) 8/0/2; recall -0.092 (-0.175, -0.027) 2/0/8; f1 +0.048 (-0.087, +0.197) 4/0/6; level -0.388 (-0.582, -0.196) n=10
+sectionminer-heur/oracle - sa-0.1.10-free-nobm/primary/all [n=40]: precision -0.280 (-0.420, -0.140) 13/0/27; recall -0.398 (-0.510, -0.291) 3/1/36; f1 -0.379 (-0.497, -0.259) 4/0/36; level -0.253 (-0.373, -0.134) n=33
+sectionminer-heur/oracle - sa-0.1.10-free-nobm/primary/uk-acts [n=10]: precision -0.638 (-0.828, -0.417) 1/0/9; recall -0.648 (-0.750, -0.553) 0/0/10; f1 -0.724 (-0.803, -0.647) 0/0/10; level +0.102 (-0.050, +0.240) n=7
+sectionminer-heur/oracle - sa-0.1.10-free-nobm/primary/rfcs [n=10]: precision -0.037 (-0.114, +0.024) 4/0/6; recall -0.254 (-0.360, -0.159) 0/0/10; f1 -0.152 (-0.230, -0.084) 0/0/10; level -0.118 (-0.187, -0.053) n=10
+sectionminer-heur/oracle - sa-0.1.10-free-nobm/primary/theses [n=10]: precision -0.655 (-0.777, -0.511) 0/0/10; recall -0.598 (-0.877, -0.312) 1/1/8; f1 -0.689 (-0.822, -0.543) 0/0/10; level -0.666 (-0.862, -0.447) n=6
+sectionminer-heur/oracle - sa-0.1.10-free-nobm/primary/gnu-manuals [n=10]: precision +0.211 (+0.034, +0.392) 8/0/2; recall -0.092 (-0.175, -0.027) 2/0/8; f1 +0.048 (-0.087, +0.197) 4/0/6; level -0.388 (-0.582, -0.196) n=10
+sectionminer-heur/textonly - sa-0.1.10-free-nobm/primary/all [n=40]: precision -0.281 (-0.424, -0.138) 14/0/26; recall -0.402 (-0.516, -0.293) 3/1/36; f1 -0.378 (-0.497, -0.257) 4/0/36; level -0.228 (-0.348, -0.115) n=31
+sectionminer-heur/textonly - sa-0.1.10-free-nobm/primary/uk-acts [n=10]: precision -0.638 (-0.828, -0.417) 1/0/9; recall -0.648 (-0.750, -0.553) 0/0/10; f1 -0.724 (-0.803, -0.647) 0/0/10; level +0.102 (-0.050, +0.240) n=7
+sectionminer-heur/textonly - sa-0.1.10-free-nobm/primary/rfcs [n=10]: precision -0.031 (-0.102, +0.027) 5/0/5; recall -0.254 (-0.360, -0.159) 0/0/10; f1 -0.148 (-0.226, -0.080) 0/0/10; level -0.115 (-0.181, -0.052) n=10
+sectionminer-heur/textonly - sa-0.1.10-free-nobm/primary/theses [n=10]: precision -0.669 (-0.809, -0.510) 0/0/10; recall -0.614 (-0.897, -0.319) 1/1/8; f1 -0.689 (-0.839, -0.532) 0/0/10; level -0.686 (-0.790, -0.495) n=4
+sectionminer-heur/textonly - sa-0.1.10-free-nobm/primary/gnu-manuals [n=10]: precision +0.212 (+0.037, +0.393) 8/0/2; recall -0.092 (-0.175, -0.027) 2/0/8; f1 +0.049 (-0.085, +0.198) 4/0/6; level -0.388 (-0.582, -0.196) n=10
+sectionminer-heur/primary - sa-0.1.10-free-nobm/noselfflag/all [n=40]: precision -0.286 (-0.428, -0.143) 13/0/27; recall -0.401 (-0.514, -0.293) 3/1/36; f1 -0.383 (-0.502, -0.262) 4/0/36; level -0.208 (-0.330, -0.089) n=32
+sectionminer-heur/primary - sa-0.1.10-free-nobm/noselfflag/uk-acts [n=10]: precision -0.638 (-0.828, -0.417) 1/0/9; recall -0.648 (-0.750, -0.553) 0/0/10; f1 -0.724 (-0.803, -0.647) 0/0/10; level +0.102 (-0.050, +0.240) n=7
+sectionminer-heur/primary - sa-0.1.10-free-nobm/noselfflag/rfcs [n=10]: precision -0.037 (-0.114, +0.024) 4/0/6; recall -0.254 (-0.360, -0.159) 0/0/10; f1 -0.152 (-0.230, -0.084) 0/0/10; level -0.118 (-0.187, -0.053) n=10
+sectionminer-heur/primary - sa-0.1.10-free-nobm/noselfflag/theses [n=10]: precision -0.679 (-0.813, -0.524) 0/0/10; recall -0.610 (-0.892, -0.317) 1/1/8; f1 -0.703 (-0.844, -0.552) 0/0/10; level -0.463 (-0.785, +0.021) n=5
+sectionminer-heur/primary - sa-0.1.10-free-nobm/noselfflag/gnu-manuals [n=10]: precision +0.211 (+0.034, +0.392) 8/0/2; recall -0.092 (-0.175, -0.027) 2/0/8; f1 +0.048 (-0.087, +0.197) 4/0/6; level -0.388 (-0.582, -0.196) n=10
+sectionminer-heur/primary - sa-0.1.10-free-bm/primary/all [n=40]: precision -0.410 (-0.526, -0.298) 3/3/34; recall -0.380 (-0.491, -0.273) 6/1/33; f1 -0.445 (-0.544, -0.346) 1/1/38; level -0.232 (-0.357, -0.112) n=32
+sectionminer-heur/primary - sa-0.1.10-free-bm/primary/uk-acts [n=10]: precision -0.638 (-0.828, -0.417) 1/0/9; recall -0.648 (-0.750, -0.553) 0/0/10; f1 -0.724 (-0.803, -0.647) 0/0/10; level +0.102 (-0.050, +0.240) n=7
+sectionminer-heur/primary - sa-0.1.10-free-bm/primary/rfcs [n=10]: precision -0.155 (-0.233, -0.075) 1/0/9; recall -0.263 (-0.358, -0.174) 0/0/10; f1 -0.221 (-0.280, -0.168) 0/0/10; level -0.114 (-0.184, -0.047) n=10
+sectionminer-heur/primary - sa-0.1.10-free-bm/primary/theses [n=10]: precision -0.741 (-0.851, -0.601) 0/0/10; recall -0.551 (-0.834, -0.269) 3/0/7; f1 -0.732 (-0.853, -0.597) 0/0/10; level -0.623 (-0.849, -0.238) n=5
+sectionminer-heur/primary - sa-0.1.10-free-bm/primary/gnu-manuals [n=10]: precision -0.104 (-0.244, +0.035) 1/3/6; recall -0.058 (-0.145, +0.003) 3/1/6; f1 -0.103 (-0.170, -0.043) 1/1/8; level -0.388 (-0.582, -0.196) n=10
+sectionminer-heur/oracle - sa-0.1.10-free-bm/primary/all [n=40]: precision -0.404 (-0.518, -0.294) 3/3/34; recall -0.377 (-0.487, -0.271) 6/1/33; f1 -0.442 (-0.540, -0.344) 1/1/38; level -0.276 (-0.402, -0.149) n=33
+sectionminer-heur/oracle - sa-0.1.10-free-bm/primary/uk-acts [n=10]: precision -0.638 (-0.828, -0.417) 1/0/9; recall -0.648 (-0.750, -0.553) 0/0/10; f1 -0.724 (-0.803, -0.647) 0/0/10; level +0.102 (-0.050, +0.240) n=7
+sectionminer-heur/oracle - sa-0.1.10-free-bm/primary/rfcs [n=10]: precision -0.155 (-0.233, -0.075) 1/0/9; recall -0.263 (-0.358, -0.174) 0/0/10; f1 -0.221 (-0.280, -0.168) 0/0/10; level -0.114 (-0.184, -0.047) n=10
+sectionminer-heur/oracle - sa-0.1.10-free-bm/primary/theses [n=10]: precision -0.718 (-0.817, -0.586) 0/0/10; recall -0.539 (-0.815, -0.263) 3/0/7; f1 -0.718 (-0.834, -0.589) 0/0/10; level -0.800 (-0.909, -0.681) n=6
+sectionminer-heur/oracle - sa-0.1.10-free-bm/primary/gnu-manuals [n=10]: precision -0.104 (-0.244, +0.035) 1/3/6; recall -0.058 (-0.145, +0.003) 3/1/6; f1 -0.103 (-0.170, -0.043) 1/1/8; level -0.388 (-0.582, -0.196) n=10
+sectionminer-heur/textonly - sa-0.1.10-free-bm/primary/all [n=40]: precision -0.405 (-0.521, -0.294) 3/3/34; recall -0.381 (-0.493, -0.274) 6/1/33; f1 -0.441 (-0.541, -0.342) 1/1/38; level -0.243 (-0.369, -0.122) n=31
+sectionminer-heur/textonly - sa-0.1.10-free-bm/primary/uk-acts [n=10]: precision -0.638 (-0.828, -0.417) 1/0/9; recall -0.648 (-0.750, -0.553) 0/0/10; f1 -0.724 (-0.803, -0.647) 0/0/10; level +0.102 (-0.050, +0.240) n=7
+sectionminer-heur/textonly - sa-0.1.10-free-bm/primary/rfcs [n=10]: precision -0.149 (-0.223, -0.072) 1/0/9; recall -0.263 (-0.358, -0.174) 0/0/10; f1 -0.217 (-0.276, -0.164) 0/0/10; level -0.111 (-0.179, -0.046) n=10
+sectionminer-heur/textonly - sa-0.1.10-free-bm/primary/theses [n=10]: precision -0.731 (-0.846, -0.591) 0/0/10; recall -0.555 (-0.840, -0.270) 3/0/7; f1 -0.718 (-0.850, -0.575) 0/0/10; level -0.811 (-0.870, -0.772) n=4
+sectionminer-heur/textonly - sa-0.1.10-free-bm/primary/gnu-manuals [n=10]: precision -0.103 (-0.240, +0.035) 1/3/6; recall -0.058 (-0.145, +0.003) 3/1/6; f1 -0.102 (-0.168, -0.042) 1/1/8; level -0.388 (-0.582, -0.196) n=10
+sectionminer-heur/primary - sa-0.1.10-free-bm/noselfflag/all [n=40]: precision -0.410 (-0.526, -0.298) 3/3/34; recall -0.380 (-0.491, -0.273) 6/1/33; f1 -0.445 (-0.544, -0.346) 1/1/38; level -0.232 (-0.357, -0.112) n=32
+sectionminer-heur/primary - sa-0.1.10-free-bm/noselfflag/uk-acts [n=10]: precision -0.638 (-0.828, -0.417) 1/0/9; recall -0.648 (-0.750, -0.553) 0/0/10; f1 -0.724 (-0.803, -0.647) 0/0/10; level +0.102 (-0.050, +0.240) n=7
+sectionminer-heur/primary - sa-0.1.10-free-bm/noselfflag/rfcs [n=10]: precision -0.155 (-0.233, -0.075) 1/0/9; recall -0.263 (-0.358, -0.174) 0/0/10; f1 -0.221 (-0.280, -0.168) 0/0/10; level -0.114 (-0.184, -0.047) n=10
+sectionminer-heur/primary - sa-0.1.10-free-bm/noselfflag/theses [n=10]: precision -0.741 (-0.851, -0.601) 0/0/10; recall -0.551 (-0.834, -0.269) 3/0/7; f1 -0.732 (-0.853, -0.597) 0/0/10; level -0.623 (-0.849, -0.238) n=5
+sectionminer-heur/primary - sa-0.1.10-free-bm/noselfflag/gnu-manuals [n=10]: precision -0.104 (-0.244, +0.035) 1/3/6; recall -0.058 (-0.145, +0.003) 3/1/6; f1 -0.103 (-0.170, -0.043) 1/1/8; level -0.388 (-0.582, -0.196) n=10
+pageindex-raw-bm/primary - sa-0.1.10-free-bm/primary/all [n=40]: precision -0.231 (-0.307, -0.160) 8/1/31; recall -0.097 (-0.150, -0.048) 11/8/21; f1 -0.217 (-0.267, -0.167) 1/0/39; level +0.021 (-0.039, +0.092) n=40
+pageindex-raw-bm/primary - sa-0.1.10-free-bm/primary/uk-acts [n=10]: precision -0.018 (-0.061, +0.024) 5/1/4; recall -0.308 (-0.389, -0.234) 0/0/10; f1 -0.280 (-0.385, -0.190) 0/0/10; level +0.033 (-0.147, +0.268) n=10
+pageindex-raw-bm/primary - sa-0.1.10-free-bm/primary/rfcs [n=10]: precision -0.316 (-0.379, -0.246) 0/0/10; recall +0.020 (+0.009, +0.031) 6/4/0; f1 -0.190 (-0.232, -0.146) 0/0/10; level -0.002 (-0.007, +0.002) n=10
+pageindex-raw-bm/primary - sa-0.1.10-free-bm/primary/theses [n=10]: precision -0.100 (-0.150, -0.049) 2/0/8; recall -0.068 (-0.145, +0.001) 2/3/5; f1 -0.089 (-0.132, -0.050) 0/0/10; level +0.079 (-0.057, +0.222) n=10
+pageindex-raw-bm/primary - sa-0.1.10-free-bm/primary/gnu-manuals [n=10]: precision -0.491 (-0.648, -0.321) 1/0/9; recall -0.033 (-0.117, +0.047) 3/1/6; f1 -0.308 (-0.424, -0.179) 1/0/9; level -0.027 (-0.058, +0.000) n=10
+pageindex-raw-bm/oracle - sa-0.1.10-free-bm/primary/all [n=40]: precision -0.218 (-0.295, -0.144) 8/1/31; recall -0.082 (-0.135, -0.034) 16/7/17; f1 -0.203 (-0.254, -0.153) 2/0/38; level +0.025 (-0.036, +0.097) n=40
+pageindex-raw-bm/oracle - sa-0.1.10-free-bm/primary/uk-acts [n=10]: precision -0.018 (-0.061, +0.024) 5/1/4; recall -0.308 (-0.389, -0.234) 0/0/10; f1 -0.280 (-0.385, -0.190) 0/0/10; level +0.033 (-0.147, +0.268) n=10
+pageindex-raw-bm/oracle - sa-0.1.10-free-bm/primary/rfcs [n=10]: precision -0.316 (-0.379, -0.246) 0/0/10; recall +0.020 (+0.009, +0.031) 6/4/0; f1 -0.190 (-0.232, -0.146) 0/0/10; level -0.002 (-0.007, +0.002) n=10
+pageindex-raw-bm/oracle - sa-0.1.10-free-bm/primary/theses [n=10]: precision -0.093 (-0.146, -0.043) 2/0/8; recall -0.061 (-0.136, +0.005) 3/2/5; f1 -0.082 (-0.125, -0.043) 0/0/10; level +0.085 (-0.054, +0.233) n=10
+pageindex-raw-bm/oracle - sa-0.1.10-free-bm/primary/gnu-manuals [n=10]: precision -0.443 (-0.628, -0.236) 1/0/9; recall +0.023 (-0.016, +0.072) 7/1/2; f1 -0.259 (-0.391, -0.121) 2/0/8; level -0.016 (-0.034, +0.000) n=10
+pageindex-raw-bm/textonly - sa-0.1.10-free-bm/primary/all [n=40]: precision -0.229 (-0.305, -0.158) 8/1/31; recall -0.097 (-0.150, -0.048) 11/8/21; f1 -0.215 (-0.266, -0.166) 1/0/39; level +0.012 (-0.056, +0.088) n=40
+pageindex-raw-bm/textonly - sa-0.1.10-free-bm/primary/uk-acts [n=10]: precision -0.018 (-0.061, +0.024) 5/1/4; recall -0.308 (-0.389, -0.234) 0/0/10; f1 -0.280 (-0.385, -0.190) 0/0/10; level +0.033 (-0.147, +0.268) n=10
+pageindex-raw-bm/textonly - sa-0.1.10-free-bm/primary/rfcs [n=10]: precision -0.316 (-0.379, -0.246) 0/0/10; recall +0.020 (+0.009, +0.031) 6/4/0; f1 -0.190 (-0.232, -0.146) 0/0/10; level -0.002 (-0.007, +0.002) n=10
+pageindex-raw-bm/textonly - sa-0.1.10-free-bm/primary/theses [n=10]: precision -0.093 (-0.140, -0.043) 2/0/8; recall -0.068 (-0.145, +0.001) 2/3/5; f1 -0.085 (-0.130, -0.045) 0/0/10; level +0.043 (-0.143, +0.218) n=10
+pageindex-raw-bm/textonly - sa-0.1.10-free-bm/primary/gnu-manuals [n=10]: precision -0.490 (-0.647, -0.321) 1/0/9; recall -0.033 (-0.117, +0.047) 3/1/6; f1 -0.307 (-0.423, -0.178) 1/0/9; level -0.027 (-0.058, +0.000) n=10
+pageindex-raw-bm/primary - sa-0.1.10-free-bm/noselfflag/all [n=40]: precision -0.231 (-0.307, -0.160) 8/1/31; recall -0.097 (-0.150, -0.048) 11/8/21; f1 -0.217 (-0.267, -0.167) 1/0/39; level +0.021 (-0.039, +0.092) n=40
+pageindex-raw-bm/primary - sa-0.1.10-free-bm/noselfflag/uk-acts [n=10]: precision -0.018 (-0.061, +0.024) 5/1/4; recall -0.308 (-0.389, -0.234) 0/0/10; f1 -0.280 (-0.385, -0.190) 0/0/10; level +0.033 (-0.147, +0.268) n=10
+pageindex-raw-bm/primary - sa-0.1.10-free-bm/noselfflag/rfcs [n=10]: precision -0.316 (-0.379, -0.246) 0/0/10; recall +0.020 (+0.009, +0.031) 6/4/0; f1 -0.190 (-0.232, -0.146) 0/0/10; level -0.002 (-0.007, +0.002) n=10
+pageindex-raw-bm/primary - sa-0.1.10-free-bm/noselfflag/theses [n=10]: precision -0.100 (-0.150, -0.049) 2/0/8; recall -0.068 (-0.145, +0.001) 2/3/5; f1 -0.089 (-0.132, -0.050) 0/0/10; level +0.079 (-0.057, +0.222) n=10
+pageindex-raw-bm/primary - sa-0.1.10-free-bm/noselfflag/gnu-manuals [n=10]: precision -0.491 (-0.648, -0.321) 1/0/9; recall -0.033 (-0.117, +0.047) 3/1/6; f1 -0.308 (-0.424, -0.179) 1/0/9; level -0.027 (-0.058, +0.000) n=10
+pageindex-merge-bm/primary - sa-0.1.10-free-bm/primary/all [n=40]: precision -0.056 (-0.105, -0.010) 15/4/21; recall -0.315 (-0.368, -0.262) 1/2/37; f1 -0.251 (-0.304, -0.201) 0/0/40; level +0.051 (-0.019, +0.131) n=40
+pageindex-merge-bm/primary - sa-0.1.10-free-bm/primary/uk-acts [n=10]: precision +0.014 (-0.019, +0.048) 5/1/4; recall -0.410 (-0.477, -0.340) 0/0/10; f1 -0.390 (-0.477, -0.300) 0/0/10; level +0.036 (-0.162, +0.275) n=10
+pageindex-merge-bm/primary - sa-0.1.10-free-bm/primary/rfcs [n=10]: precision +0.045 (-0.000, +0.112) 6/2/2; recall -0.357 (-0.404, -0.309) 0/0/10; f1 -0.199 (-0.242, -0.151) 0/0/10; level -0.006 (-0.015, +0.000) n=10
+pageindex-merge-bm/primary - sa-0.1.10-free-bm/primary/theses [n=10]: precision -0.026 (-0.073, +0.021) 4/0/6; recall -0.172 (-0.259, -0.085) 1/2/7; f1 -0.100 (-0.149, -0.057) 0/0/10; level +0.180 (+0.021, +0.358) n=10
+pageindex-merge-bm/primary - sa-0.1.10-free-bm/primary/gnu-manuals [n=10]: precision -0.258 (-0.344, -0.168) 0/1/9; recall -0.320 (-0.463, -0.185) 0/0/10; f1 -0.316 (-0.425, -0.211) 0/0/10; level -0.008 (-0.020, +0.000) n=10
+pageindex-merge-bm/oracle - sa-0.1.10-free-bm/primary/all [n=40]: precision -0.018 (-0.062, +0.025) 18/5/17; recall -0.295 (-0.345, -0.244) 1/2/37; f1 -0.227 (-0.276, -0.180) 0/0/40; level +0.051 (-0.018, +0.131) n=40
+pageindex-merge-bm/oracle - sa-0.1.10-free-bm/primary/uk-acts [n=10]: precision +0.025 (-0.001, +0.053) 7/1/2; recall -0.409 (-0.475, -0.340) 0/0/10; f1 -0.387 (-0.472, -0.298) 0/0/10; level +0.036 (-0.162, +0.275) n=10
+pageindex-merge-bm/oracle - sa-0.1.10-free-bm/primary/rfcs [n=10]: precision +0.045 (-0.000, +0.112) 6/2/2; recall -0.357 (-0.404, -0.309) 0/0/10; f1 -0.199 (-0.242, -0.151) 0/0/10; level -0.006 (-0.015, +0.000) n=10
+pageindex-merge-bm/oracle - sa-0.1.10-free-bm/primary/theses [n=10]: precision -0.017 (-0.068, +0.035) 4/0/6; recall -0.164 (-0.251, -0.079) 1/2/7; f1 -0.092 (-0.143, -0.048) 0/0/10; level +0.182 (+0.021, +0.361) n=10
+pageindex-merge-bm/oracle - sa-0.1.10-free-bm/primary/gnu-manuals [n=10]: precision -0.124 (-0.253, +0.011) 1/2/7; recall -0.249 (-0.373, -0.139) 0/0/10; f1 -0.230 (-0.316, -0.154) 0/0/10; level -0.008 (-0.020, +0.000) n=10
+pageindex-merge-bm/textonly - sa-0.1.10-free-bm/primary/all [n=40]: precision -0.044 (-0.089, -0.002) 17/4/19; recall -0.318 (-0.371, -0.266) 0/2/38; f1 -0.250 (-0.302, -0.200) 0/0/40; level +0.056 (-0.012, +0.136) n=40
+pageindex-merge-bm/textonly - sa-0.1.10-free-bm/primary/uk-acts [n=10]: precision +0.024 (-0.002, +0.052) 7/1/2; recall -0.412 (-0.479, -0.343) 0/0/10; f1 -0.392 (-0.478, -0.303) 0/0/10; level +0.036 (-0.162, +0.274) n=10
+pageindex-merge-bm/textonly - sa-0.1.10-free-bm/primary/rfcs [n=10]: precision +0.045 (-0.000, +0.112) 6/2/2; recall -0.357 (-0.404, -0.309) 0/0/10; f1 -0.199 (-0.242, -0.151) 0/0/10; level -0.006 (-0.015, +0.000) n=10
+pageindex-merge-bm/textonly - sa-0.1.10-free-bm/primary/theses [n=10]: precision -0.022 (-0.072, +0.026) 4/0/6; recall -0.178 (-0.261, -0.095) 0/2/8; f1 -0.102 (-0.150, -0.060) 0/0/10; level +0.202 (+0.060, +0.368) n=10
+pageindex-merge-bm/textonly - sa-0.1.10-free-bm/primary/gnu-manuals [n=10]: precision -0.222 (-0.305, -0.140) 0/1/9; recall -0.325 (-0.467, -0.190) 0/0/10; f1 -0.308 (-0.416, -0.206) 0/0/10; level -0.007 (-0.016, +0.000) n=10
+pageindex-merge-bm/primary - sa-0.1.10-free-bm/noselfflag/all [n=40]: precision -0.056 (-0.105, -0.010) 15/4/21; recall -0.315 (-0.368, -0.262) 1/2/37; f1 -0.251 (-0.304, -0.201) 0/0/40; level +0.051 (-0.019, +0.131) n=40
+pageindex-merge-bm/primary - sa-0.1.10-free-bm/noselfflag/uk-acts [n=10]: precision +0.014 (-0.019, +0.048) 5/1/4; recall -0.410 (-0.477, -0.340) 0/0/10; f1 -0.390 (-0.477, -0.300) 0/0/10; level +0.036 (-0.162, +0.275) n=10
+pageindex-merge-bm/primary - sa-0.1.10-free-bm/noselfflag/rfcs [n=10]: precision +0.045 (-0.000, +0.112) 6/2/2; recall -0.357 (-0.404, -0.309) 0/0/10; f1 -0.199 (-0.242, -0.151) 0/0/10; level -0.006 (-0.015, +0.000) n=10
+pageindex-merge-bm/primary - sa-0.1.10-free-bm/noselfflag/theses [n=10]: precision -0.026 (-0.073, +0.021) 4/0/6; recall -0.172 (-0.259, -0.085) 1/2/7; f1 -0.100 (-0.149, -0.057) 0/0/10; level +0.180 (+0.021, +0.358) n=10
+pageindex-merge-bm/primary - sa-0.1.10-free-bm/noselfflag/gnu-manuals [n=10]: precision -0.258 (-0.344, -0.168) 0/1/9; recall -0.320 (-0.463, -0.185) 0/0/10; f1 -0.316 (-0.425, -0.211) 0/0/10; level -0.008 (-0.020, +0.000) n=10
+nodechunker-bm/primary - sa-0.1.10-free-bm/primary/all [n=40]: precision -0.267 (-0.404, -0.142) 14/5/21; recall -0.266 (-0.375, -0.166) 8/6/26; f1 -0.262 (-0.380, -0.156) 11/4/25; level +0.074 (+0.006, +0.159) n=28
+nodechunker-bm/primary - sa-0.1.10-free-bm/primary/uk-acts [n=10]: precision -0.889 (-0.946, -0.825) 0/0/10; recall -0.660 (-0.759, -0.566) 0/0/10; f1 -0.746 (-0.818, -0.674) 0/0/10
+nodechunker-bm/primary - sa-0.1.10-free-bm/primary/rfcs [n=10]: precision +0.053 (+0.015, +0.116) 7/3/0; recall +0.020 (+0.009, +0.031) 6/4/0; f1 +0.039 (+0.014, +0.077) 7/3/0; level +0.001 (+0.000, +0.002) n=10
+nodechunker-bm/primary - sa-0.1.10-free-bm/primary/theses [n=10]: precision -0.149 (-0.437, +0.059) 7/0/3; recall -0.310 (-0.557, -0.098) 1/1/8; f1 -0.232 (-0.496, -0.030) 3/0/7; level +0.260 (+0.049, +0.482) n=8
+nodechunker-bm/primary - sa-0.1.10-free-bm/primary/gnu-manuals [n=10]: precision -0.082 (-0.146, -0.026) 0/2/8; recall -0.112 (-0.235, -0.021) 1/1/8; f1 -0.109 (-0.221, -0.024) 1/1/8; level +0.000 (+0.000, +0.000) n=10
+nodechunker-bm/oracle - sa-0.1.10-free-bm/primary/all [n=40]: precision -0.239 (-0.381, -0.110) 15/9/16; recall -0.249 (-0.359, -0.150) 8/10/22; f1 -0.243 (-0.362, -0.136) 11/8/21; level +0.075 (+0.006, +0.159) n=28
+nodechunker-bm/oracle - sa-0.1.10-free-bm/primary/uk-acts [n=10]: precision -0.889 (-0.946, -0.825) 0/0/10; recall -0.660 (-0.759, -0.566) 0/0/10; f1 -0.746 (-0.818, -0.674) 0/0/10
+nodechunker-bm/oracle - sa-0.1.10-free-bm/primary/rfcs [n=10]: precision +0.053 (+0.015, +0.116) 7/3/0; recall +0.020 (+0.009, +0.031) 6/4/0; f1 +0.039 (+0.014, +0.077) 7/3/0; level +0.001 (+0.000, +0.002) n=10
+nodechunker-bm/oracle - sa-0.1.10-free-bm/primary/theses [n=10]: precision -0.139 (-0.429, +0.075) 7/0/3; recall -0.302 (-0.552, -0.090) 1/1/8; f1 -0.223 (-0.491, -0.020) 3/0/7; level +0.261 (+0.049, +0.483) n=8
+nodechunker-bm/oracle - sa-0.1.10-free-bm/primary/gnu-manuals [n=10]: precision +0.018 (-0.039, +0.096) 1/6/3; recall -0.054 (-0.142, +0.001) 1/5/4; f1 -0.043 (-0.105, -0.000) 1/5/4; level +0.000 (+0.000, +0.000) n=10
+nodechunker-bm/textonly - sa-0.1.10-free-bm/primary/all [n=40]: precision -0.267 (-0.404, -0.142) 14/5/21; recall -0.267 (-0.376, -0.168) 7/7/26; f1 -0.263 (-0.381, -0.157) 10/4/26; level +0.082 (+0.015, +0.163) n=28
+nodechunker-bm/textonly - sa-0.1.10-free-bm/primary/uk-acts [n=10]: precision -0.889 (-0.946, -0.825) 0/0/10; recall -0.660 (-0.759, -0.566) 0/0/10; f1 -0.746 (-0.818, -0.674) 0/0/10
+nodechunker-bm/textonly - sa-0.1.10-free-bm/primary/rfcs [n=10]: precision +0.053 (+0.015, +0.116) 7/3/0; recall +0.020 (+0.009, +0.031) 6/4/0; f1 +0.039 (+0.014, +0.077) 7/3/0; level +0.001 (+0.000, +0.002) n=10
+nodechunker-bm/textonly - sa-0.1.10-free-bm/primary/theses [n=10]: precision -0.149 (-0.436, +0.060) 7/0/3; recall -0.316 (-0.561, -0.107) 0/2/8; f1 -0.235 (-0.499, -0.035) 2/0/8; level +0.286 (+0.105, +0.489) n=8
+nodechunker-bm/textonly - sa-0.1.10-free-bm/primary/gnu-manuals [n=10]: precision -0.082 (-0.146, -0.026) 0/2/8; recall -0.112 (-0.235, -0.021) 1/1/8; f1 -0.109 (-0.221, -0.024) 1/1/8; level +0.000 (+0.000, +0.000) n=10
+nodechunker-bm/primary - sa-0.1.10-free-bm/noselfflag/all [n=40]: precision -0.267 (-0.404, -0.142) 14/5/21; recall -0.266 (-0.375, -0.166) 8/6/26; f1 -0.262 (-0.380, -0.156) 11/4/25; level +0.074 (+0.006, +0.159) n=28
+nodechunker-bm/primary - sa-0.1.10-free-bm/noselfflag/uk-acts [n=10]: precision -0.889 (-0.946, -0.825) 0/0/10; recall -0.660 (-0.759, -0.566) 0/0/10; f1 -0.746 (-0.818, -0.674) 0/0/10
+nodechunker-bm/primary - sa-0.1.10-free-bm/noselfflag/rfcs [n=10]: precision +0.053 (+0.015, +0.116) 7/3/0; recall +0.020 (+0.009, +0.031) 6/4/0; f1 +0.039 (+0.014, +0.077) 7/3/0; level +0.001 (+0.000, +0.002) n=10
+nodechunker-bm/primary - sa-0.1.10-free-bm/noselfflag/theses [n=10]: precision -0.149 (-0.437, +0.059) 7/0/3; recall -0.310 (-0.557, -0.098) 1/1/8; f1 -0.232 (-0.496, -0.030) 3/0/7; level +0.260 (+0.049, +0.482) n=8
+nodechunker-bm/primary - sa-0.1.10-free-bm/noselfflag/gnu-manuals [n=10]: precision -0.082 (-0.146, -0.026) 0/2/8; recall -0.112 (-0.235, -0.021) 1/1/8; f1 -0.109 (-0.221, -0.024) 1/1/8; level +0.000 (+0.000, +0.000) n=10
+
+== mapping (primary) ==
+pageindex-raw-nobm: {'n': 4707, 'mapped': 4689, 'rank0': 4463, 'rank1': 147, 'rank2': 79, 'adjacent': 1, 'page_top': 18, 'unmapped': 0, 'ambiguous': 111, 'docs': 40, 'docs_error': 0, 'docs_no_sections': 0}
+pageindex-merge-nobm: {'n': 2597, 'mapped': 2558, 'rank0': 2253, 'rank1': 301, 'rank2': 4, 'adjacent': 1, 'page_top': 39, 'unmapped': 0, 'ambiguous': 65, 'docs': 40, 'docs_error': 0, 'docs_no_sections': 0}
+pdfstructx: {'n': 4898, 'mapped': 4816, 'rank0': 4718, 'rank1': 98, 'rank2': 0, 'adjacent': 12, 'page_top': 82, 'unmapped': 0, 'ambiguous': 117, 'docs': 40, 'docs_error': 0, 'docs_no_sections': 0}
+sectionminer-heur: {'n': 3070, 'mapped': 2767, 'rank0': 2300, 'rank1': 464, 'rank2': 3, 'adjacent': 7, 'page_top': 303, 'unmapped': 0, 'ambiguous': 179, 'docs': 40, 'docs_error': 0, 'docs_no_sections': 1}
+pageindex-raw-bm: {'n': 5545, 'mapped': 5523, 'rank0': 4249, 'rank1': 1190, 'rank2': 84, 'adjacent': 5, 'page_top': 22, 'unmapped': 0, 'ambiguous': 343, 'docs': 40, 'docs_error': 0, 'docs_no_sections': 0}
+pageindex-merge-bm: {'n': 2855, 'mapped': 2793, 'rank0': 1822, 'rank1': 965, 'rank2': 6, 'adjacent': 4, 'page_top': 62, 'unmapped': 0, 'ambiguous': 205, 'docs': 40, 'docs_error': 0, 'docs_no_sections': 0}
+nodechunker-bm: {'n': 1890, 'mapped': 1885, 'rank0': 826, 'rank1': 1054, 'rank2': 5, 'adjacent': 4, 'page_top': 5, 'unmapped': 0, 'ambiguous': 244, 'docs': 40, 'docs_error': 0, 'docs_no_sections': 12}

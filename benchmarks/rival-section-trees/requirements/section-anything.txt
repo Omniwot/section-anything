@@ -1,0 +1,3 @@
+# Section Anything (re-run, adapter, rows.py). score.py needs no packages.
+section-anything==0.1.12
+rapidfuzz==3.14.6

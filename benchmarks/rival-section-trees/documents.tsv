@@ -1,0 +1,41 @@
+id	family	source_url	pages	bookmarks	sha256	licence
+law-uk-2003-4	uk-acts	https://www.legislation.gov.uk/ukpga/2003/4/pdfs/ukpga_20030004_en.pdf	15	0	2172ddfe33414536f11f426532aead3cf09d1f84b9d98af064044b35916edd8c	Open Government Licence v3.0 (Crown copyright)
+law-uk-2004-16	uk-acts	https://www.legislation.gov.uk/ukpga/2004/16/pdfs/ukpga_20040016_en.pdf	18	0	62ee1bd99422310b71d4a5a88c893acebb6e774de65eb5f578664c1eca37f372	Open Government Licence v3.0 (Crown copyright)
+law-uk-2004-17	uk-acts	https://www.legislation.gov.uk/ukpga/2004/17/pdfs/ukpga_20040017_en.pdf	21	0	d75982d6b558886622935d811f5dd9dedd294383ab19f28e9f7c9ff3fea5b1d1	Open Government Licence v3.0 (Crown copyright)
+law-uk-2004-20	uk-acts	https://www.legislation.gov.uk/ukpga/2004/20/pdfs/ukpga_20040020_en.pdf	296	0	2640fa4f9a7842f830929dd10819eaab4d8723fe904b491eefb3b3e02cb8c3b4	Open Government Licence v3.0 (Crown copyright)
+law-uk-2004-23	uk-acts	https://www.legislation.gov.uk/ukpga/2004/23/pdfs/ukpga_20040023_en.pdf	67	0	e1b6ff6710ef626684c1b0c92f10b79c9b2e682ccf8266af4640c77f1bbde18e	Open Government Licence v3.0 (Crown copyright)
+law-uk-2005-22	uk-acts	https://www.legislation.gov.uk/ukpga/2005/22/pdfs/ukpga_20050022_en.pdf	172	0	2723d77e4bd63184392b0cbec4c7907c46f778149abc091bc8afe28863c2226c	Open Government Licence v3.0 (Crown copyright)
+law-uk-2006-15	uk-acts	https://www.legislation.gov.uk/ukpga/2006/15/pdfs/ukpga_20060015_en.pdf	48	0	928e62060676db2b1965e72d396d5409005df69830b812e7d1ab81ac06b3bdbc	Open Government Licence v3.0 (Crown copyright)
+law-uk-2007-11	uk-acts	https://www.legislation.gov.uk/ukpga/2007/11/pdfs/ukpga_20070011_en.pdf	317	0	f0cd0870ccb3fee19d571a18ea9a386cd541608b262f3d8a6684a9604e2fff5c	Open Government Licence v3.0 (Crown copyright)
+law-uk-2007-13	uk-acts	https://www.legislation.gov.uk/ukpga/2007/13/pdfs/ukpga_20070013_en.pdf	18	0	7db3517094cb922a448f8915d5a748b60157bd2c4a1c1a0c3d547daa579daf81	Open Government Licence v3.0 (Crown copyright)
+law-uk-2007-15	uk-acts	https://www.legislation.gov.uk/ukpga/2007/15/pdfs/ukpga_20070015_en.pdf	312	0	310635fd1b3727c260e015bb27000dfb8ddd7eccdea3f66283110739b30aa496	Open Government Licence v3.0 (Crown copyright)
+std-rfc10032	rfcs	https://www.rfc-editor.org/rfc/rfc10032.pdf	64	121	801a0a8d3e92c4fd4867b503e8201864b91e3f020643cc3d7527674365eac861	IETF Trust Legal Provisions 5.0 (BCP 78): unmodified excerpts, attributed to the IETF and the RFC
+std-rfc8655	rfcs	https://www.rfc-editor.org/rfc/rfc8655.pdf	38	55	e0343030c8dc336d0349b7c5ace0d69ce0f0c52d8b7cdcab4f8362dafc6775ab	IETF Trust Legal Provisions 5.0 (BCP 78): unmodified excerpts, attributed to the IETF and the RFC
+std-rfc8699	rfcs	https://www.rfc-editor.org/rfc/rfc8699.pdf	20	31	8f2b8ef6caf0673b8a22b8662d174cd1d1466e9ddb668e334aecf3276e4ca0b8	IETF Trust Legal Provisions 5.0 (BCP 78): unmodified excerpts, attributed to the IETF and the RFC
+std-rfc8733	rfcs	https://www.rfc-editor.org/rfc/rfc8733.pdf	32	62	372916264e016f3453cdbb9dedbccfb1e8bbb3a8738e6cce0fe2ea54b41e79fa	IETF Trust Legal Provisions 5.0 (BCP 78): unmodified excerpts, attributed to the IETF and the RFC
+std-rfc8747	rfcs	https://www.rfc-editor.org/rfc/rfc8747.pdf	14	28	dc12041dcae5a1b24c006a32b837a7a535f4b21a32b27ea7b3ee931f9106cc1c	IETF Trust Legal Provisions 5.0 (BCP 78): unmodified excerpts, attributed to the IETF and the RFC
+std-rfc8834	rfcs	https://www.rfc-editor.org/rfc/rfc8834.pdf	39	60	894d38a22412f584ebfa23bee743344bcaa0f75fb5fe2c6ffd9694217e651dcd	IETF Trust Legal Provisions 5.0 (BCP 78): unmodified excerpts, attributed to the IETF and the RFC
+std-rfc8840	rfcs	https://www.rfc-editor.org/rfc/rfc8840.pdf	34	58	a0f7fffbb1171e9fbaeec27cfa6369087780595f36dd3b2265a85747ad142210	IETF Trust Legal Provisions 5.0 (BCP 78): unmodified excerpts, attributed to the IETF and the RFC
+std-rfc8861	rfcs	https://www.rfc-editor.org/rfc/rfc8861.pdf	16	26	abd72d32234c0e9abf57a52d0296c9b2aee1759ec637e78aff78b732e4a1fc82	IETF Trust Legal Provisions 5.0 (BCP 78): unmodified excerpts, attributed to the IETF and the RFC
+std-rfc8871	rfcs	https://www.rfc-editor.org/rfc/rfc8871.pdf	23	50	9f12a9fd7b4bf491971e7106f987f2fd2d4201ad98bbe635270ccc3e84e445f8	IETF Trust Legal Provisions 5.0 (BCP 78): unmodified excerpts, attributed to the IETF and the RFC
+std-rfc8896	rfcs	https://www.rfc-editor.org/rfc/rfc8896.pdf	35	38	aad18a0279fdef492a918644f101f587ab2cd08704f45ec2b13ea339b207f4fc	IETF Trust Legal Provisions 5.0 (BCP 78): unmodified excerpts, attributed to the IETF and the RFC
+thesis-1409.3799	theses	https://arxiv.org/pdf/1409.3799	114	35	021e22129777a004804230fa024eb37349f34c411a6cfeb80e08d395fb245358	CC BY 3.0
+thesis-2508.06949	theses	https://arxiv.org/pdf/2508.06949	162	0	9225d192e7f0fc3d8807f6f72933c9711d2b532d7fa7238436d787cfb46b526c	CC BY 4.0
+thesis-2603.29787	theses	https://arxiv.org/pdf/2603.29787	144	41	69998a33db08c784c550ff88c4f3545146f049514617d6d413918e52067bdc7d	CC BY 4.0
+thesis-2604.15363	theses	https://arxiv.org/pdf/2604.15363	207	64	620239b1331283d946ce4f771e894ffbc7250363358b0ba9c11d9af31eb4a88f	CC BY 4.0
+thesis-2604.15744	theses	https://arxiv.org/pdf/2604.15744	373	157	e231a82f965de85201521fb96d4447af9ff1b53d607abd29bdc9809e49eff018	CC BY 4.0
+thesis-2604.18625	theses	https://arxiv.org/pdf/2604.18625	224	69	79fae113ee623347952b0811cc747022818d5bf8927a747feb85f0f58c9d8042	CC BY 4.0
+thesis-2605.11189	theses	https://arxiv.org/pdf/2605.11189	137	54	9181846b532a5e29837edd0ea95a19dafe3786d133f2fe539253a52d59801753	CC BY 4.0
+thesis-2605.20897	theses	https://arxiv.org/pdf/2605.20897	168	51	b0265c4651cbb4c5b901d2fa0ed36d10251d4525f8a024cc7e8567b1ec0d4107	CC BY 4.0
+thesis-2605.21564	theses	https://arxiv.org/pdf/2605.21564	133	100	224f5bd4937ccd3dade9f391f2abbea0d151711eefa9f6cb57f3793ccae300c9	CC BY 4.0
+thesis-2605.24020	theses	https://arxiv.org/pdf/2605.24020	146	0	9063406117efa1d18171a403107239507f57fd415839d49c78e3aa056674b7bf	CC BY 4.0
+gnu-guile-sdl	gnu-manuals	https://www.gnu.org/software/guile-sdl/manual/guile-sdl.pdf	62	42	25cd9d432e9a34d98eb1c9c293532a741ac8e6dfd37a5febaee66aaf6d620a1b	GNU Free Documentation License (the manual's copying page)
+gnu-idutils	gnu-manuals	https://www.gnu.org/software/idutils/manual/idutils.pdf	25	28	79337b91427d1c3add94a8989b8052e4f14f5332d6458faae5f0f201e27c8285	GNU Free Documentation License (stated in the gnu.org HTML edition the key was built from; the PDF has no copying page)
+gnu-libmicrohttpd	gnu-manuals	https://www.gnu.org/software/libmicrohttpd/manual/libmicrohttpd.pdf	85	43	d63c1dbf01112c22118e87b047abc0b77d6188796612723838a40b5a5203ba76	GNU Free Documentation License (the manual's copying page)
+gnu-libtool	gnu-manuals	https://www.gnu.org/software/libtool/manual/libtool.pdf	131	93	ef839d555b99eb6b7ee191314779719c4f4727716d1f0efd530a450679f2a661	GNU Free Documentation License (the manual's copying page)
+gnu-rcs	gnu-manuals	https://www.gnu.org/software/rcs/manual/rcs.pdf	43	41	7815f468e3fd7ceaffc4b1ffaddf6988cafc2399ae7c968fe8258d8f510814ce	GNU Free Documentation License (the manual's copying page)
+gnu-remotecontrol	gnu-manuals	https://www.gnu.org/software/remotecontrol/manual/remotecontrol.pdf	73	222	ad9599042925bb5cb9c82058fcc61b55475a8f47f581a5db160c266b2535752d	GNU Free Documentation License (the manual's copying page)
+gnu-screen	gnu-manuals	https://www.gnu.org/software/screen/manual/screen.pdf	128	162	88ded5c91463cd07579fe436bb6dd0680cce97ee894832dad071d6b671f518c8	Manual's own permission notice: verbatim and modified copies allowed under an identical notice (quoted in README)
+gnu-serveez	gnu-manuals	https://www.gnu.org/software/serveez/manual/serveez.pdf	104	139	c54caf43e58125eeb07768310f72c471b04dddf677af823b869dc5f4ac0ec722	GNU Free Documentation License (the manual's copying page)
+gnu-vc-dwim	gnu-manuals	https://www.gnu.org/software/vc-dwim/manual/vc-dwim.pdf	18	11	1747de13a930772e5b27dfb607154967bb06dc423ed8fad12848b5102bea7e24	GNU Free Documentation License (the manual's copying page)
+gnu-websocket4j	gnu-manuals	https://www.gnu.org/software/websocket4j/manual/websocket4j.pdf	21	8	c1f8e47d5a3449436a716358b189d4777acf764132f94224ebf02bd4b5298888	GNU Free Documentation License (the manual's copying page)

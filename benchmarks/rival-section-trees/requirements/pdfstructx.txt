@@ -1,0 +1,9 @@
+# Exact versions installed for the original run (pip freeze, 11 Nov 2026). Install into a fresh virtualenv:
+#   python -m venv venv-pdfstructx && venv-pdfstructx/bin/pip install -r requirements/pdfstructx.txt
+cffi==2.1.1
+charset-normalizer==3.5.2
+cryptography==50.0.2
+pdfminer.six==20260107
+pdfstructx==0.2.4
+pillow==13.0.0
+pycparser==3.12

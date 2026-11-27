@@ -1,0 +1,42 @@
+POST HOC 1: condition B, the documents whose PDF has bookmarks; arm minus Free with bookmarks
+ 28 with bookmarks n=28: Free bm  P 0.912 R 0.886 F1 0.885 level 0.986
+   nodechunker-bm       P 0.915 R 0.813 F1 0.846 | dprecision +0.003 (-0.037, +0.042) 14/5/9 | drecall -0.073 (-0.135, -0.019) 8/6/14 | df1 -0.039 (-0.089, +0.004) 11/4/13 | dlevel +0.001 (-0.020, +0.018) n=28
+   pageindex-raw-bm     P 0.592 R 0.869 F1 0.683 | dprecision -0.320 (-0.409, -0.234) 2/0/26 | drecall -0.017 (-0.058, +0.019) 11/8/9 | df1 -0.202 (-0.262, -0.143) 1/0/27 | dlevel -0.071 (-0.138, -0.017) n=28
+   pageindex-merge-bm   P 0.831 R 0.607 F1 0.680 | dprecision -0.082 (-0.148, -0.018) 9/3/16 | drecall -0.279 (-0.346, -0.212) 1/2/25 | df1 -0.204 (-0.263, -0.151) 0/0/28 | dlevel -0.031 (-0.074, +0.001) n=28
+   pdfstructx           P 0.513 R 0.860 F1 0.624 | dprecision -0.399 (-0.452, -0.343) 0/0/28 | drecall -0.026 (-0.136, +0.079) 13/6/9 | df1 -0.261 (-0.329, -0.184) 2/0/26 | dlevel -0.311 (-0.401, -0.226) n=28
+   sectionminer-heur    P 0.621 R 0.646 F1 0.576 | dprecision -0.291 (-0.412, -0.176) 2/3/23 | drecall -0.241 (-0.360, -0.134) 6/1/21 | df1 -0.309 (-0.416, -0.211) 1/1/26 | dlevel -0.332 (-0.471, -0.200) n=25
+   sa-0.1.10-free-bm    P 0.912 R 0.886 F1 0.885 | dprecision +0.000 (+0.000, +0.000) 0/28/0 | drecall +0.000 (+0.000, +0.000) 0/28/0 | df1 +0.000 (+0.000, +0.000) 0/28/0 | dlevel -0.074 (-0.154, -0.006) n=28
+ rfcs n=10: Free bm  P 0.946 R 0.980 F1 0.961 level 0.995
+   nodechunker-bm       P 1.000 R 1.000 F1 1.000 | dprecision +0.054 (+0.016, +0.116) 7/3/0 | drecall +0.020 (+0.009, +0.031) 6/4/0 | df1 +0.039 (+0.014, +0.077) 7/3/0 | dlevel +0.001 (+0.000, +0.002) n=10
+   pageindex-raw-bm     P 0.630 R 1.000 F1 0.770 | dprecision -0.316 (-0.379, -0.246) 0/0/10 | drecall +0.020 (+0.009, +0.031) 6/4/0 | df1 -0.190 (-0.232, -0.146) 0/0/10 | dlevel -0.002 (-0.007, +0.002) n=10
+   pageindex-merge-bm   P 0.991 R 0.624 F1 0.762 | dprecision +0.045 (-0.000, +0.112) 6/2/2 | drecall -0.357 (-0.404, -0.309) 0/0/10 | df1 -0.199 (-0.242, -0.151) 0/0/10 | dlevel -0.006 (-0.015, +0.000) n=10
+   pdfstructx           P 0.484 R 0.943 F1 0.637 | dprecision -0.462 (-0.523, -0.388) 0/0/10 | drecall -0.037 (-0.104, +0.014) 3/4/3 | df1 -0.324 (-0.372, -0.273) 0/0/10 | dlevel -0.147 (-0.213, -0.079) n=10
+   sectionminer-heur    P 0.791 R 0.717 F1 0.740 | dprecision -0.156 (-0.233, -0.075) 1/0/9 | drecall -0.263 (-0.358, -0.174) 0/0/10 | df1 -0.221 (-0.280, -0.168) 0/0/10 | dlevel -0.113 (-0.184, -0.047) n=10
+   sa-0.1.10-free-bm    P 0.946 R 0.980 F1 0.961 | dprecision +0.000 (+0.000, +0.000) 0/10/0 | drecall +0.000 (+0.000, +0.000) 0/10/0 | df1 +0.000 (+0.000, +0.000) 0/10/0 | dlevel +0.000 (+0.000, +0.000) n=10
+ theses n=8: Free bm  P 0.800 R 0.909 F1 0.842 level 0.957
+   nodechunker-bm       P 0.846 R 0.769 F1 0.792 | dprecision +0.046 (+0.011, +0.085) 7/0/1 | drecall -0.140 (-0.266, -0.029) 1/1/6 | df1 -0.050 (-0.106, -0.000) 3/0/5 | dlevel +0.002 (-0.068, +0.060) n=8
+   pageindex-raw-bm     P 0.689 R 0.864 F1 0.758 | dprecision -0.110 (-0.163, -0.058) 1/0/7 | drecall -0.045 (-0.130, +0.021) 2/3/3 | df1 -0.084 (-0.127, -0.049) 0/0/8 | dlevel -0.211 (-0.405, -0.048) n=8
+   pageindex-merge-bm   P 0.781 R 0.779 F1 0.770 | dprecision -0.019 (-0.071, +0.031) 3/0/5 | drecall -0.130 (-0.218, -0.045) 1/2/5 | df1 -0.072 (-0.106, -0.042) 0/0/8 | dlevel -0.089 (-0.227, +0.018) n=8
+   pdfstructx           P 0.409 R 0.676 F1 0.472 | dprecision -0.390 (-0.469, -0.288) 0/0/8 | drecall -0.233 (-0.491, +0.016) 3/1/4 | df1 -0.370 (-0.488, -0.252) 0/0/8 | dlevel -0.573 (-0.695, -0.437) n=8
+   sectionminer-heur    P 0.107 R 0.469 F1 0.167 | dprecision -0.693 (-0.814, -0.541) 0/0/8 | drecall -0.440 (-0.750, -0.142) 3/0/5 | df1 -0.675 (-0.806, -0.534) 0/0/8 | dlevel -0.655 (-0.894, -0.260) n=5
+   sa-0.1.10-free-bm    P 0.800 R 0.909 F1 0.842 | dprecision +0.000 (+0.000, +0.000) 0/8/0 | drecall +0.000 (+0.000, +0.000) 0/8/0 | df1 +0.000 (+0.000, +0.000) 0/8/0 | dlevel -0.258 (-0.474, -0.073) n=8
+ gnu-manuals n=10: Free bm  P 0.968 R 0.773 F1 0.843 level 1.000
+   nodechunker-bm       P 0.886 R 0.661 F1 0.734 | dprecision -0.082 (-0.146, -0.026) 0/2/8 | drecall -0.112 (-0.235, -0.021) 1/1/8 | df1 -0.109 (-0.221, -0.024) 1/1/8 | dlevel +0.000 (+0.000, +0.000) n=10
+   pageindex-raw-bm     P 0.477 R 0.741 F1 0.535 | dprecision -0.491 (-0.648, -0.321) 1/0/9 | drecall -0.032 (-0.117, +0.047) 3/1/6 | df1 -0.308 (-0.424, -0.179) 1/0/9 | dlevel -0.027 (-0.057, +0.000) n=10
+   pageindex-merge-bm   P 0.710 R 0.453 F1 0.527 | dprecision -0.258 (-0.343, -0.168) 0/1/9 | drecall -0.320 (-0.463, -0.185) 0/0/10 | df1 -0.316 (-0.425, -0.211) 0/0/10 | dlevel -0.008 (-0.020, +0.000) n=10
+   pdfstructx           P 0.624 R 0.925 F1 0.733 | dprecision -0.343 (-0.441, -0.242) 0/0/10 | drecall +0.151 (+0.013, +0.287) 7/1/2 | df1 -0.110 (-0.220, +0.018) 2/0/8 | dlevel -0.264 (-0.385, -0.149) n=10
+   sectionminer-heur    P 0.863 R 0.716 F1 0.740 | dprecision -0.104 (-0.244, +0.035) 1/3/6 | drecall -0.058 (-0.145, +0.003) 3/1/6 | df1 -0.103 (-0.170, -0.043) 1/1/8 | dlevel -0.388 (-0.582, -0.196) n=10
+   sa-0.1.10-free-bm    P 0.968 R 0.773 F1 0.843 | dprecision +0.000 (+0.000, +0.000) 0/10/0 | drecall +0.000 (+0.000, +0.000) 0/10/0 | df1 +0.000 (+0.000, +0.000) 0/10/0 | dlevel +0.000 (+0.000, +0.000) n=10
+
+POST HOC 2: sections listed and matched (pooled over 40 documents; key sections 5433)
+   sa-0.1.12-free-nobm      counted predictions  5649, matched  4251, ignored (front matter / contents / optional)   379
+   sa-0.1.12-free-bm        counted predictions  4945, matched  4218, ignored (front matter / contents / optional)   330
+   sa-0.1.10-free-nobm      counted predictions  5649, matched  4251, ignored (front matter / contents / optional)   379
+   sa-0.1.10-free-bm        counted predictions  4945, matched  4218, ignored (front matter / contents / optional)   330
+   pageindex-raw-nobm       counted predictions  4536, matched  3142, ignored (front matter / contents / optional)   171
+   pageindex-merge-nobm     counted predictions  2488, matched  2108, ignored (front matter / contents / optional)   109
+   pdfstructx               counted predictions  4459, matched  2502, ignored (front matter / contents / optional)   439
+   sectionminer-heur        counted predictions  2943, matched  1299, ignored (front matter / contents / optional)   127
+   pageindex-raw-bm         counted predictions  5312, matched  3188, ignored (front matter / contents / optional)   233
+   pageindex-merge-bm       counted predictions  2698, matched  2187, ignored (front matter / contents / optional)   157
+   nodechunker-bm           counted predictions  1809, matched  1673, ignored (front matter / contents / optional)    81
