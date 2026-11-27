@@ -1,0 +1,62 @@
+{
+ "id": "longdocurl-4010333",
+ "pdf": "longdocurl-4010333.pdf",
+ "section_anything": "0.1.12",
+ "tiktoken_encoding": "cl100k_base",
+ "mode": "free",
+ "pages": 123,
+ "sections_total": 5,
+ "sections_front_matter": 0,
+ "sections": 5,
+ "sections_empty_body": 0,
+ "seconds_wall": 3.69,
+ "full_text_chars": 328284,
+ "full_text_tokens": 66873,
+ "full_markdown_tokens": 58740,
+ "outline_compact_tokens": 82,
+ "outline_mcp_tokens": 125,
+ "outline_cli_tokens": 47,
+ "outline_mcp_json_tokens": 798,
+ "section_median_tokens": 9074,
+ "section_median_nonempty_tokens": 9074,
+ "section_max_tokens": 25741,
+ "section_max_heading": "MANUAL",
+ "section_max_pages": "1-53",
+ "per_section": [
+  {
+   "index": 0,
+   "level": 1,
+   "page_start": 1,
+   "page_end": 53,
+   "body_tokens": 25741
+  },
+  {
+   "index": 1,
+   "level": 2,
+   "page_start": 53,
+   "page_end": 68,
+   "body_tokens": 7245
+  },
+  {
+   "index": 2,
+   "level": 2,
+   "page_start": 68,
+   "page_end": 103,
+   "body_tokens": 16263
+  },
+  {
+   "index": 3,
+   "level": 3,
+   "page_start": 103,
+   "page_end": 104,
+   "body_tokens": 369
+  },
+  {
+   "index": 4,
+   "level": 2,
+   "page_start": 104,
+   "page_end": 123,
+   "body_tokens": 9074
+  }
+ ]
+}

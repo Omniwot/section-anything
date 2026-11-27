@@ -1,0 +1,104 @@
+{
+ "id": "docbench-90",
+ "pdf": "docbench-90.pdf",
+ "section_anything": "0.1.12",
+ "tiktoken_encoding": "cl100k_base",
+ "mode": "free",
+ "pages": 23,
+ "sections_total": 11,
+ "sections_front_matter": 0,
+ "sections": 11,
+ "sections_empty_body": 2,
+ "seconds_wall": 1.02,
+ "full_text_chars": 42555,
+ "full_text_tokens": 8494,
+ "full_markdown_tokens": 7417,
+ "outline_compact_tokens": 255,
+ "outline_mcp_tokens": 310,
+ "outline_cli_tokens": 181,
+ "outline_mcp_json_tokens": 1909,
+ "section_median_tokens": 482,
+ "section_median_nonempty_tokens": 629,
+ "section_max_tokens": 1938,
+ "section_max_heading": "Bureau Goal 4: Enhance foreign assistance decision-making and learning through establishing F as the knowledge hub to im",
+ "section_max_pages": "15-20",
+ "per_section": [
+  {
+   "index": 0,
+   "level": 1,
+   "page_start": 1,
+   "page_end": 3,
+   "body_tokens": 83
+  },
+  {
+   "index": 1,
+   "level": 1,
+   "page_start": 3,
+   "page_end": 4,
+   "body_tokens": 304
+  },
+  {
+   "index": 2,
+   "level": 1,
+   "page_start": 4,
+   "page_end": 6,
+   "body_tokens": 482
+  },
+  {
+   "index": 3,
+   "level": 1,
+   "page_start": 6,
+   "page_end": 6,
+   "body_tokens": 0
+  },
+  {
+   "index": 4,
+   "level": 3,
+   "page_start": 6,
+   "page_end": 10,
+   "body_tokens": 1586
+  },
+  {
+   "index": 5,
+   "level": 3,
+   "page_start": 10,
+   "page_end": 12,
+   "body_tokens": 749
+  },
+  {
+   "index": 6,
+   "level": 3,
+   "page_start": 12,
+   "page_end": 15,
+   "body_tokens": 984
+  },
+  {
+   "index": 7,
+   "level": 3,
+   "page_start": 15,
+   "page_end": 20,
+   "body_tokens": 1938
+  },
+  {
+   "index": 8,
+   "level": 1,
+   "page_start": 20,
+   "page_end": 20,
+   "body_tokens": 0
+  },
+  {
+   "index": 9,
+   "level": 2,
+   "page_start": 20,
+   "page_end": 22,
+   "body_tokens": 629
+  },
+  {
+   "index": 10,
+   "level": 2,
+   "page_start": 22,
+   "page_end": 23,
+   "body_tokens": 479
+  }
+ ]
+}

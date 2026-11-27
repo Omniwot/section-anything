@@ -1,0 +1,125 @@
+{
+ "id": "docbench-1",
+ "pdf": "docbench-1.pdf",
+ "section_anything": "0.1.12",
+ "tiktoken_encoding": "cl100k_base",
+ "mode": "free",
+ "pages": 11,
+ "sections_total": 14,
+ "sections_front_matter": 0,
+ "sections": 14,
+ "sections_empty_body": 3,
+ "seconds_wall": 0.42,
+ "full_text_chars": 38791,
+ "full_text_tokens": 9622,
+ "full_markdown_tokens": 9259,
+ "outline_compact_tokens": 224,
+ "outline_mcp_tokens": 285,
+ "outline_cli_tokens": 139,
+ "outline_mcp_json_tokens": 1956,
+ "section_median_tokens": 239,
+ "section_median_nonempty_tokens": 309,
+ "section_max_tokens": 3175,
+ "section_max_heading": "References",
+ "section_max_pages": "9-11",
+ "per_section": [
+  {
+   "index": 0,
+   "level": 1,
+   "page_start": 1,
+   "page_end": 1,
+   "body_tokens": 0
+  },
+  {
+   "index": 1,
+   "level": 1,
+   "page_start": 1,
+   "page_end": 1,
+   "body_tokens": 0
+  },
+  {
+   "index": 2,
+   "level": 2,
+   "page_start": 1,
+   "page_end": 1,
+   "body_tokens": 0
+  },
+  {
+   "index": 3,
+   "level": 1,
+   "page_start": 1,
+   "page_end": 1,
+   "body_tokens": 291
+  },
+  {
+   "index": 4,
+   "level": 1,
+   "page_start": 1,
+   "page_end": 2,
+   "body_tokens": 425
+  },
+  {
+   "index": 5,
+   "level": 1,
+   "page_start": 2,
+   "page_end": 3,
+   "body_tokens": 1233
+  },
+  {
+   "index": 6,
+   "level": 1,
+   "page_start": 3,
+   "page_end": 3,
+   "body_tokens": 386
+  },
+  {
+   "index": 7,
+   "level": 1,
+   "page_start": 3,
+   "page_end": 3,
+   "body_tokens": 136
+  },
+  {
+   "index": 8,
+   "level": 2,
+   "page_start": 3,
+   "page_end": 4,
+   "body_tokens": 188
+  },
+  {
+   "index": 9,
+   "level": 1,
+   "page_start": 4,
+   "page_end": 7,
+   "body_tokens": 2734
+  },
+  {
+   "index": 10,
+   "level": 1,
+   "page_start": 7,
+   "page_end": 8,
+   "body_tokens": 168
+  },
+  {
+   "index": 11,
+   "level": 1,
+   "page_start": 8,
+   "page_end": 8,
+   "body_tokens": 309
+  },
+  {
+   "index": 12,
+   "level": 1,
+   "page_start": 8,
+   "page_end": 9,
+   "body_tokens": 74
+  },
+  {
+   "index": 13,
+   "level": 1,
+   "page_start": 9,
+   "page_end": 11,
+   "body_tokens": 3175
+  }
+ ]
+}

@@ -1,0 +1,489 @@
+{
+ "id": "docbench-150",
+ "pdf": "docbench-150.pdf",
+ "section_anything": "0.1.12",
+ "tiktoken_encoding": "cl100k_base",
+ "mode": "free",
+ "pages": 64,
+ "sections_total": 66,
+ "sections_front_matter": 0,
+ "sections": 66,
+ "sections_empty_body": 9,
+ "seconds_wall": 2.36,
+ "full_text_chars": 139485,
+ "full_text_tokens": 32891,
+ "full_markdown_tokens": 30472,
+ "outline_compact_tokens": 1021,
+ "outline_mcp_tokens": 1186,
+ "outline_cli_tokens": 620,
+ "outline_mcp_json_tokens": 8897,
+ "section_median_tokens": 376,
+ "section_median_nonempty_tokens": 391,
+ "section_max_tokens": 2966,
+ "section_max_heading": "A. Law No. 20,120 of 2006, on Scientific Research on Human Beings, Their Genomes, and Prohibiting Human Cloning",
+ "section_max_pages": "30-36",
+ "per_section": [
+  {
+   "index": 0,
+   "level": 1,
+   "page_start": 1,
+   "page_end": 3,
+   "body_tokens": 196
+  },
+  {
+   "index": 1,
+   "level": 1,
+   "page_start": 4,
+   "page_end": 5,
+   "body_tokens": 492
+  },
+  {
+   "index": 2,
+   "level": 1,
+   "page_start": 5,
+   "page_end": 5,
+   "body_tokens": 0
+  },
+  {
+   "index": 3,
+   "level": 1,
+   "page_start": 6,
+   "page_end": 6,
+   "body_tokens": 208
+  },
+  {
+   "index": 4,
+   "level": 1,
+   "page_start": 6,
+   "page_end": 6,
+   "body_tokens": 44
+  },
+  {
+   "index": 5,
+   "level": 2,
+   "page_start": 6,
+   "page_end": 9,
+   "body_tokens": 1060
+  },
+  {
+   "index": 6,
+   "level": 2,
+   "page_start": 9,
+   "page_end": 9,
+   "body_tokens": 165
+  },
+  {
+   "index": 7,
+   "level": 2,
+   "page_start": 9,
+   "page_end": 10,
+   "body_tokens": 496
+  },
+  {
+   "index": 8,
+   "level": 1,
+   "page_start": 10,
+   "page_end": 10,
+   "body_tokens": 0
+  },
+  {
+   "index": 9,
+   "level": 2,
+   "page_start": 10,
+   "page_end": 11,
+   "body_tokens": 386
+  },
+  {
+   "index": 10,
+   "level": 2,
+   "page_start": 11,
+   "page_end": 12,
+   "body_tokens": 557
+  },
+  {
+   "index": 11,
+   "level": 2,
+   "page_start": 12,
+   "page_end": 15,
+   "body_tokens": 1620
+  },
+  {
+   "index": 12,
+   "level": 1,
+   "page_start": 16,
+   "page_end": 16,
+   "body_tokens": 170
+  },
+  {
+   "index": 13,
+   "level": 1,
+   "page_start": 16,
+   "page_end": 16,
+   "body_tokens": 0
+  },
+  {
+   "index": 14,
+   "level": 2,
+   "page_start": 16,
+   "page_end": 17,
+   "body_tokens": 371
+  },
+  {
+   "index": 15,
+   "level": 2,
+   "page_start": 17,
+   "page_end": 18,
+   "body_tokens": 458
+  },
+  {
+   "index": 16,
+   "level": 1,
+   "page_start": 18,
+   "page_end": 18,
+   "body_tokens": 0
+  },
+  {
+   "index": 17,
+   "level": 2,
+   "page_start": 18,
+   "page_end": 19,
+   "body_tokens": 362
+  },
+  {
+   "index": 18,
+   "level": 2,
+   "page_start": 19,
+   "page_end": 19,
+   "body_tokens": 73
+  },
+  {
+   "index": 19,
+   "level": 2,
+   "page_start": 19,
+   "page_end": 23,
+   "body_tokens": 2609
+  },
+  {
+   "index": 20,
+   "level": 1,
+   "page_start": 23,
+   "page_end": 23,
+   "body_tokens": 0
+  },
+  {
+   "index": 21,
+   "level": 2,
+   "page_start": 23,
+   "page_end": 23,
+   "body_tokens": 54
+  },
+  {
+   "index": 22,
+   "level": 2,
+   "page_start": 23,
+   "page_end": 24,
+   "body_tokens": 781
+  },
+  {
+   "index": 23,
+   "level": 2,
+   "page_start": 24,
+   "page_end": 25,
+   "body_tokens": 241
+  },
+  {
+   "index": 24,
+   "level": 2,
+   "page_start": 25,
+   "page_end": 25,
+   "body_tokens": 433
+  },
+  {
+   "index": 25,
+   "level": 1,
+   "page_start": 26,
+   "page_end": 26,
+   "body_tokens": 325
+  },
+  {
+   "index": 26,
+   "level": 1,
+   "page_start": 26,
+   "page_end": 26,
+   "body_tokens": 0
+  },
+  {
+   "index": 27,
+   "level": 2,
+   "page_start": 26,
+   "page_end": 28,
+   "body_tokens": 749
+  },
+  {
+   "index": 28,
+   "level": 2,
+   "page_start": 28,
+   "page_end": 29,
+   "body_tokens": 755
+  },
+  {
+   "index": 29,
+   "level": 2,
+   "page_start": 29,
+   "page_end": 30,
+   "body_tokens": 469
+  },
+  {
+   "index": 30,
+   "level": 1,
+   "page_start": 30,
+   "page_end": 30,
+   "body_tokens": 0
+  },
+  {
+   "index": 31,
+   "level": 2,
+   "page_start": 30,
+   "page_end": 36,
+   "body_tokens": 2966
+  },
+  {
+   "index": 32,
+   "level": 2,
+   "page_start": 36,
+   "page_end": 37,
+   "body_tokens": 413
+  },
+  {
+   "index": 33,
+   "level": 1,
+   "page_start": 37,
+   "page_end": 37,
+   "body_tokens": 0
+  },
+  {
+   "index": 34,
+   "level": 2,
+   "page_start": 37,
+   "page_end": 39,
+   "body_tokens": 624
+  },
+  {
+   "index": 35,
+   "level": 2,
+   "page_start": 39,
+   "page_end": 41,
+   "body_tokens": 1498
+  },
+  {
+   "index": 36,
+   "level": 1,
+   "page_start": 42,
+   "page_end": 42,
+   "body_tokens": 381
+  },
+  {
+   "index": 37,
+   "level": 1,
+   "page_start": 42,
+   "page_end": 43,
+   "body_tokens": 392
+  },
+  {
+   "index": 38,
+   "level": 1,
+   "page_start": 43,
+   "page_end": 44,
+   "body_tokens": 823
+  },
+  {
+   "index": 39,
+   "level": 1,
+   "page_start": 44,
+   "page_end": 44,
+   "body_tokens": 0
+  },
+  {
+   "index": 40,
+   "level": 2,
+   "page_start": 44,
+   "page_end": 45,
+   "body_tokens": 314
+  },
+  {
+   "index": 41,
+   "level": 2,
+   "page_start": 45,
+   "page_end": 47,
+   "body_tokens": 1060
+  },
+  {
+   "index": 42,
+   "level": 1,
+   "page_start": 47,
+   "page_end": 47,
+   "body_tokens": 64
+  },
+  {
+   "index": 43,
+   "level": 2,
+   "page_start": 47,
+   "page_end": 48,
+   "body_tokens": 703
+  },
+  {
+   "index": 44,
+   "level": 2,
+   "page_start": 48,
+   "page_end": 49,
+   "body_tokens": 604
+  },
+  {
+   "index": 45,
+   "level": 2,
+   "page_start": 49,
+   "page_end": 49,
+   "body_tokens": 197
+  },
+  {
+   "index": 46,
+   "level": 1,
+   "page_start": 50,
+   "page_end": 50,
+   "body_tokens": 391
+  },
+  {
+   "index": 47,
+   "level": 1,
+   "page_start": 50,
+   "page_end": 51,
+   "body_tokens": 384
+  },
+  {
+   "index": 48,
+   "level": 1,
+   "page_start": 51,
+   "page_end": 53,
+   "body_tokens": 923
+  },
+  {
+   "index": 49,
+   "level": 1,
+   "page_start": 53,
+   "page_end": 54,
+   "body_tokens": 496
+  },
+  {
+   "index": 50,
+   "level": 1,
+   "page_start": 55,
+   "page_end": 55,
+   "body_tokens": 138
+  },
+  {
+   "index": 51,
+   "level": 1,
+   "page_start": 55,
+   "page_end": 56,
+   "body_tokens": 612
+  },
+  {
+   "index": 52,
+   "level": 1,
+   "page_start": 56,
+   "page_end": 57,
+   "body_tokens": 261
+  },
+  {
+   "index": 53,
+   "level": 1,
+   "page_start": 57,
+   "page_end": 57,
+   "body_tokens": 243
+  },
+  {
+   "index": 54,
+   "level": 1,
+   "page_start": 58,
+   "page_end": 58,
+   "body_tokens": 167
+  },
+  {
+   "index": 55,
+   "level": 1,
+   "page_start": 58,
+   "page_end": 59,
+   "body_tokens": 305
+  },
+  {
+   "index": 56,
+   "level": 1,
+   "page_start": 59,
+   "page_end": 59,
+   "body_tokens": 205
+  },
+  {
+   "index": 57,
+   "level": 1,
+   "page_start": 59,
+   "page_end": 60,
+   "body_tokens": 445
+  },
+  {
+   "index": 58,
+   "level": 1,
+   "page_start": 61,
+   "page_end": 61,
+   "body_tokens": 7
+  },
+  {
+   "index": 59,
+   "level": 1,
+   "page_start": 61,
+   "page_end": 62,
+   "body_tokens": 583
+  },
+  {
+   "index": 60,
+   "level": 1,
+   "page_start": 62,
+   "page_end": 62,
+   "body_tokens": 552
+  },
+  {
+   "index": 61,
+   "level": 1,
+   "page_start": 63,
+   "page_end": 63,
+   "body_tokens": 11
+  },
+  {
+   "index": 62,
+   "level": 1,
+   "page_start": 63,
+   "page_end": 64,
+   "body_tokens": 589
+  },
+  {
+   "index": 63,
+   "level": 1,
+   "page_start": 64,
+   "page_end": 64,
+   "body_tokens": 5
+  },
+  {
+   "index": 64,
+   "level": 1,
+   "page_start": 64,
+   "page_end": 64,
+   "body_tokens": 5
+  },
+  {
+   "index": 65,
+   "level": 1,
+   "page_start": 64,
+   "page_end": 64,
+   "body_tokens": 382
+  }
+ ]
+}

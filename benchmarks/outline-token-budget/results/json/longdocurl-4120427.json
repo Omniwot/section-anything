@@ -1,0 +1,251 @@
+{
+ "id": "longdocurl-4120427",
+ "pdf": "longdocurl-4120427.pdf",
+ "section_anything": "0.1.12",
+ "tiktoken_encoding": "cl100k_base",
+ "mode": "free",
+ "pages": 79,
+ "sections_total": 33,
+ "sections_front_matter": 1,
+ "sections": 32,
+ "sections_empty_body": 0,
+ "seconds_wall": 1.44,
+ "full_text_chars": 138729,
+ "full_text_tokens": 32058,
+ "full_markdown_tokens": 30820,
+ "outline_compact_tokens": 675,
+ "outline_mcp_tokens": 777,
+ "outline_cli_tokens": 452,
+ "outline_mcp_json_tokens": 4956,
+ "section_median_tokens": 699,
+ "section_median_nonempty_tokens": 699,
+ "section_max_tokens": 2742,
+ "section_max_heading": "Spatial Structuring and Enumerating: Local and Global",
+ "section_max_pages": "41-48",
+ "per_section": [
+  {
+   "index": 1,
+   "level": 1,
+   "page_start": 5,
+   "page_end": 7,
+   "body_tokens": 1055
+  },
+  {
+   "index": 2,
+   "level": 1,
+   "page_start": 7,
+   "page_end": 8,
+   "body_tokens": 472
+  },
+  {
+   "index": 3,
+   "level": 1,
+   "page_start": 8,
+   "page_end": 10,
+   "body_tokens": 555
+  },
+  {
+   "index": 4,
+   "level": 2,
+   "page_start": 10,
+   "page_end": 11,
+   "body_tokens": 439
+  },
+  {
+   "index": 5,
+   "level": 2,
+   "page_start": 11,
+   "page_end": 13,
+   "body_tokens": 744
+  },
+  {
+   "index": 6,
+   "level": 2,
+   "page_start": 13,
+   "page_end": 14,
+   "body_tokens": 399
+  },
+  {
+   "index": 7,
+   "level": 2,
+   "page_start": 14,
+   "page_end": 16,
+   "body_tokens": 1048
+  },
+  {
+   "index": 8,
+   "level": 2,
+   "page_start": 16,
+   "page_end": 19,
+   "body_tokens": 1240
+  },
+  {
+   "index": 9,
+   "level": 2,
+   "page_start": 19,
+   "page_end": 20,
+   "body_tokens": 372
+  },
+  {
+   "index": 10,
+   "level": 1,
+   "page_start": 20,
+   "page_end": 21,
+   "body_tokens": 460
+  },
+  {
+   "index": 11,
+   "level": 2,
+   "page_start": 21,
+   "page_end": 24,
+   "body_tokens": 705
+  },
+  {
+   "index": 12,
+   "level": 2,
+   "page_start": 24,
+   "page_end": 26,
+   "body_tokens": 998
+  },
+  {
+   "index": 13,
+   "level": 2,
+   "page_start": 26,
+   "page_end": 28,
+   "body_tokens": 789
+  },
+  {
+   "index": 14,
+   "level": 2,
+   "page_start": 28,
+   "page_end": 29,
+   "body_tokens": 433
+  },
+  {
+   "index": 15,
+   "level": 2,
+   "page_start": 29,
+   "page_end": 29,
+   "body_tokens": 50
+  },
+  {
+   "index": 16,
+   "level": 2,
+   "page_start": 29,
+   "page_end": 30,
+   "body_tokens": 693
+  },
+  {
+   "index": 17,
+   "level": 1,
+   "page_start": 30,
+   "page_end": 31,
+   "body_tokens": 289
+  },
+  {
+   "index": 18,
+   "level": 2,
+   "page_start": 31,
+   "page_end": 33,
+   "body_tokens": 803
+  },
+  {
+   "index": 19,
+   "level": 2,
+   "page_start": 33,
+   "page_end": 37,
+   "body_tokens": 1554
+  },
+  {
+   "index": 20,
+   "level": 2,
+   "page_start": 37,
+   "page_end": 41,
+   "body_tokens": 1807
+  },
+  {
+   "index": 21,
+   "level": 2,
+   "page_start": 41,
+   "page_end": 48,
+   "body_tokens": 2742
+  },
+  {
+   "index": 22,
+   "level": 2,
+   "page_start": 48,
+   "page_end": 52,
+   "body_tokens": 1473
+  },
+  {
+   "index": 23,
+   "level": 2,
+   "page_start": 52,
+   "page_end": 59,
+   "body_tokens": 2719
+  },
+  {
+   "index": 24,
+   "level": 2,
+   "page_start": 59,
+   "page_end": 60,
+   "body_tokens": 508
+  },
+  {
+   "index": 25,
+   "level": 2,
+   "page_start": 60,
+   "page_end": 62,
+   "body_tokens": 518
+  },
+  {
+   "index": 26,
+   "level": 2,
+   "page_start": 62,
+   "page_end": 69,
+   "body_tokens": 2640
+  },
+  {
+   "index": 27,
+   "level": 2,
+   "page_start": 69,
+   "page_end": 70,
+   "body_tokens": 406
+  },
+  {
+   "index": 28,
+   "level": 2,
+   "page_start": 70,
+   "page_end": 71,
+   "body_tokens": 451
+  },
+  {
+   "index": 29,
+   "level": 2,
+   "page_start": 71,
+   "page_end": 74,
+   "body_tokens": 1437
+  },
+  {
+   "index": 30,
+   "level": 2,
+   "page_start": 74,
+   "page_end": 75,
+   "body_tokens": 130
+  },
+  {
+   "index": 31,
+   "level": 1,
+   "page_start": 75,
+   "page_end": 78,
+   "body_tokens": 1451
+  },
+  {
+   "index": 32,
+   "level": 2,
+   "page_start": 78,
+   "page_end": 79,
+   "body_tokens": 337
+  }
+ ]
+}

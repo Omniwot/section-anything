@@ -1,0 +1,181 @@
+{
+ "id": "longdocurl-4016916",
+ "pdf": "longdocurl-4016916.pdf",
+ "section_anything": "0.1.12",
+ "tiktoken_encoding": "cl100k_base",
+ "mode": "free",
+ "pages": 90,
+ "sections_total": 22,
+ "sections_front_matter": 0,
+ "sections": 22,
+ "sections_empty_body": 0,
+ "seconds_wall": 1.56,
+ "full_text_chars": 130363,
+ "full_text_tokens": 36963,
+ "full_markdown_tokens": 26757,
+ "outline_compact_tokens": 446,
+ "outline_mcp_tokens": 523,
+ "outline_cli_tokens": 294,
+ "outline_mcp_json_tokens": 3590,
+ "section_median_tokens": 597,
+ "section_median_nonempty_tokens": 597,
+ "section_max_tokens": 4854,
+ "section_max_heading": "Notes",
+ "section_max_pages": "71-81",
+ "per_section": [
+  {
+   "index": 0,
+   "level": 1,
+   "page_start": 1,
+   "page_end": 3,
+   "body_tokens": 34
+  },
+  {
+   "index": 1,
+   "level": 1,
+   "page_start": 3,
+   "page_end": 4,
+   "body_tokens": 28
+  },
+  {
+   "index": 2,
+   "level": 2,
+   "page_start": 4,
+   "page_end": 9,
+   "body_tokens": 1519
+  },
+  {
+   "index": 3,
+   "level": 2,
+   "page_start": 9,
+   "page_end": 17,
+   "body_tokens": 2737
+  },
+  {
+   "index": 4,
+   "level": 2,
+   "page_start": 17,
+   "page_end": 20,
+   "body_tokens": 731
+  },
+  {
+   "index": 5,
+   "level": 2,
+   "page_start": 20,
+   "page_end": 27,
+   "body_tokens": 2294
+  },
+  {
+   "index": 6,
+   "level": 2,
+   "page_start": 27,
+   "page_end": 38,
+   "body_tokens": 3485
+  },
+  {
+   "index": 7,
+   "level": 2,
+   "page_start": 38,
+   "page_end": 51,
+   "body_tokens": 4190
+  },
+  {
+   "index": 8,
+   "level": 3,
+   "page_start": 51,
+   "page_end": 52,
+   "body_tokens": 130
+  },
+  {
+   "index": 9,
+   "level": 3,
+   "page_start": 52,
+   "page_end": 53,
+   "body_tokens": 25
+  },
+  {
+   "index": 10,
+   "level": 3,
+   "page_start": 53,
+   "page_end": 55,
+   "body_tokens": 463
+  },
+  {
+   "index": 11,
+   "level": 2,
+   "page_start": 55,
+   "page_end": 60,
+   "body_tokens": 1103
+  },
+  {
+   "index": 12,
+   "level": 3,
+   "page_start": 60,
+   "page_end": 61,
+   "body_tokens": 22
+  },
+  {
+   "index": 13,
+   "level": 3,
+   "page_start": 61,
+   "page_end": 68,
+   "body_tokens": 1455
+  },
+  {
+   "index": 14,
+   "level": 3,
+   "page_start": 68,
+   "page_end": 69,
+   "body_tokens": 59
+  },
+  {
+   "index": 15,
+   "level": 3,
+   "page_start": 69,
+   "page_end": 70,
+   "body_tokens": 189
+  },
+  {
+   "index": 16,
+   "level": 3,
+   "page_start": 70,
+   "page_end": 71,
+   "body_tokens": 39
+  },
+  {
+   "index": 17,
+   "level": 4,
+   "page_start": 71,
+   "page_end": 81,
+   "body_tokens": 4854
+  },
+  {
+   "index": 18,
+   "level": 4,
+   "page_start": 81,
+   "page_end": 82,
+   "body_tokens": 173
+  },
+  {
+   "index": 19,
+   "level": 4,
+   "page_start": 82,
+   "page_end": 82,
+   "body_tokens": 56
+  },
+  {
+   "index": 20,
+   "level": 4,
+   "page_start": 82,
+   "page_end": 88,
+   "body_tokens": 2114
+  },
+  {
+   "index": 21,
+   "level": 4,
+   "page_start": 88,
+   "page_end": 90,
+   "body_tokens": 748
+  }
+ ]
+}

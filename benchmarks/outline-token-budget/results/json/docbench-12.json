@@ -1,0 +1,118 @@
+{
+ "id": "docbench-12",
+ "pdf": "docbench-12.pdf",
+ "section_anything": "0.1.12",
+ "tiktoken_encoding": "cl100k_base",
+ "mode": "free",
+ "pages": 7,
+ "sections_total": 13,
+ "sections_front_matter": 0,
+ "sections": 13,
+ "sections_empty_body": 3,
+ "seconds_wall": 0.39,
+ "full_text_chars": 24797,
+ "full_text_tokens": 6772,
+ "full_markdown_tokens": 6053,
+ "outline_compact_tokens": 201,
+ "outline_mcp_tokens": 260,
+ "outline_cli_tokens": 126,
+ "outline_mcp_json_tokens": 1849,
+ "section_median_tokens": 424,
+ "section_median_nonempty_tokens": 514,
+ "section_max_tokens": 1477,
+ "section_max_heading": "Acknowledgments",
+ "section_max_pages": "5-7",
+ "per_section": [
+  {
+   "index": 0,
+   "level": 1,
+   "page_start": 1,
+   "page_end": 1,
+   "body_tokens": 0
+  },
+  {
+   "index": 1,
+   "level": 1,
+   "page_start": 1,
+   "page_end": 1,
+   "body_tokens": 0
+  },
+  {
+   "index": 2,
+   "level": 2,
+   "page_start": 1,
+   "page_end": 1,
+   "body_tokens": 33
+  },
+  {
+   "index": 3,
+   "level": 1,
+   "page_start": 1,
+   "page_end": 1,
+   "body_tokens": 119
+  },
+  {
+   "index": 4,
+   "level": 1,
+   "page_start": 1,
+   "page_end": 2,
+   "body_tokens": 959
+  },
+  {
+   "index": 5,
+   "level": 1,
+   "page_start": 2,
+   "page_end": 3,
+   "body_tokens": 736
+  },
+  {
+   "index": 6,
+   "level": 1,
+   "page_start": 3,
+   "page_end": 3,
+   "body_tokens": 0
+  },
+  {
+   "index": 7,
+   "level": 1,
+   "page_start": 3,
+   "page_end": 4,
+   "body_tokens": 895
+  },
+  {
+   "index": 8,
+   "level": 1,
+   "page_start": 4,
+   "page_end": 4,
+   "body_tokens": 477
+  },
+  {
+   "index": 9,
+   "level": 1,
+   "page_start": 4,
+   "page_end": 5,
+   "body_tokens": 424
+  },
+  {
+   "index": 10,
+   "level": 1,
+   "page_start": 5,
+   "page_end": 5,
+   "body_tokens": 551
+  },
+  {
+   "index": 11,
+   "level": 1,
+   "page_start": 5,
+   "page_end": 5,
+   "body_tokens": 254
+  },
+  {
+   "index": 12,
+   "level": 1,
+   "page_start": 5,
+   "page_end": 7,
+   "body_tokens": 1477
+  }
+ ]
+}
