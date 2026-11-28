@@ -293,6 +293,8 @@ section-anything scanned.json                        # the Docling document itse
   the headings `free` missed, at 0.2 to 0.5 wrong entries per 10 pages (research finding F057).
 - `tree.references()`: the internal cross-references in the text, each linked to its section
   ([Cross-references](#cross-references)).
+- `tree.lookup(instruction)`: the section an instruction cites by number or title, with the part
+  deeper than the tree located in its text ([Looking a section up](#looking-a-section-up-from-an-instruction)).
 - `section_anything.Section` and `TreeDict` type the sections and `to_dict()`;
   `SectionTree.json_schema()` returns the JSON Schema of the JSON output.
 - `tree.extraction` holds the lines with their boxes (PDF points), for highlighting.
@@ -432,6 +434,58 @@ pre-registered run of release 0.1.12's resolver with `free` sections and no mode
 0.905 against 0.709 for the benchmark's regex baseline (+0.197, 95% interval +0.152 to +0.253).
 The benchmark and the resolver come from the same project, and nothing was measured on other
 kinds of document.
+
+### Looking a section up from an instruction
+
+`tree.lookup(instruction)` answers the other direction: given a line that cites a part of the
+document ("Refer to section 2.2.4.1(b) paragraph 3", "In chapter 2: see item 4", "sec. 3A", "Check
+the 'Storage conditions' section"), which stored section is meant. The number is read with one
+generic pattern and looked up in a table keyed by section number: the exact printed form first
+("298C" is not "298(c)" when both exist), then the normalised form ("2a", "2A" and "2(a)" are one
+form), then the longest stored parent, so a citation deeper than the tree lands on the section that
+contains it, with the rest located in that section's text as a character span. Label words are not
+matched by name: the document's own headings say which word names which depth, so "section 3
+paragraph 2" is 3.2 in a document numbered that way, and "Division 3" is not "section 3". A number
+that several sections carry is narrowed by the stated context ("Under Schedule 2, paragraph 2";
+"Division 3 of Part 2") and by the depth and label of the heading; a number unique in the document
+wins outright. A reference with no number is found by its title. Rules only, no model, the same
+result every time.
+
+```python
+tree = section_anything.section("handbook.pdf")
+hit = tree.lookup("Refer to section 2.2.4.1(b) paragraph 3.")
+sec = tree.sections[hit["sections"][0]]
+print(sec["number"], sec["title"], hit["step"], hit["remainder"])
+# 2.2.4 Shelving parent (1)(b)
+span = (sec["start"] + hit["remainder_start"], sec["start"] + hit["remainder_end"])  # where "(b)" starts in tree.text
+
+tree.lookup("Check the 'Cold storage' section.")["step"]   # 'title'
+tree.lookup("See paragraph 2.", context="Schedule 2")       # the context scopes the number and is never the answer
+```
+
+The result (`section_anything.Lookup`) carries `sections` (one index; several when the step is
+``ambiguous``; none when ``none``), `step` (``exact``, ``parent``, ``context``, ``title``,
+``choice``, ``fallback``, ``ambiguous`` or ``none``), the cited `number`, the `remainder` with its
+span in the section's own text, ranked `candidates` (up to `limit`, default 15) and a `note`. What
+is still ambiguous is returned as candidates rather than guessed. An optional `choose(instruction,
+candidates)` callable is called with the few candidates when the rules leave several, and with
+every section when they find none, and returns a section index or None: the place for a model call
+or a question to the user, kept outside the library so that the default stays free and
+deterministic. `section_anything.lookup_section(sections, instruction)` does the same for section
+dicts, and `SectionIndex` builds the table once for many lookups.
+
+Measured on a fresh held-out set built before the library was run on it (pre-registered rule, research
+finding F179): 1,152 references generated from the section tables of 46 public documents (10 RFCs, 4 GNU
+manuals, 4 US bills, 4 statutes, 4 software manuals, 10 reports, papers and books, 10 textbook excerpts;
+the trees from `free` where no gold structure exists), gold known by construction. Rules only: 0.992
+of references land on the gold section (95% interval 0.985 to 0.996), 99.6% answered, against 0.920
+(0.903 to 0.934) for a Claude Haiku 5.5 call that sees the whole section list; with a Haiku call over
+the few remaining candidates, 0.994. On 154 Haiku-written instructions, 0.974 against 0.942. Giving
+Haiku the 15 best candidates instead of the rules' answer is worse (0.963): the gold section is among
+the 15 for 99.5% of references, but the model then picks a neighbour, most often reading "section 2.3,
+paragraph 2" as the second subsection of 2.3. The references are template-written from the trees
+themselves and the remaining errors are mostly numbering the `free` trees read off figures and running
+text; both caveats are in the finding.
 
 ### Use Docling's or Unstructured's chunkers
 

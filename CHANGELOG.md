@@ -3,6 +3,33 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Added
+
+- **Looking a section up from an instruction: `tree.lookup(instruction)` and `lookup_section()` (research
+  findings F178 and F179).** Given a line that cites a part of the document ("Refer to section
+  2.2.4.1(b) paragraph 3", "In chapter 2: see item 4", "sec. 3A", "Check the 'Storage conditions'
+  section"), the stored section it means, as a `Lookup`: the section (several when ambiguous, none when
+  nothing fits), the `step` that answered, the cited `number`, the `remainder` deeper than the stored
+  section with its character span in the section's own text, and ranked `candidates`. Rules only, no
+  model, no new dependency (new module `section_anything.lookup`; `SectionIndex` builds the table once).
+  The number is read with one generic pattern and looked up by its exact printed form first ("298C"
+  is not "298(c)" when both exist), then normalised ("2a", "2A", "2(a)" are one form), then the
+  longest stored parent; label words are not matched by name, the document's own headings say which
+  word names which depth ("section 3 paragraph 2" is 3.2; "Division 3" is not "section 3"); several
+  matches are narrowed by the stated context ("Division 3 of Part 2"), the heading's label and depth,
+  and a number unique in the document wins; a reference with no number is found by its title (a quoted
+  phrase equal to a title first; of two titles found in the line, the longer wins). What is still
+  ambiguous is returned as candidates, not guessed. An optional `choose(instruction, candidates)`
+  callable (the place for a model call) is given the few candidates, or every section when nothing was
+  found; `context=` is text that scopes the number and is never the answer.
+  Measured on a fresh held-out set (46 public documents, 1,152 generated references, gold known by
+  construction; pre-registered rule): rules only 0.992 (95% interval 0.985 to 0.996), 99.6% answered,
+  against 0.920 (0.903 to 0.934) for a Claude Haiku 5.5 call over the whole section list; with the
+  callable answering the few open cases, 0.994; 154 Haiku-written instructions 0.974 against 0.942. On
+  F178's earlier held-out set, where the two weak-spot fixes were found, 0.990 (not held out for them).
+
 ## 0.1.13 (2026-11-29)
 
 ### Added

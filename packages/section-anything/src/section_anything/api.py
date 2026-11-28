@@ -55,6 +55,7 @@ if TYPE_CHECKING:
     from docling_core.types.doc import DoclingDocument
 
     from section_anything.chunking import Chunk
+    from section_anything.lookup import Lookup
     from section_anything.references import Review
 
 MODES = ("free", "quick", "standard", "local", "auto")
@@ -225,6 +226,7 @@ class SectionTree:
     auto: AutoInfo | None = None
     possible_misses: list[PossibleMiss] = field(default_factory=list)
     _references: list[Reference] | None = field(default=None, init=False, repr=False, compare=False)
+    _lookup_index: Any = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         links = any(k not in s for s in self.sections for k in LINK_KEYS)
@@ -340,6 +342,27 @@ class SectionTree:
         """The resolved references that point at section `index` (incoming): as the target, or as
         a section a range covers."""
         return [r for r in self.references() if r["status"] == "resolved" and index in r["targets"]]
+
+    def lookup(self, instruction: str, context: str | None = None, *,
+               choose: Callable[[str, list[dict[str, Any]]], int | None] | None = None, limit: int = 15) -> Lookup:
+        """The section an instruction refers to (`section_anything.lookup_section`): "Refer to section
+        2.2.4.1(b) paragraph 3", "In chapter 2: see item 4", "Check the 'Storage conditions' section".
+        Returns a `Lookup`: `sections` (the section's index; several when ambiguous, none when nothing
+        fits), `step` (what answered: ``exact``, ``parent``, ``context``, ``title``, ``choice``,
+        ``fallback``, ``ambiguous`` or ``none``), the cited `number`, the `remainder` deeper than the
+        stored section with its character span in the section's own text, and ranked `candidates`
+        (up to `limit`). `context` is text that sets the scope but is not the citation. Rules only,
+        no model call; `choose(instruction, candidates)` is an optional callable, called with the few
+        candidates when the rules leave several and with every section when they find none, that
+        returns a section index or None. The lookup table is built once and kept (rebuilt when the
+        number of sections changes; do not edit `sections` in place between lookups)."""
+        from section_anything.lookup import SectionIndex
+
+        key = (len(self.sections), id(self.extraction))
+        if self._lookup_index is None or self._lookup_index[0] != key:
+            index = SectionIndex([{**s, "text": self.text[s["start"]:s["end"]]} for s in self.sections])
+            self._lookup_index = (key, index)
+        return self._lookup_index[1].lookup(instruction, context, choose=choose, limit=limit)
 
     def to_unstructured_elements(self, filename: str | os.PathLike[str] | None = None) -> list[dict[str, Any]]:
         """The sections as Unstructured element dicts (its JSON format), for its `chunk_by_title`.
