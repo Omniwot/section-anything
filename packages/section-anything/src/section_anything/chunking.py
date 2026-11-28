@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from typing_extensions import TypedDict
 
@@ -41,13 +41,28 @@ _BULLET = ("[•◦▪▫‣·●○■□➢➤►▶✓✔"
            "*–—-]")  # bullets and dashes
 _STEP = r"(?:Step|STEP)\s+\d{1,3}\b"
 ITEM_START = re.compile(rf"\s*(?P<marker>{_PAREN}|{_CLOSE}|{_DOT}|{_BULLET}|{_STEP})\s+\S")
+# A lower-case lettered or roman marker alone on its line, its words on the next ("(b)" / "Increased supply
+# ..."); not a number or a capital, which alone on a line are as often an equation label or a symbol "(X)"
+_BARE = r"\((?:[ivxlcdm]{1,6}|[a-z]{1,2})\)|(?:[ivxlcdm]{1,6}|[a-z])\.?\)"
+BARE_ITEM = re.compile(rf"\s*(?P<marker>{_BARE})\s*$")
 LEAD_END = re.compile(r"(?:[:—–]|\b(?:as follows|the following))\s*$", re.IGNORECASE)
-INLINE_LEAD = re.compile(rf"[:—–](?=\s*(?:{_PAREN}|{_CLOSE})\s+\S)")
-# A marker inside a line that starts an item's words, not a cross-reference ("(a) and (b)")
-INNER_MARKER = re.compile(rf"(?:(?<=\s)|(?<=\)))({_PAREN}|{_CLOSE})(?=\s+(?!(?:and|or|to|through|of)\b)[^\W\d_])")
+# ":" or a dash followed on the same line by the list's first item ("Method 2: (i) ...", "types: 1. ...",
+# "occurs: • ..."), or by a bare "(a)" whose words were printed on the next line; a space before every
+# marker but "(i)", so that a glyph code such as "(cid:1)" is not read as "(cid:" plus an item "1)"
+INLINE_LEAD = re.compile(rf"[:—–](?=\s*{_PAREN}\s+\S|\s+(?:{_CLOSE}|{_DOT}|{_BULLET})\s+\S|\s+(?:{_BARE})\s*$)")
+TRAILING_ITEM = re.compile(rf"[:—–]\s+(?P<marker>{_BARE})\s*$")  # "... as to— (a)" at the end of a line
+_COMPOUND = re.compile(rf"(?:{_PAREN}){{2}}")  # "(5)(i) ..." starts an item, even without a space after it
+# A marker inside a line that starts an item's words, not a cross-reference ("(a) and (b)", "(a) above", "(a) applies")
+_XREF = r"and|or|to|through|of|above|below|applies|apply|shall|is|are|was|were|does|do|has|have|had|may|must|will|also|then|only"
+INNER_MARKER = re.compile(rf"(?:(?<=\s)|(?<=\)))({_PAREN}|{_CLOSE})(?=\s+(?!(?:{_XREF})\b)[^\W\d_])")
+INNER_BULLET = re.compile(rf"(?<=\s)({_BULLET})(?=\s+\S)")  # a bullet inside a line: items reflowed into one line
+# A sentence end inside a lead-in line: not after a word of up to three letters unless a capital follows
+# ("Fig. 3", "Sec. 2", "et al. (2009)", "c. 8" and "e.g. the" do not end a sentence; "do it. In addition" does)
+LEAD_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z\u00c0-\u00de])"
+                               r"|(?<!\b[^\W\d_]\.)(?<!\b[^\W\d_]{2}\.)(?<!\b[^\W\d_]{3}\.)(?<=[.!?])\s+(?=\S)")
 LETTER = re.compile(r"[^\W\d_]")
 LEAD_IN_MAX = 300  # characters of a carried lead-in
-LEAD_IN_SCAN = 200  # paragraphs (or lines) looked at, back from a chunk's start
+LEAD_IN_SCAN = 600  # paragraphs (or lines) looked at, back from a chunk's start
 _LETTER_BEFORE = {"i": "h", "v": "u", "x": "w", "I": "H", "V": "U", "X": "W"}  # "(i)" after "(h)" is a letter
 
 
@@ -72,10 +87,11 @@ class Chunk:
     cover, or None when the sections carry no pages. `referenced` is empty unless the chunks were
     made with `expand_references`: then it holds the sections the chunk's text refers to.
     `lead_in` is empty unless the chunk's own text (after any repeated overlap) starts with an item
-    of a list whose introducing line is in an earlier chunk of the same section (not of a merged
-    neighbour): then it holds that line (its last sentence, at most 300 characters), for example
-    "Apply the following changes to Method 2:" for a chunk that starts at "(ii) Record the result
-    ...", so that the chunk's items can be read on their own."""
+    of a list, or inside one (a later sentence or paragraph of the item, or its words printed after
+    a marker that stands alone on the line before), whose introducing line is in an earlier chunk
+    of the same section (not of a merged neighbour): then it holds that line (its last sentence, at
+    most 300 characters), for example "Apply the following changes to Method 2:" for a chunk that
+    starts at "(ii) Record the result ...", so that the chunk's items can be read on their own."""
 
     text: str
     heading_path: list[str] = field(default_factory=list)
@@ -130,9 +146,9 @@ def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min
     its body. The chunk's own `text` does not change. `references` passes references that were
     already found (`tree.references()`); otherwise they are found in `sections`.
 
-    A chunk that is not the first of its section and starts with a list item gets, in `lead_in`, the
-    line that introduces that list when that line is in an earlier chunk ("Apply the following
-    changes to Method 2:" for a chunk starting at "(ii) Record the result ..."), and
+    A chunk that is not the first of its section and starts with a list item, or inside one, gets, in
+    `lead_in`, the line that introduces that list when that line is in an earlier chunk ("Apply the
+    following changes to Method 2:" for a chunk starting at "(ii) Record the result ..."), and
     `prefixed_text` shows it under the heading path; see `Chunk.lead_in`. `lead_in=False` leaves it
     empty. The lead-in is not counted in `max_chars`, and the chunk's own `text` does not change
     (with `prefix`, `text` is `prefixed_text`, lead-in included). With `overlap_chars`, the chunk's
@@ -324,18 +340,21 @@ def _pack(text: str, max_chars: int, overlap: int, length: Length) -> list[tuple
 
 
 def _lead_in(text: str, at: int, lo: int, shown: str) -> str:
-    """The line that introduces the list in which `text[at:]` starts with an item: the nearest
-    lead-in on the lines before, past list items only, no further back than `lo` (where the
-    chunk's own section starts, in merged text) and `LEAD_IN_SCAN` paragraphs, whose list has items
-    of the same kind as the first one (so "(7)" does not take the line that introduced "(6)"'s own
-    "(a)", "(b)"). Empty when `text[at:]` does not start with a list item, when a line that is
-    neither a list item nor that list's lead-in comes first, when an item of another kind starts the
-    list inside its own text with no lead-in ("(d) Effect. (1) ..."), when the lead-in holds an item
-    of its own list (text run together), or when `shown` (the repeated tail at the chunk's start)
-    holds it. A lead-in that opens an item of the first item's kind belongs to that sibling's own
-    sub-list and is passed over; one at the end of such an item ("... Disadvantages include:") is not."""
-    first = ITEM_START.match(text, at)
-    if first is None or at <= lo:
+    """The line that introduces the list in which `text[at:]` starts with an item, or inside one (a
+    later sentence or paragraph of the item, or its words printed after a marker that stands alone
+    on the line before): the nearest lead-in on the lines before, past list items only, no further
+    back than `lo` (where the chunk's own section starts, in merged text) and `LEAD_IN_SCAN`
+    paragraphs, whose list has items of the same kind as the chunk's item (so "(7)" does not take
+    the line that introduced "(6)"'s own "(a)", "(b)"). A line between items that is neither an
+    item nor a lead-in ends the search unless it continues the item before it: it starts with a
+    lowercase letter or a symbol (a sentence fragment, an equation, a quoted insertion, "and"), or
+    follows a marker that stands alone on its line. Empty when `text[at:]` starts with neither an
+    item nor an item's later part, when an item of another kind starts the list inside its own text
+    with no lead-in ("(d) Effect. (1) ..."), when the lead-in holds an item of its own list (text
+    run together), or when `shown` (the repeated tail at the chunk's start) holds it. A lead-in
+    that opens an item of the chunk's item's kind belongs to that sibling's own sub-list and is
+    passed over; one at the end of such an item ("... Disadvantages include:") is not."""
+    if at <= lo:
         return ""
     start = at
     for _ in range(2 * LEAD_IN_SCAN):  # paragraphs are separated by a blank line: two newlines each
@@ -343,59 +362,159 @@ def _lead_in(text: str, at: int, lo: int, shown: str) -> str:
         if start < 0:
             start = lo
             break
-    infos: list[tuple[str, str | None, str, str | None, int]] = []  # line, item kind, lead-in, inline item kind, item end
+    first = ITEM_START.match(text, at)
+    if first is None:
+        at = _item_before(text, at, start)
+        first = ITEM_START.match(text, at) if at > lo else None
+        if first is None:
+            return ""
+    infos: list[_Line] = []
     last: dict[str, str | None] = {}  # per marker shape: the last item's marker, None after a lead-in
     for line in text[start:at].split("\n"):
         line = line.strip()
         if not line:
             continue
-        item = ITEM_START.match(line)
-        lead, inline = _lead_of(line)
+        item = ITEM_START.match(line) or BARE_ITEM.match(line)
+        lead, inline, opens = _lead_of(line)
         kind = None
         if item is not None:
             marker = item.group("marker").strip()
             kind = _kind(marker, last.get(_shape(marker)))
+        for m in INNER_MARKER.finditer(line, item.end("marker") if item is not None else 0):
+            last[_shape(m.group(1))] = m.group(1).strip("().")  # later items on the same line ("...; (g) ...; (h) ...")
+        if item is not None:
             last[_shape(marker)] = None if lead else marker.strip("().")
-        infos.append((line, kind, lead, inline, item.end("marker") if item is not None else 0))
+        infos.append(_Line(line, kind, lead, inline, item.end("marker") if item is not None else 0, opens))
     marker = first.group("marker").strip()
     own = _kind(marker, last.get(_shape(marker)))
     after = own  # the kind of the item on the line just after the one looked at
-    for line, kind, lead, inline, end in reversed(infos):
-        sibling = kind == own and line.startswith(lead)  # the lead-in opens a sibling item: its own sub-list
-        if lead and (inline or after) == own and not sibling and not _swallows(lead, own):
-            return "" if lead in shown else lead
+    item_next = True  # whether the line just after the one looked at is an item (not an item's continuation)
+    for n in range(len(infos) - 1, -1, -1):
+        line, kind, lead, inline, end, opens = infos[n]
+        # the lead-in opens a sibling item: its own sub-list; not when the cut "sentence" is a run of
+        # bullets reflowed into one line, whose lead-in sits at the end of the last of them
+        sibling = kind == own and opens and not (lead.startswith("…") and _run_of(lead, own))
+        glued = kind is not None and not sibling and not inline  # the lead-in ends an item of another kind or a sibling
+        if lead and (inline or after) == own and not sibling and not _swallows(lead, own) and (item_next or not glued):
+            return "" if _shown(lead, shown) else lead  # a glued lead-in followed by a code or example block introduces that
         if kind is None:
+            if not lead and _continues(line, infos[n - 1].line if n else "") and _attached(infos, n):
+                item_next = False
+                continue
             return ""
+        item_next = True
         if kind != own and any(_kind(m.group(1)) == own for m in INNER_MARKER.finditer(line, end)):
             return ""  # this item starts the list inside its own text, with no lead-in
         after = kind
     return ""
 
 
-def _lead_of(line: str) -> tuple[str, str | None]:
+def _item_before(text: str, at: int, start: int) -> int:
+    """Where the item starts in which `text[at:]` begins without a marker of its own: the start of
+    the paragraph that holds `at` when that paragraph is an item and `at` is inside it; else the
+    bare marker on the line before (alone on its line, or at the end of its lead-in: "... as to—
+    (a)"), whose words start at `at`. -1 when `text[at:]` does not start inside an item, or the
+    paragraph's start lies before `start`."""
+    before = text[start:at]
+    body = before.rstrip()
+    if not body:
+        return -1
+    if before[len(body):].count("\n") < 2:  # inside a paragraph: back to its start
+        if "\n" in body:
+            head = start + body.rfind("\n") + 1  # a hard-wrapped line of the paragraph that is an item of its own
+            if ITEM_START.match(text, head) and text[head:at].strip():
+                return head
+        breaks = list(PARAGRAPH_BREAK.finditer(before))
+        if not breaks:
+            return -1
+        head = start + breaks[-1].end()
+        if ITEM_START.match(text, head):
+            return head
+        body = text[start:head].rstrip()
+    line = body.rsplit("\n", 1)[-1].strip()
+    bare = BARE_ITEM.fullmatch(line) or TRAILING_ITEM.search(line)
+    if bare is None:
+        return -1
+    return text.rfind(line, start, start + len(body)) + bare.start("marker")
+
+
+def _continues(line: str, before: str) -> bool:
+    """Whether a line that is neither an item nor a lead-in continues the item before it: it starts
+    with a lowercase letter or a symbol (a sentence fragment, an equation, a quoted insertion,
+    "and"), or `before` (the previous line) is a marker standing alone."""
+    if BARE_ITEM.fullmatch(before) is not None:
+        return True
+    return not (line[0].isupper() or line[0].isdigit() or _COMPOUND.match(line))
+
+
+
+def _attached(infos: list[_Line], n: int) -> bool:
+    """Whether the run of continuation lines that ends at `infos[n]` hangs off an item: the first
+    line before the run is an item or ends with one ("... as to— (a)"), not a bare lead-in (an
+    example block or a quoted table after "insert—" belongs to that line, not to the list) and not
+    the window's edge."""
+    m = n - 1
+    while m >= 0 and infos[m].kind is None and not infos[m].lead and _continues(infos[m].line, infos[m - 1].line if m else ""):
+        m -= 1
+    return m >= 0 and (infos[m].kind is not None or infos[m].inline is not None)
+
+
+def _shown(lead: str, shown: str) -> bool:
+    """Whether `shown` (the overlap tail repeated at the chunk's start) already holds the lead-in, or
+    ends with the end of it (the tail may begin inside the lead-in)."""
+    tail = shown.rstrip()
+    if not tail:
+        return False
+    k = min(len(lead), len(tail), 24)
+    return lead in tail or (k >= 8 and tail.endswith(lead[-k:]))
+
+
+class _Line(NamedTuple):
+    """One line of the look-back window: the item kind it starts with (None when it is not an item),
+    its lead-in and the kind of the item that follows that lead-in on the same line, where the
+    marker ends, and whether the lead-in opens the line (so belongs to the item it starts)."""
+
+    line: str
+    kind: str | None
+    lead: str
+    inline: str | None
+    end: int
+    opens: bool
+
+
+def _lead_of(line: str) -> tuple[str, str | None, bool]:
     """The lead-in of one line or paragraph, and the kind of the item that follows it on the same
     line (None when the list starts on the next line): its last sentence when that ends with ":",
     an em or en dash, "as follows" or "the following"; else the sentence before an inline first
-    item ("... Method 2: (i) ..."). At most `LEAD_IN_MAX` characters (the start cut, marked
-    "…"); ("", None) when there is none."""
+    item ("... Method 2: (i) ...", "types: 1. ...", "occurs: • ...", or a bare "(a)" at the end of the
+    line). At most `LEAD_IN_MAX` characters (the start cut, marked "…"); ("", None) when there is
+    none. The third value says whether the lead-in opens the line (its last sentence is the whole
+    line), so that a lead-in that is a sibling item's own words can be told from one at its end."""
     inline = None
     if LEAD_END.search(line):
         head = line.rstrip()
     else:
         found = list(INLINE_LEAD.finditer(line))
         if not found:
-            return "", None
+            return "", None, False
         head = line[:found[-1].end()]
-        item = ITEM_START.match(line, found[-1].end())
+        item = ITEM_START.match(line, found[-1].end()) or BARE_ITEM.match(line, found[-1].end())
         inline = _kind(item.group("marker")) if item is not None else None
-    sentence = SENTENCE_BREAK.split(head)[-1].strip()
+    sentence = LEAD_SENTENCE_END.split(head)[-1].strip()
     if len(LETTER.findall(sentence)) < 2:
-        return "", None
+        return "", None, False
+    opens = sentence == head.strip()
     if len(sentence) > LEAD_IN_MAX:
         cut = sentence[-(LEAD_IN_MAX - 1):]
         space = cut.find(" ")
         sentence = "…" + (cut[space + 1:] if 0 <= space < 40 else cut)
-    return sentence, inline
+    return sentence, inline, opens
+
+
+def _run_of(lead: str, kind: str) -> bool:
+    """Whether `lead` (a cut lead-in) holds further bullets of `kind`: several items reflowed into
+    one line, so the lead-in at its end belongs to the last of them, not to the first."""
+    return any(_kind(m.group(1)) == kind for m in INNER_BULLET.finditer(lead))
 
 
 def _swallows(lead: str, kind: str) -> bool:
