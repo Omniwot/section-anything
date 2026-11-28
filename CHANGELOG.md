@@ -34,15 +34,18 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
     their final draws (F168). The lead-ins cover 1,207 of the 1,913 chunks (63%) that a separate
     line-based count marks as starting inside a list after its lead-in; about 470 of the rest are
     that count's own false positives.
-  - **Search (F169, pre-registered pass rule):** on questions a reader asks after reading a list's
-    lead-in (191 questions, written by a model, over 153 of those documents, search within each
-    document), BM25 over `prefixed_text` finds the right chunk more often with the lead-in carried:
-    MRR 0.622 -> 0.667 (+0.045, 95% CI +0.027 to +0.068; 27 better, 4 worse), with no change on
-    chunks that do not start in a list (192 controls). With the small embedding model
-    bge-small-en-v1.5 the effect is not yet clear: +0.029 on those questions (CI -0.005 to +0.067)
-    and -0.008 on item-only questions (195; CI -0.031 to +0.014), which the pre-registered margin
-    did not clear, so the feature stays off by default until a bigger check settles it.
-    <!-- F170: a larger search check is running; its result goes here before the tag. -->
+  - **Search (F169 and F177, pre-registered pass rules, $0 apart from the question writing):** on
+    questions a reader asks after reading a list's lead-in (written by a model; search within each
+    document over `prefixed_text`), carrying the lead-in finds the right chunk more often. First run
+    (F169; 191 questions over 153 of those documents): BM25 MRR 0.622 -> 0.667 (+0.045, 95% CI +0.027
+    to +0.068; 27 better, 4 worse), no change on 192 control chunks that do not start in a list; the
+    small embedding model bge-small-en-v1.5 was not settled at that n. Replication at four times the
+    size (F177; 757 reader-style questions over 417 public documents, fresh draw, this shipped
+    version compared with the lead-in off): bge-small-en-v1.5 MRR +0.047 (CI +0.031 to +0.065; 139
+    better, 61 worse), BM25 +0.031 (CI +0.022 to +0.042), all-MiniLM-L6-v2 +0.029; questions that
+    quote only an item's own words (780) and controls (766) show no measurable change (bge-small
+    +0.001 and -0.003, every CI within about +/-0.013). It stays off by default so the default output
+    is unchanged; turn it on with `lead_in=True`.
 
 ## 0.1.12 (2026-11-27)
 
