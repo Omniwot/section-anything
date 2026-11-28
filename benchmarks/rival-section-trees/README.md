@@ -76,6 +76,9 @@ this repository.
 Each tool ran in its own virtualenv, with no API key in the environment and the network pointed at a dead proxy,
 one document and one tool at a time. No tool used a model. The exact package versions are in `requirements/`
 (pip freeze of each virtualenv on the day of the run).
+These files record the exact versions each tool ran with so the published outputs can be reproduced; they are
+not install advice. Some pinned packages have known security advisories, and the fixed versions conflict with those
+tools' own requirements. The library, CI and the demo never install them.
 
 | Arm | Tool and version | Settings |
 |---|---|---|
