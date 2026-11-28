@@ -475,9 +475,9 @@ deterministic. `section_anything.lookup_section(sections, instruction)` does the
 dicts, and `SectionIndex` builds the table once for many lookups.
 
 Measured on a fresh held-out set built before the library was run on it (pre-registered rule, research
-finding F179): 1,152 references generated from the section tables of 46 public documents (10 RFCs, 4 GNU
-manuals, 4 US bills, 4 statutes, 4 software manuals, 10 reports, papers and books, 10 textbook excerpts;
-the trees from `free` where no gold structure exists), gold known by construction. Rules only: 0.992
+finding F179): 1,152 references generated from the section tables of 46 public documents (specifications,
+software manuals, reports, papers, books and textbook excerpts; the trees from `free` where no gold
+structure exists), gold known by construction. Rules only: 0.992
 of references land on the gold section (95% interval 0.985 to 0.996), 99.6% answered, against 0.920
 (0.903 to 0.934) for a Claude Haiku 5.5 call that sees the whole section list; with a Haiku call over
 the few remaining candidates, 0.994. On 154 Haiku-written instructions, 0.974 against 0.942. Giving

@@ -118,7 +118,7 @@ def test_label_word_depth_is_inferred_from_the_headings():
 def test_a_heading_with_another_word_gives_way_to_a_bare_number():
     """"section 3" in a document with "Division 3" headings and one plain "3"."""
     secs = [sec("Part 1", "A", 1), sec("Division 3", "Interpretation", 2), sec("Part 2", "B", 1),
-            sec("Division 3", "Powers", 2), sec("3", "Saving of laws", 2)]
+            sec("Division 3", "Powers", 2), sec("3", "Saving of settings", 2)]
     assert found(secs, "Refer to § 3.") == ([4], "exact")
     assert found(secs, "Refer to Division 3 of Part 2.")[0] == [3]
 
@@ -127,8 +127,8 @@ def test_a_heading_with_another_word_gives_way_to_a_bare_number():
 
 
 def test_full_paths_let_a_relative_child_be_found_under_its_context():
-    secs = [sec("Article 2", "Lawful basis", 1), sec("2.1", "Consent", 2), sec("2.4", "Contract", 2),
-            sec("Article 3", "Rights", 1), sec("3.4", "Erasure", 2)]
+    secs = [sec("Article 2", "Storage", 1), sec("2.1", "Cold rooms", 2), sec("2.4", "Shelving", 2),
+            sec("Article 3", "Handling", 1), sec("3.4", "Lifting", 2)]
     assert found(secs, "In article 2: refer to rule 2.4(a).")[0] == [2]
     assert found(secs, "Under article 3, see paragraph 4.") == ([4], "exact")
 
@@ -192,9 +192,9 @@ def test_longer_title_wins_over_a_title_it_contains():
 
 
 def test_a_number_inside_a_written_out_title_belongs_to_the_title():
-    secs = [sec("26", "Regulations", 1), sec("27", "Orders", 1), sec("28", "Procedure for regulations under section 26 or 27", 1)]
-    assert found(secs, "Follow Procedure for regulations under section 26 or 27.") == ([2], "title")
-    assert found(secs, 'Apply the rules under "Special rule for section 26 cases".') == ([], "none")
+    secs = [sec("26", "Settings", 1), sec("27", "Defaults", 1), sec("28", "Procedure for settings under section 26 or 27", 1)]
+    assert found(secs, "Follow Procedure for settings under section 26 or 27.") == ([2], "title")
+    assert found(secs, 'Apply the steps under "Special case for section 26 items".') == ([], "none")
     assert found(secs, "Refer to section 26.") == ([0], "exact")
 
 
