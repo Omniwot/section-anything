@@ -9,6 +9,8 @@ import section_anything
 from langchain_core.documents import Document
 
 from langchain_section_anything import SectionAnythingLoader
+from section_anything.chunking import Chunk
+from langchain_section_anything._sections import chunk_records
 
 KEYS = {"source", "section_index", "title", "number", "level", "heading_path", "page_start", "page_end", "heading_bbox",
         "start", "end", "flags", "document_title", "mode", "model", "document_cost_usd"}
@@ -107,3 +109,26 @@ def test_chunks_with_a_size_cap(paper_pdf):
     assert set(scope.metadata) == (KEYS | {"chunk_index", "lead_in"}) - {"start", "end"}
     assert [d.metadata["chunk_index"] for d in docs if d.metadata["section_index"] == scope.metadata["section_index"]] == [0, 1]
     assert SectionAnythingLoader(paper_pdf, chunk=True).load()[2].page_content.startswith("1 Introduction > 1.1 Scope")
+
+
+class _StubTree:
+    """Records the options `chunk_records` passes to `chunks`; one section, one chunk."""
+
+    sections = [{"title": "Intro", "number": "1", "level": 1, "flags": [], "page_start": 1, "page_end": 1}]
+    mode, model, cost_usd = "free", None, 0.0
+
+    def __init__(self):
+        self.calls = []
+
+    def chunks(self, **options):
+        self.calls.append(options)
+        return [Chunk("some text", ["1 Intro"], 0, 0, 1, 1)]
+
+
+def test_lead_in_option_is_off_by_default_and_passed_only_when_on():
+    tree = _StubTree()
+    chunk_records(tree, True)
+    chunk_records(tree, {"max_chars": 500, "lead_in": False})
+    chunk_records(tree, {"lead_in": True})
+    assert tree.calls == [{"prefix": True}, {"prefix": True, "max_chars": 500}, {"prefix": True, "lead_in": True}]
+    assert chunk_records(tree, True)[0].metadata["lead_in"] == ""

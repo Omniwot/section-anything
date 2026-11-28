@@ -41,10 +41,13 @@ class SectionAnythingReader(BaseReader):
             `filename_as_id` uses, so the links survive it.
         chunk: size-capped chunks instead of whole sections (`SectionTree.chunks`): True for
             its defaults (at most 2,000 characters, sibling sections under 200 merged), or a
-            dict of its options (max_chars, min_chars, overlap_chars, length, prefix). Each
-            Document's text then starts with the chunk's heading path ("3 Method > 3.1 Data")
-            unless prefix is False; its metadata adds chunk_index (and has no start / end), and
-            the relationships are PREVIOUS and NEXT only.
+            dict of its options (max_chars, min_chars, overlap_chars, length, prefix, lead_in).
+            Each Document's text then starts with the chunk's heading path ("3 Method > 3.1 Data")
+            unless prefix is False; its metadata adds chunk_index and lead_in (and has no
+            start / end), and the relationships are PREVIOUS and NEXT only. lead_in (default
+            False; section-anything 0.1.13 or newer) makes a chunk that starts inside a list carry
+            the line that introduces the list, in its lead_in metadata and, with prefix, in its
+            text under the heading path.
         **opts: passed to `section_anything.section`: api_key, base_url, model, max_usd,
             prices, over_budget, max_pages, extract_timeout, progress, settings. Anything not
             given falls back to the SECTIONANY_* environment variables.

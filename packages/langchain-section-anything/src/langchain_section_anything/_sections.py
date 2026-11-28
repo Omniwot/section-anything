@@ -101,13 +101,17 @@ def section_records(tree: Any, include_heading: bool = True) -> list[SectionReco
 def chunk_records(tree: Any, chunk: bool | dict[str, Any]) -> list[SectionRecord]:
     """One record per size-capped chunk (`SectionTree.chunks`): `chunk=True` takes its defaults
     (at most 2,000 characters, sibling sections under 200 merged) and a dict sets its options
-    (`max_chars`, `min_chars`, `overlap_chars`, `length`, `prefix`). Each chunk's text starts with
-    its heading path ("3 Method > 3.1 Data") unless `prefix` is False; `section_index`, `title`,
-    `number`, `level`, `heading_bbox` and `flags` are its section's (the first one, for merged short
-    sections). With section-anything 0.1.13 or newer, a chunk that starts inside a list has the line
-    that introduces the list in `lead_in` ("" otherwise), and with `prefix` also in its text, under the
-    heading path (not counted in `max_chars`)."""
+    (`max_chars`, `min_chars`, `overlap_chars`, `length`, `prefix`, `lead_in`). Each chunk's text
+    starts with its heading path ("3 Method > 3.1 Data") unless `prefix` is False; `section_index`,
+    `title`, `number`, `level`, `heading_bbox` and `flags` are its section's (the first one, for merged
+    short sections). `lead_in` (default False; needs section-anything 0.1.13 or newer) makes a chunk
+    that starts inside a list carry the line that introduces the list in its `lead_in` metadata ("" on
+    every other chunk, and on every chunk when off), and with `prefix` also in its text, under the
+    heading path (not counted in `max_chars`). It is passed to `SectionTree.chunks` only when True, so
+    the default works with older section-anything releases, which have no such option."""
     options = {"prefix": True, **(chunk if isinstance(chunk, dict) else {})}
+    if not options.get("lead_in"):
+        options.pop("lead_in", None)  # passed only when on: releases before 0.1.13 have no such option
     sections = tree.sections
     doc_title = next((heading_text(s) for s in sections if "doc_title" in s["flags"]), None)
     records: list[SectionRecord] = []
@@ -116,7 +120,7 @@ def chunk_records(tree: Any, chunk: bool | dict[str, Any]) -> list[SectionRecord
         records.append(SectionRecord(text=c.text, parent=None, metadata={
             "section_index": c.section_index,
             "chunk_index": c.chunk_index,
-            "lead_in": getattr(c, "lead_in", ""),  # Chunk.lead_in exists from section-anything 0.1.13
+            "lead_in": getattr(c, "lead_in", ""),  # Chunk.lead_in exists from section-anything 0.1.13; "" unless lead_in=True
             "title": sec["title"],
             "number": sec["number"],
             "level": sec["level"],

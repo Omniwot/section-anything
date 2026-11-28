@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "llama-index-readers-section-anything"
-version = "0.1.1"
+version = "0.1.2"
 description = "LlamaIndex reader for Section Anything: one Document per PDF section, with its heading path, pages and character span."
 readme = "README.md"
 license = "Apache-2.0"

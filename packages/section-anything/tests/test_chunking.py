@@ -153,8 +153,9 @@ CHANGES = ["1.) Apply the following changes to Method 1: (i) Change Tool 1 to To
 
 
 def one_per_chunk(body: str, **options) -> list[Chunk]:
-    """Chunks of one section, small enough that each paragraph is a chunk of its own."""
-    return chunk_sections([sec("2", "Changes", 1, body)], max_chars=90, min_chars=0, **options)
+    """Chunks of one section, small enough that each paragraph is a chunk of its own; lead-in carry on
+    unless `lead_in=False` is passed."""
+    return chunk_sections([sec("2", "Changes", 1, body)], max_chars=90, min_chars=0, **{"lead_in": True, **options})
 
 
 def test_lead_in_carried_into_a_chunk_that_starts_inside_a_list():
@@ -167,18 +168,30 @@ def test_lead_in_carried_into_a_chunk_that_starts_inside_a_list():
     assert chunks[0].prefixed_text == f"2 Changes\n\n{CHANGES[0]}"  # no lead-in: unchanged
 
 
-def test_lead_in_off_and_text_unchanged():
+def test_lead_in_is_off_by_default_and_text_unchanged():
     on, off = one_per_chunk("\n\n".join(CHANGES)), one_per_chunk("\n\n".join(CHANGES), lead_in=False)
+    default = chunk_sections([sec("2", "Changes", 1, "\n\n".join(CHANGES))], max_chars=90, min_chars=0)
+    assert default == off  # the default is off: the same chunks as `lead_in=False`
     assert [c.text for c in on] == [c.text for c in off]
     assert all(c.lead_in == "" for c in off)
+    # `prefixed_text` as 0.1.12 gave it: heading path, blank line, the chunk's own text, no lead-in line
+    assert [c.prefixed_text for c in default] == [f"2 Changes\n\n{t}" for t in CHANGES]
     assert off[3].prefixed_text == f"2 Changes\n\n{CHANGES[3]}"
+
+
+def test_tree_chunks_lead_in_is_off_by_default(paper_pdf):
+    tree = section_anything.section(paper_pdf, mode="free")
+    default, off = tree.chunks(max_chars=200, min_chars=0), tree.chunks(max_chars=200, min_chars=0, lead_in=False)
+    assert default == off and all(c.lead_in == "" for c in default)
+    assert all(c.prefixed_text in (c.text, " > ".join(c.heading_path), f"{' > '.join(c.heading_path)}\n\n{c.text}")
+               for c in default)
 
 
 def test_lead_in_from_a_paragraph_ending_in_a_colon():
     body = ("The board ships with several parts. It integrates the following projects:\n\n"
             "• RTOS: FreeRTOS under the MIT license\n\n• UI: LVGL under the MIT license\n\n"
             "• Storage: LittleFS under the BSD license")
-    chunks = chunk_sections([sec("3", "Software", 1, body)], max_chars=80, min_chars=0)
+    chunks = chunk_sections([sec("3", "Software", 1, body)], max_chars=80, min_chars=0, lead_in=True)
     assert [c.text.split(":")[0] for c in chunks] == [
         "The board ships with several parts. It integrates the following projects", "• RTOS", "• Storage"]
     assert [c.lead_in for c in chunks] == ["", *["It integrates the following projects:"] * 2]  # its last sentence only
@@ -186,14 +199,14 @@ def test_lead_in_from_a_paragraph_ending_in_a_colon():
 
 def test_lead_in_ending_in_a_dash():
     body = "The report is to be sent—\n\n(a) to the project lead, and\n\n(b) to every reviewer named in the plan."
-    chunks = chunk_sections([sec("4", "Reporting", 1, body)], max_chars=45, min_chars=0)
+    chunks = chunk_sections([sec("4", "Reporting", 1, body)], max_chars=45, min_chars=0, lead_in=True)
     assert [c.lead_in for c in chunks][1:] == ["The report is to be sent—"] * 2
 
 
 def test_nearest_lead_in_and_sibling_sub_lists_are_skipped():
     body = "\n\n".join(["Install the tools:", "(a) the compiler, with these parts:", "(i) the front end",
                        "(ii) the back end", "(b) the debugger"])
-    chunks = chunk_sections([sec("5", "Setup", 1, body)], max_chars=40, min_chars=0)
+    chunks = chunk_sections([sec("5", "Setup", 1, body)], max_chars=40, min_chars=0, lead_in=True)
     assert [(c.text, c.lead_in) for c in chunks] == [
         ("Install the tools:", ""),
         ("(a) the compiler, with these parts:", "Install the tools:"),
@@ -205,29 +218,29 @@ def test_nearest_lead_in_and_sibling_sub_lists_are_skipped():
 def test_no_lead_in_without_an_introducing_line_or_outside_a_list():
     body = "\n\n".join(["Some plain text before the list.", "- first item of a list", "- second item of a list",
                         "Plain text after the list ends."])
-    chunks = chunk_sections([sec("6", "Notes", 1, body)], max_chars=40, min_chars=0)
+    chunks = chunk_sections([sec("6", "Notes", 1, body)], max_chars=40, min_chars=0, lead_in=True)
     assert [c.lead_in for c in chunks] == ["", "", "", ""]
 
 
 def test_lead_in_in_the_same_chunk_is_not_carried():
     body = "Do the following:\n\n" + "\n\n".join(f"{k}. Check part number {k} of the kit." for k in range(1, 7))
-    chunks = chunk_sections([sec("7", "Checks", 1, body)], max_chars=120, min_chars=0)
+    chunks = chunk_sections([sec("7", "Checks", 1, body)], max_chars=120, min_chars=0, lead_in=True)
     assert chunks[0].text.startswith("Do the following:") and chunks[0].lead_in == ""
     assert len(chunks) > 1 and all(c.lead_in == "Do the following:" for c in chunks[1:])
-    overlapped = chunk_sections([sec("7", "Checks", 1, body)], max_chars=120, min_chars=0, overlap_chars=60)
+    overlapped = chunk_sections([sec("7", "Checks", 1, body)], max_chars=120, min_chars=0, overlap_chars=60, lead_in=True)
     assert all(c.lead_in not in c.text for c in overlapped if c.lead_in)  # shown once, never twice
 
 
 def test_lead_in_on_lines_without_paragraph_breaks():
     body = "Apply these changes:\n(i) first change to the method.\n(ii) second change to the method."
-    chunks = chunk_sections([sec("8", "Changes", 1, body)], max_chars=60, min_chars=0)
+    chunks = chunk_sections([sec("8", "Changes", 1, body)], max_chars=60, min_chars=0, lead_in=True)
     assert chunks[-1].text == "(ii) second change to the method." and chunks[-1].lead_in == "Apply these changes:"
 
 
 def test_long_lead_in_is_cut_to_its_last_sentence_and_the_cap():
     long_sentence = "Before you start, read " + "every part of the plan carefully " * 12 + "and then do the following:"
     body = f"A first sentence. {long_sentence}\n\n- one step to take now\n\n- another step to take"
-    chunks = chunk_sections([sec("9", "Steps", 1, body)], max_chars=30, min_chars=0)
+    chunks = chunk_sections([sec("9", "Steps", 1, body)], max_chars=30, min_chars=0, lead_in=True)
     lead = chunks[-1].lead_in
     assert lead.startswith("…") and lead.endswith("do the following:") and len(lead) <= 300
     assert "A first sentence" not in lead
@@ -248,7 +261,7 @@ def test_a_sibling_subsection_does_not_take_the_previous_sub_lists_lead_in():
     body = "\n\n".join(["Revocation (6) The court must revoke the order in either of these cases\u2014",
                        "(a) where the debt was too high at the time, or", "(b) where the debt is now too high.",
                        "(7) The court may also revoke the order in other cases."])
-    chunks = chunk_sections([sec("12", "Orders", 1, body)], max_chars=80, min_chars=0)
+    chunks = chunk_sections([sec("12", "Orders", 1, body)], max_chars=80, min_chars=0, lead_in=True)
     assert [c.text[:3] for c in chunks] == ["Rev", "(a)", "(b)", "(7)"]
     assert [c.lead_in for c in chunks][1:] == ["Revocation (6) The court must revoke the order in either of these cases\u2014",
                                                "Revocation (6) The court must revoke the order in either of these cases\u2014", ""]
@@ -256,7 +269,7 @@ def test_a_sibling_subsection_does_not_take_the_previous_sub_lists_lead_in():
 
 def test_a_lead_in_that_holds_an_item_of_its_own_list_is_not_carried():
     body = "\n\n".join(["Rules for entry, b) a rule that runs on:", "c) the next rule of the list"])
-    chunks = chunk_sections([sec("13", "Entry", 1, body)], max_chars=45, min_chars=0)
+    chunks = chunk_sections([sec("13", "Entry", 1, body)], max_chars=45, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("c)") and chunks[-1].lead_in == ""
 
 
@@ -265,7 +278,7 @@ def test_merged_sibling_sections_do_not_lend_each_other_a_lead_in():
             sec("(b)", "Scope", 2, "This part covers the rest of the plan in some detail.")]
     for s in secs:
         s["parent"], s["heading_path"] = None, [f"{s['number']} {s['title']}"]
-    chunks = chunk_sections(secs, max_chars=62, min_chars=150)
+    chunks = chunk_sections(secs, max_chars=62, min_chars=150, lead_in=True)
     assert any(c.text.startswith("(b) Scope") for c in chunks)
     assert all(c.lead_in == "" for c in chunks)  # (b)'s chunk starts its own section
 
@@ -273,13 +286,13 @@ def test_merged_sibling_sections_do_not_lend_each_other_a_lead_in():
 def test_a_lead_in_that_cites_earlier_items_is_kept():
     body = "\n\n".join(["In addition to (a) and (b), the following apply:", "(c) the third rule of the plan",
                        "(d) the fourth rule of the plan"])
-    chunks = chunk_sections([sec("14", "Rules", 1, body)], max_chars=50, min_chars=0)
+    chunks = chunk_sections([sec("14", "Rules", 1, body)], max_chars=50, min_chars=0, lead_in=True)
     assert [c.lead_in for c in chunks][1:] == ["In addition to (a) and (b), the following apply:"] * 2
 
 
 def test_lettered_items_i_v_x_are_letters_after_h_u_w():
     body = "Check these:\n\n" + "\n\n".join(f"({ch}) item {ch} of the list" for ch in "ghij")
-    chunks = chunk_sections([sec("15", "Checks", 1, body)], max_chars=22, min_chars=0)
+    chunks = chunk_sections([sec("15", "Checks", 1, body)], max_chars=22, min_chars=0, lead_in=True)
     assert [c.text[:3] for c in chunks] == ["Che", "(g)", "(h)", "(i)", "(j)"]
     assert all(c.lead_in == "Check these:" for c in chunks[1:])
 
@@ -287,14 +300,14 @@ def test_lettered_items_i_v_x_are_letters_after_h_u_w():
 def test_a_generic_lead_in_is_carried_even_if_its_words_recur_in_the_chunk():
     body = "Do the following:\n\n" + "\n\n".join(["1. Open the box.", "2. Read the note.",
                                                  "3. Do the following: check the seal.", "4. Close the box."])
-    chunks = chunk_sections([sec("16", "Steps", 1, body)], max_chars=60, min_chars=0)
+    chunks = chunk_sections([sec("16", "Steps", 1, body)], max_chars=60, min_chars=0, lead_in=True)
     late = next(c for c in chunks if c.text.startswith("3."))
     assert late.lead_in == "Do the following:"
 
 
 def test_with_overlap_the_chunks_own_first_paragraph_decides():
     body = "Do these:\n\n- first step of many words\n\n- second step words"
-    chunk = chunk_sections([sec("17", "Steps", 1, body)], max_chars=40, min_chars=0, overlap_chars=15)[-1]
+    chunk = chunk_sections([sec("17", "Steps", 1, body)], max_chars=40, min_chars=0, overlap_chars=15, lead_in=True)[-1]
     assert "- second step words" in chunk.text and not chunk.text.startswith("-")  # starts with the repeated tail
     assert chunk.lead_in == "Do these:"
 
@@ -303,7 +316,7 @@ def test_a_lead_in_glued_to_the_end_of_the_previous_item_is_carried():
     body = "\n\n".join(["Advantages of this pattern include:", "• one place to enforce policy for every API",
                        "• easy setup for teams. Disadvantages of this pattern include:",
                        "• shared outages for all of the APIs", "• noisy neighbours that slow other APIs"])
-    chunks = chunk_sections([sec("18", "Gateway", 1, body)], max_chars=60, min_chars=0)
+    chunks = chunk_sections([sec("18", "Gateway", 1, body)], max_chars=60, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("• noisy") and chunks[-1].lead_in == "Disadvantages of this pattern include:"
 
 
@@ -311,7 +324,7 @@ def test_a_list_that_starts_inside_another_item_has_no_lead_in():
     body = "\n\n".join(["(4) A person who breaks the rule shall be liable—", "(a) to a small fine, or",
                        "(b) to a larger fine.", "(5) (a) Where a company breaks the rule, its officers are liable too.",
                        "(b) Where a company is run by its members, (a) applies to each member."])
-    chunks = chunk_sections([sec("19", "Penalties", 1, body)], max_chars=75, min_chars=0)
+    chunks = chunk_sections([sec("19", "Penalties", 1, body)], max_chars=75, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("(b) Where a company") and chunks[-1].lead_in == ""
 
 
@@ -320,25 +333,25 @@ def test_a_lowercase_fragment_between_items_continues_the_item_before():
                        "b) to propose measures that improve the body's work, in particular with international",
                        "bodies and research institutions that could contribute to that work;",
                        "c) to coordinate with the data board on shared solutions"])
-    chunks = chunk_sections([sec("20", "Tasks", 1, body)], max_chars=90, min_chars=0)
+    chunks = chunk_sections([sec("20", "Tasks", 1, body)], max_chars=90, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("c) to coordinate") and chunks[-1].lead_in == "The board has the following tasks:"
 
 
 def test_an_equation_or_a_quoted_insertion_between_items_continues_the_item_before():
     body = "\n\n".join(["Given the data, determine:", "• whether the two sources of information are consistent, that is",
                        "= {g | y = g * u + e} (8)", "• if they are, a model and a bound on the worst-case error"])
-    chunks = chunk_sections([sec("21", "Problem", 1, body)], max_chars=70, min_chars=0)
+    chunks = chunk_sections([sec("21", "Problem", 1, body)], max_chars=70, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("• if they are") and chunks[-1].lead_in == "Given the data, determine:"
     body = "\n\n".join(["Section 3 is amended—", "(a) by the insertion of the following definition:",
                        "“ ‘instrument’ has the meaning given to it by section 3 of the Reform Act;”,",
                        "(b) by the substitution of “estate” for “interest”."])
-    chunks = chunk_sections([sec("22", "Amendments", 1, body)], max_chars=80, min_chars=0)
+    chunks = chunk_sections([sec("22", "Amendments", 1, body)], max_chars=80, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("(b) by the substitution") and chunks[-1].lead_in == "Section 3 is amended—"
 
 
 def test_a_capitalised_paragraph_between_items_still_ends_the_search():
     body = "\n\n".join(["Specific topics:", "• array and object methods", "Further reading", "• regular expressions"])
-    chunks = chunk_sections([sec("23", "Topics", 1, body)], max_chars=35, min_chars=0)
+    chunks = chunk_sections([sec("23", "Topics", 1, body)], max_chars=35, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("• regular") and chunks[-1].lead_in == ""
 
 
@@ -347,7 +360,7 @@ def test_a_marker_alone_on_its_line_is_an_item_and_the_next_line_its_words():
                        "(a) Lower development costs – helping to address any viability gaps.", "(b)",
                        "Increased housing supply – making development feasible will increase the overall supply.",
                        "(c) Enhanced financial stability – the subsidy can increase the stability of providers."])
-    chunks = chunk_sections([sec("24", "Benefits", 1, body)], max_chars=100, min_chars=0)
+    chunks = chunk_sections([sec("24", "Benefits", 1, body)], max_chars=100, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("(c) Enhanced")
     assert chunks[-1].lead_in == "The council identified the following benefits of a direct subsidy:"
 
@@ -356,7 +369,7 @@ def test_a_lead_in_may_end_with_a_bare_marker():
     body = "\n\n".join(["In section 220 (initial examinations: time limits)— (a)",
                        "in the following provisions, after “head of the service” insert “or a deputy”;",
                        "(b) after subsection (6) insert the new subsection (7) set out in Schedule 2."])
-    chunks = chunk_sections([sec("25", "Amendments", 1, body)], max_chars=90, min_chars=0)
+    chunks = chunk_sections([sec("25", "Amendments", 1, body)], max_chars=90, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("(b) after") and chunks[-1].lead_in == "In section 220 (initial examinations: time limits)—"
 
 
@@ -364,11 +377,11 @@ def test_inline_lead_in_before_a_bullet_or_a_numbered_item():
     body = "\n\n".join(["3. Three transition functions that say how each jump occurs: • pb(z|x): the density of a birth at z",
                        "• pd(x|x): the chance that the death concerns the particle x",
                        "• pt(z|x): the density of a transformation of x into z at the jump time"])
-    chunks = chunk_sections([sec("26", "Model", 1, body)], max_chars=110, min_chars=0)
+    chunks = chunk_sections([sec("26", "Model", 1, body)], max_chars=110, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("• pt") and chunks[-1].lead_in == "Three transition functions that say how each jump occurs:"
     body = "\n\n".join(["We consider a digital call with a lower barrier L of the two following types: 1. a down-and-in call with L < K;",
                        "2. a down-and-out call with L > K.", "3. a down-and-out put with L > K."])
-    chunks = chunk_sections([sec("27", "Barrier", 1, body)], max_chars=115, min_chars=0)
+    chunks = chunk_sections([sec("27", "Barrier", 1, body)], max_chars=115, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("2. a down")
     assert chunks[-1].lead_in == "We consider a digital call with a lower barrier L of the two following types:"
 
@@ -377,7 +390,7 @@ def test_a_chunk_that_starts_inside_an_item_carries_the_lists_lead_in():
     body = "\n\n".join(["There are two one-parameter families of solutions:",
                        "1. The first seed generates a crystal with 24 fields. It comes from the earlier relation by imposing a bound.",
                        "2. The second seed generates a crystal with 31 fields. It comes from the same relation by imposing another bound."])
-    chunks = chunk_sections([sec("28", "Families", 1, body)], max_chars=80, min_chars=0)
+    chunks = chunk_sections([sec("28", "Families", 1, body)], max_chars=80, min_chars=0, lead_in=True)
     inside = [c for c in chunks if c.text.startswith("It comes from")]
     assert len(inside) == 2 and all(c.lead_in == "There are two one-parameter families of solutions:" for c in inside)
 
@@ -385,37 +398,37 @@ def test_a_chunk_that_starts_inside_an_item_carries_the_lists_lead_in():
 def test_a_chunk_that_starts_at_an_items_detached_words_carries_the_lists_lead_in():
     body = "\n\n".join(["(6) An order under this section may—", "(a) provide for the payment of all or part of the amount by",
                        "(b)", "instalments of specified amounts, and require the instalments to be secured to the satisfaction of the court."])
-    chunks = chunk_sections([sec("29", "Orders", 1, body)], max_chars=110, min_chars=0)
+    chunks = chunk_sections([sec("29", "Orders", 1, body)], max_chars=110, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("instalments of") and chunks[-1].lead_in == "(6) An order under this section may—"
     body = "\n\n".join(["(3) The regulations may in particular make provision as to— (a)",
                        "cases and circumstances in which access is to be permitted and the conditions to which it is subject."])
-    chunks = chunk_sections([sec("30", "Access", 1, body)], max_chars=110, min_chars=0)
+    chunks = chunk_sections([sec("30", "Access", 1, body)], max_chars=110, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("cases and") and chunks[-1].lead_in == "(3) The regulations may in particular make provision as to—"
 
 
 def test_a_chunk_that_starts_inside_a_plain_paragraph_gets_no_lead_in():
     body = "\n\n".join(["Do these:", "- first step of the plan", "- second step of the plan",
                        "The plan then ends with a long closing paragraph. It has a second sentence of its own."])
-    chunks = chunk_sections([sec("31", "Plan", 1, body)], max_chars=50, min_chars=0)
+    chunks = chunk_sections([sec("31", "Plan", 1, body)], max_chars=50, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("It has a second") and chunks[-1].lead_in == ""
 
 
 def test_a_long_list_still_finds_its_lead_in():
     items = [f"• project number {k} does something useful with packets" for k in range(400)]
     body = "\n\n".join(["Many projects are considering using the technology at various levels:", *items])
-    chunks = chunk_sections([sec("32", "Projects", 1, body)], max_chars=2000, min_chars=0)
+    chunks = chunk_sections([sec("32", "Projects", 1, body)], max_chars=2000, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("• project") and chunks[-1].lead_in.endswith("at various levels:")
 
 
 def test_glyph_codes_and_equation_numbers_are_not_items_or_lead_ins():
     body = "\n\n".join(["The bound follows from the inequality shown here:", "x ≤ y + z (cid:0)", "(cid:1)",
                        "for some positive constants c3 and c4 that do not depend on the sample."])
-    chunks = chunk_sections([sec("33", "Bounds", 1, body)], max_chars=60, min_chars=0)
+    chunks = chunk_sections([sec("33", "Bounds", 1, body)], max_chars=60, min_chars=0, lead_in=True)
     inside = [c for c in chunks if c.text.startswith("for some")]
     assert len(inside) == 1 and inside[0].lead_in == ""
     body = "\n\n".join(["The density solves the following problem:", "d h/dt = h'' on (a, b) (35)", "(36)",
                        "Proposition 5. If the tax is high enough then the density vanishes in the limit."])
-    chunks = chunk_sections([sec("34", "Spatial", 1, body)], max_chars=80, min_chars=0)
+    chunks = chunk_sections([sec("34", "Spatial", 1, body)], max_chars=80, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("Proposition 5") and chunks[-1].lead_in == ""
 
 
@@ -423,7 +436,7 @@ def test_continuation_lines_must_hang_off_an_item_not_off_a_lead_in():
     body = "\n\n".join(["For example:", "@with newline and unquoted @@@", "@another, with one @@ char@",
                        "• Identifiers are case sensitive and keywords are in lower case only.",
                        "• Dates appear after the date keyword in the form Y.m.d.H.M.S."])
-    chunks = chunk_sections([sec("35", "Format", 1, body)], max_chars=70, min_chars=0)
+    chunks = chunk_sections([sec("35", "Format", 1, body)], max_chars=70, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("• Dates") and chunks[-1].lead_in == ""
 
 
@@ -431,7 +444,7 @@ def test_items_later_on_a_line_count_for_the_letter_i_rule():
     body = "\n\n".join(["(2) Coroners rules may make—", "(e) provision for a direction; (f) provision for the delegation by— (i)",
                        "(ii)", "a senior coroner, of any of his or her functions; (g) provision as to disclosure; (h) provision for jurors;",
                        "(i) provision as to the matters to be taken into account by the Coroner for Treasure;"])
-    chunks = chunk_sections([sec("36", "Rules", 1, body)], max_chars=110, min_chars=0)
+    chunks = chunk_sections([sec("36", "Rules", 1, body)], max_chars=110, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("(i) provision") and chunks[-1].lead_in == "(2) Coroners rules may make—"
 
 
@@ -440,7 +453,7 @@ def test_a_lead_in_glued_to_a_sibling_item_but_followed_by_an_example_block_is_n
                        "• positional-only: can be defined by including a / in the parameter list, for example in the following:",
                        "def func(posonly1, posonly2, /, positional_or_keyword): ...",
                        "• keyword-only: specifies an argument that can be supplied only by keyword."])
-    chunks = chunk_sections([sec("37", "Glossary", 1, body)], max_chars=110, min_chars=0)
+    chunks = chunk_sections([sec("37", "Glossary", 1, body)], max_chars=110, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("• keyword-only") and chunks[-1].lead_in == "There are five kinds of parameter:"
 
 
@@ -449,11 +462,11 @@ def test_compound_markers_and_capital_symbols_alone_are_not_continuations_or_ite
                        "(ii) twenty-five percent of the rate on October 1, 1993.",
                        "(5)(i) The reduction under paragraph (c)(2) of this section terminates on the date that the retiree dies.",
                        "(ii) If payment of the annuity is suspended and later reinstated, the reduction is recomputed."])
-    chunks = chunk_sections([sec("38", "Reduction", 1, body)], max_chars=110, min_chars=0)
+    chunks = chunk_sections([sec("38", "Reduction", 1, body)], max_chars=110, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("(ii) If payment") and chunks[-1].lead_in == ""
     body = "\n\n".join(["The sequence of end homotopy groups yields us Theorem 9.10:", "(X)",
                        "Theorem. Let X be a connected proper metric space and let the base ray be fixed as before."])
-    chunks = chunk_sections([sec("39", "Theorem", 1, body)], max_chars=70, min_chars=0)
+    chunks = chunk_sections([sec("39", "Theorem", 1, body)], max_chars=70, min_chars=0, lead_in=True)
     inside = [c for c in chunks if c.text.startswith("Theorem.")]
     assert len(inside) == 1 and inside[0].lead_in == ""
 
@@ -461,43 +474,43 @@ def test_compound_markers_and_capital_symbols_alone_are_not_continuations_or_ite
 def test_a_long_sibling_lead_in_is_still_told_from_the_lists_lead_in():
     long_item = "(a) the compiler, " + "with very many parts that are described in the manual " * 7 + "as listed below:"
     body = "\n\n".join(["Install the tools:", long_item, "(b) the debugger"])
-    chunks = chunk_sections([sec("40", "Tools", 1, body)], max_chars=len(body) - 1, min_chars=0)
+    chunks = chunk_sections([sec("40", "Tools", 1, body)], max_chars=len(body) - 1, min_chars=0, lead_in=True)
     assert chunks[-1].text == "(b) the debugger" and chunks[-1].lead_in == "Install the tools:"
 
 
 def test_a_lead_in_whose_end_is_in_the_overlap_tail_is_not_carried_again():
     body = "Apply the following changes to the method:\n\n- first step of the plan\n\n- second step of the plan"
-    chunk = chunk_sections([sec("41", "Steps", 1, body)], max_chars=60, min_chars=0, overlap_chars=30)[1]
+    chunk = chunk_sections([sec("41", "Steps", 1, body)], max_chars=60, min_chars=0, overlap_chars=30, lead_in=True)[1]
     assert chunk.text.startswith("changes to the method:") and chunk.lead_in == ""
 
 
 def test_an_abbreviation_does_not_cut_the_lead_in():
     body = "\n\n".join(["See Fig. 3 for the following:", "- one step to take now", "- another step to take"])
-    chunks = chunk_sections([sec("42", "Steps", 1, body)], max_chars=30, min_chars=0)
+    chunks = chunk_sections([sec("42", "Steps", 1, body)], max_chars=30, min_chars=0, lead_in=True)
     assert chunks[-1].lead_in == "See Fig. 3 for the following:"
 
 
 def test_a_lead_in_that_cites_a_paragraph_is_kept():
     body = "\n\n".join(["(6) The court must revoke the order made under paragraph (a) above in either of these cases—",
                        "(a) where the debt was too high, or", "(b) where the debt is now too high."])
-    chunks = chunk_sections([sec("43", "Orders", 1, body)], max_chars=95, min_chars=0)
+    chunks = chunk_sections([sec("43", "Orders", 1, body)], max_chars=95, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("(a)") and chunks[-1].lead_in.startswith("(6) The court must revoke")
 
 
 def test_a_chunk_inside_a_hard_wrapped_item_line_carries_the_lead_in():
     body = "Apply these changes:\n(i) first change to the method that runs on Mondays\n(ii) second change to the method that also runs on Fridays. It runs twice."
-    chunks = chunk_sections([sec("44", "Changes", 1, body)], max_chars=50, min_chars=0)
+    chunks = chunk_sections([sec("44", "Changes", 1, body)], max_chars=50, min_chars=0, lead_in=True)
     inside = [c for c in chunks if c.text.startswith("It runs twice")]
     assert len(inside) == 1 and inside[0].lead_in == "Apply these changes:"
 
 
 def test_a_short_word_before_a_capital_still_ends_the_sentence_before_the_lead_in():
     body = "\n\n".join(["You may copy it. In addition, you must do these things:", "- preserve the title", "- preserve the notices"])
-    chunks = chunk_sections([sec("45", "Terms", 1, body)], max_chars=58, min_chars=0)
+    chunks = chunk_sections([sec("45", "Terms", 1, body)], max_chars=58, min_chars=0, lead_in=True)
     assert chunks[-1].lead_in == "In addition, you must do these things:"
     body = "\n\n".join(["For example, Smith et al. (2009) set out three types of defaults:", "- a first type of default",
                        "- a second type of default"])
-    chunks = chunk_sections([sec("46", "Defaults", 1, body)], max_chars=70, min_chars=0)
+    chunks = chunk_sections([sec("46", "Defaults", 1, body)], max_chars=70, min_chars=0, lead_in=True)
     assert chunks[-1].lead_in == "For example, Smith et al. (2009) set out three types of defaults:"
 
 
@@ -505,6 +518,6 @@ def test_a_lead_in_at_the_end_of_a_run_of_bullets_reflowed_into_one_line_is_carr
     run = " ".join(f"• Section {k} — Procedures for step {k} of the review of a candidate checklist" for k in range(2, 7))
     body = "\n\n".join(["This document is organized as follows:", f"{run} The following terminology is used in this appendix:",
                        "• Candidate is a checklist that has been screened and approved for public review."])
-    chunks = chunk_sections([sec("47", "Terms", 1, body)], max_chars=len(body) - 1, min_chars=0)
+    chunks = chunk_sections([sec("47", "Terms", 1, body)], max_chars=len(body) - 1, min_chars=0, lead_in=True)
     assert chunks[-1].text.startswith("• Candidate")
     assert chunks[-1].lead_in.endswith("The following terminology is used in this appendix:") and chunks[-1].lead_in.startswith("…")

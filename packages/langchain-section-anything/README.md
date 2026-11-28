@@ -29,12 +29,13 @@ print(doc.metadata["heading_path"])  # ['1 Introduction', '1.1 Scope']
 print(doc.metadata["page_start"], doc.metadata["page_end"])  # 1 1
 ```
 
-Sections vary in length; to cap chunk size, split the Documents further (for example with
+Sections vary in length; to cap chunk size, pass `chunk=True` (or a dict of `SectionTree.chunks`
+options, see below), or split the Documents further (for example with
 `RecursiveCharacterTextSplitter.split_documents`), which keeps the metadata on every chunk.
 
 ## Options
 
-`SectionAnythingLoader(file_path, mode="free", *, include_heading=True, **opts)`
+`SectionAnythingLoader(file_path, mode="free", *, include_heading=True, chunk=False, **opts)`
 
 - `file_path`: a path, or a list of paths.
 - `mode`: `free` (bookmarks, table of contents and typography rules; nothing leaves the machine),
@@ -44,6 +45,14 @@ Sections vary in length; to cap chunk size, split the Documents further (for exa
 - `include_heading`: start each Document with its heading as a Markdown line (`## 1 Introduction`).
   With `False`, sections with no text of their own (a heading directly followed by a subheading)
   are skipped.
+- `chunk`: size-capped chunks instead of whole sections (`SectionTree.chunks`): `True` for its
+  defaults (at most 2,000 characters, sibling sections under 200 merged), or a dict of its options
+  (`max_chars`, `min_chars`, `overlap_chars`, `length`, `prefix`, `lead_in`). Each Document's text
+  then starts with the chunk's heading path (`3 Method > 3.1 Data`) unless `prefix` is `False`, and
+  its metadata adds `chunk_index` and `lead_in`. `lead_in` is off by default; with `True` (needs
+  section-anything 0.1.13 or newer) a chunk that starts inside a list carries the line that
+  introduces the list, for example "Apply the following changes to Method 2:", in its `lead_in`
+  metadata and, with `prefix`, in its text under the heading path.
 - `**opts` go to `section_anything.section`: `api_key`, `base_url`, `model`, `max_usd`, `prices`,
   `over_budget`, `max_pages`, `extract_timeout`, `progress`, `settings`. Anything not given falls
   back to the `SECTIONANY_*` environment variables; see the

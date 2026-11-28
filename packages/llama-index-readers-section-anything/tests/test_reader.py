@@ -12,6 +12,8 @@ from llama_index.core.schema import Document, MetadataMode, NodeRelationship
 from llama_index.core.vector_stores.utils import node_to_metadata_dict
 
 from llama_index.readers.section_anything import SectionAnythingReader
+from section_anything.chunking import Chunk
+from llama_index.readers.section_anything._sections import chunk_records
 
 KEYS = {"file_path", "file_name", "section_index", "title", "number", "level", "heading_path", "page_start",
         "page_end", "heading_bbox", "heading_page", "start", "end", "flags", "document_title", "mode", "model", "document_cost_usd"}
@@ -142,3 +144,26 @@ def test_chunks_with_a_size_cap(paper_pdf):
     assert NodeRelationship.PARENT not in scope.relationships and NodeRelationship.NEXT in scope.relationships
     for doc in docs:
         node_to_metadata_dict(doc, flat_metadata=True)
+
+
+class _StubTree:
+    """Records the options `chunk_records` passes to `chunks`; one section, one chunk."""
+
+    sections = [{"title": "Intro", "number": "1", "level": 1, "flags": [], "page_start": 1, "page_end": 1}]
+    mode, model, cost_usd = "free", None, 0.0
+
+    def __init__(self):
+        self.calls = []
+
+    def chunks(self, **options):
+        self.calls.append(options)
+        return [Chunk("some text", ["1 Intro"], 0, 0, 1, 1)]
+
+
+def test_lead_in_option_is_off_by_default_and_passed_only_when_on():
+    tree = _StubTree()
+    chunk_records(tree, True)
+    chunk_records(tree, {"max_chars": 500, "lead_in": False})
+    chunk_records(tree, {"lead_in": True})
+    assert tree.calls == [{"prefix": True}, {"prefix": True, "max_chars": 500}, {"prefix": True, "lead_in": True}]
+    assert chunk_records(tree, True)[0].metadata["lead_in"] == ""

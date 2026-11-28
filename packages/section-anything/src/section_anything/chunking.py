@@ -5,7 +5,7 @@ split on paragraph breaks, then on sentence ends, then cut, packing greedily up 
 sibling sections are merged up to `min_chars`; a heading with no body still gives one chunk (its
 heading), so a headings-only document yields chunks rather than nothing. Every chunk knows its
 heading path, its section and its pages, and a chunk that starts inside a list also knows the line
-that introduces the list (`Chunk.lead_in`). Pure Python, deterministic, no model.
+that introduces the list (`Chunk.lead_in`, opt-in). Pure Python, deterministic, no model.
 
     >>> for chunk in tree.chunks(max_chars=1500):
     ...     print(chunk.heading_path, len(chunk.text))
@@ -32,7 +32,7 @@ PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n+")
 SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+(?=\S)")
 Length = Callable[[str], int]
 
-# A chunk that starts inside a list carries the line that introduces it (`Chunk.lead_in`), such as
+# With `lead_in=True`, a chunk that starts inside a list carries the line that introduces it (`Chunk.lead_in`), such as
 # "Apply the following changes to Method 2:" before "(i) ... (ii) ...".
 _PAREN = r"\((?:[ivxlcdm]{1,6}|[A-Za-z]{1,2}|\d{1,3})\)"  # (i) (a) (A) (1) (aa)
 _CLOSE = r"(?:[ivxlcdm]{1,6}|[A-Za-z]|\d{1,3})\.?\)"  # i) a) 1) 1.)
@@ -86,7 +86,8 @@ class Chunk:
     among that section's chunks. `page_start` / `page_end` are the pages the chunk's sections
     cover, or None when the sections carry no pages. `referenced` is empty unless the chunks were
     made with `expand_references`: then it holds the sections the chunk's text refers to.
-    `lead_in` is empty unless the chunk's own text (after any repeated overlap) starts with an item
+    `lead_in` is empty unless the chunks were made with `lead_in=True` (off by default) and the
+    chunk's own text (after any repeated overlap) starts with an item
     of a list, or inside one (a later sentence or paragraph of the item, or its words printed after
     a marker that stands alone on the line before), whose introducing line is in an earlier chunk
     of the same section (not of a merged neighbour): then it holds that line (its last sentence, at
@@ -118,7 +119,7 @@ class Chunk:
 def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min_chars: int = 200,
                    overlap_chars: int = 0, length: Length = len, prefix: bool = False,
                    expand_references: int = 0, reference_chars: int = 500,
-                   references: Sequence[Reference] | None = None, lead_in: bool = True) -> list[Chunk]:
+                   references: Sequence[Reference] | None = None, lead_in: bool = False) -> list[Chunk]:
     """Section-aware chunks with a size cap, in reading order.
 
     `sections` are section dicts (as in `SectionTree.sections` or `to_dict(text=True)`) with
@@ -146,14 +147,15 @@ def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min
     its body. The chunk's own `text` does not change. `references` passes references that were
     already found (`tree.references()`); otherwise they are found in `sections`.
 
-    A chunk that is not the first of its section and starts with a list item, or inside one, gets, in
-    `lead_in`, the line that introduces that list when that line is in an earlier chunk ("Apply the
-    following changes to Method 2:" for a chunk starting at "(ii) Record the result ..."), and
-    `prefixed_text` shows it under the heading path; see `Chunk.lead_in`. `lead_in=False` leaves it
-    empty. The lead-in is not counted in `max_chars`, and the chunk's own `text` does not change
-    (with `prefix`, `text` is `prefixed_text`, lead-in included). With `overlap_chars`, the chunk's
-    own first paragraph decides, after the repeated tail, so the lead-in can stand above a repeated
-    piece of the previous item.
+    Off by default: with `lead_in=True`, a chunk that is not the first of its section and starts
+    with a list item, or inside one, gets, in `lead_in`, the line that introduces that list when
+    that line is in an earlier chunk ("Apply the following changes to Method 2:" for a chunk
+    starting at "(ii) Record the result ..."), and `prefixed_text` shows it under the heading path;
+    see `Chunk.lead_in`. The lead-in is not counted in `max_chars`, and the chunk's own `text` does
+    not change (with `prefix`, `text` is `prefixed_text`, lead-in included). With `overlap_chars`,
+    the chunk's own first paragraph decides, after the repeated tail, so the lead-in can stand above
+    a repeated piece of the previous item. With the default `lead_in=False`, `lead_in` is "" on every
+    chunk and `prefixed_text` is the heading path and the text alone.
 
     The result is the same for the same input and options."""
     if max_chars < 1:
@@ -206,7 +208,7 @@ def _key(text: str) -> str:
 
 def _chunk(secs: list[dict[str, Any]], bodies: list[str], *, max_chars: int, min_chars: int,
            overlap_chars: int, length: Length, prefix: bool, links: Sequence[Reference] = (), expand: int = 0,
-           reference_chars: int = 500, lead_in: bool = True) -> list[Chunk]:
+           reference_chars: int = 500, lead_in: bool = False) -> list[Chunk]:
     """Merge, then split: see `chunk_sections`."""
     out: list[Chunk] = []
     for group in _groups(secs, bodies, max_chars, min_chars, length):

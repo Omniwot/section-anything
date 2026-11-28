@@ -37,7 +37,7 @@ parser and keeps the metadata on every node.
 
 ## Options
 
-`SectionAnythingReader(mode="free", *, include_heading=True, relationships=True, **opts)`, then
+`SectionAnythingReader(mode="free", *, include_heading=True, relationships=True, chunk=False, **opts)`, then
 `load_data(file, extra_info=None, fs=None)` (also `lazy_load_data` and `aload_data`).
 
 - `mode`: `free` (bookmarks, table of contents and typography rules; nothing leaves the machine),
@@ -51,6 +51,14 @@ parser and keeps the metadata on every node.
   the Documents. Ids are `<file path>_part_<n>`, the format `SimpleDirectoryReader(filename_as_id=True)`
   uses, so the links survive it. A node parser starts fresh links between its own nodes; these
   are for using the sections as nodes directly.
+- `chunk`: size-capped chunks instead of whole sections (`SectionTree.chunks`): `True` for its
+  defaults (at most 2,000 characters, sibling sections under 200 merged), or a dict of its options
+  (`max_chars`, `min_chars`, `overlap_chars`, `length`, `prefix`, `lead_in`). Each Document's text
+  then starts with the chunk's heading path (`3 Method > 3.1 Data`) unless `prefix` is `False`, and
+  its metadata adds `chunk_index` and `lead_in`. `lead_in` is off by default; with `True` (needs
+  section-anything 0.1.13 or newer) a chunk that starts inside a list carries the line that
+  introduces the list, for example "Apply the following changes to Method 2:", in its `lead_in`
+  metadata and, with `prefix`, in its text under the heading path.
 - `**opts` go to `section_anything.section`: `api_key`, `base_url`, `model`, `max_usd`, `prices`,
   `over_budget`, `max_pages`, `extract_timeout`, `progress`, `settings`. Anything not given falls
   back to the `SECTIONANY_*` environment variables; see the

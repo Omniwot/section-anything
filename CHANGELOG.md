@@ -3,34 +3,46 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## Unreleased
+## 0.1.13 (2026-11-28)
 
 ### Added
 
-- **A chunk that starts inside a list carries the line that introduces the list.** `Chunk.lead_in`
-  holds that line when it is in an earlier chunk of the same section ("Apply the following changes to
+- **Opt-in lead-in carry: `tree.chunks(lead_in=True)` and `chunk_sections(..., lead_in=True)`.** A
+  chunk that starts inside a list then carries, in `Chunk.lead_in`, the line that introduces the
+  list when that line is in an earlier chunk of the same section ("Apply the following changes to
   Method 2:" for a chunk that starts at "(ii) Record the result of step 5 in the log."), and
   `prefixed_text` shows it on its own line under the heading path, so the chunk's items read on their
   own. Chunks whose own text (after any repeated overlap) starts with a list item get one, and so do
   chunks that start inside an item: at a later sentence or paragraph of it, or at its words when the
-  marker stands alone on the line before. The line is the last sentence ending in ":", a dash, "as
+  marker is printed on a line of its own. The line is the last sentence ending in ":", a dash, "as
   follows" or "the following" (or running into the list's first item, also a bullet or "1.") whose
   list has items of the same kind as the chunk's item, found by looking back over list items within
   the chunk's own section, past a marker alone on its line and past paragraphs that continue an item
   (a fragment starting in lower case, an equation, a quoted insertion); at most 300 characters, not
-  counted in `max_chars`. `text` does not change; `tree.chunks(lead_in=False)` and
-  `chunk_sections(..., lead_in=False)` turn it off. The LangChain loader and LlamaIndex reader put it
-  in each chunk record's `lead_in` metadata (and, with their default `prefix`, in the text).
-  Measured at no cost on 2,512 public documents (Free sections, default chunks): 2,626 of 112,053
-  chunks (2.3%) get a lead-in, a median 75 characters; every chunk's text, heading path, indexes and
-  pages are unchanged. Hand checks of 30 chunks drawn at random, a fresh draw for each version: the
-  first build reached 24 of 30 and was fixed three times to 29 (the pass rule, written before the
-  code, asked for 27; research finding F151); the coverage rules were then built against a second
-  pass rule and reached 30 of 30 newly carried and 29 of 30 of all carried lead-ins on their final
-  draws, after three failed versions and a code review (research finding F168). The lead-ins cover
-  1,207 of the 1,913 chunks (63%) that a separate line-based count marks as starting inside a list
-  after its lead-in (1,003 before the coverage rules); about 470 of the rest are that count's own
-  false positives, 535 start at an item whose lead-in the rules did not find and 171 inside one.
+  counted in `max_chars`. `text` does not change.
+  - **Off by default.** `Chunk` gains a `lead_in` field, "" unless asked for; with the default,
+    every chunk's `text`, `heading_path`, indexes, pages and `prefixed_text` are what 0.1.12 gave
+    (checked on the same 2,512 public documents, 112,053 chunks, 0 differ). The LangChain loader
+    and LlamaIndex reader (0.1.2) take `lead_in` among their `chunk` options, also off by default,
+    and put the line in each chunk record's `lead_in` metadata (and, with their default `prefix`,
+    in the text).
+  - **Measured ($0, no model).** On 2,512 public long documents (Free sections, default chunks), with
+    `lead_in=True`, 2,626 of 112,053 chunks (2.3%) get a lead-in, a median 75 characters. Hand checks
+    of 30 chunks drawn at random, a fresh draw for each version: the first build reached 24 of 30 and
+    was fixed three times to 29 (research finding F151); the coverage rules were then built against
+    a second pass rule and reached 30 of 30 newly carried and 29 of 30 of all carried lead-ins on
+    their final draws (F168). The lead-ins cover 1,207 of the 1,913 chunks (63%) that a separate
+    line-based count marks as starting inside a list after its lead-in; about 470 of the rest are
+    that count's own false positives.
+  - **Search (F169, pre-registered pass rule):** on questions a reader asks after reading a list's
+    lead-in (191 questions, written by a model, over 153 of those documents, search within each
+    document), BM25 over `prefixed_text` finds the right chunk more often with the lead-in carried:
+    MRR 0.622 -> 0.667 (+0.045, 95% CI +0.027 to +0.068; 27 better, 4 worse), with no change on
+    chunks that do not start in a list (192 controls). With the small embedding model
+    bge-small-en-v1.5 the effect is not yet clear: +0.029 on those questions (CI -0.005 to +0.067)
+    and -0.008 on item-only questions (195; CI -0.031 to +0.014), which the pre-registered margin
+    did not clear, so the feature stays off by default until a bigger check settles it.
+    <!-- F170: a larger search check is running; its result goes here before the tag. -->
 
 ## 0.1.12 (2026-11-27)
 
