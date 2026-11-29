@@ -71,16 +71,16 @@ choose the threshold (an earlier version was scored on them once), it sent 28% o
 to `quick` and scored 68.4, level with `quick` (68.0; +0.5, 95% CI -0.5 to +1.6) and above `free`
 (60.1); it sent 3.5% of 1,124 READMEs and scored 81.6, level with `free` (81.4) and above `quick`
 (70.8). That is 29% of `quick`'s cost on those papers and 3% on those READMEs. Other kinds of
-documents (laws, manuals, reports) have not been tested on held-out documents yet.
+documents (manuals, reports and more) have not been tested on held-out documents yet.
 
 ### Optional collection tuning (`heading_guidance`)
 
 When you section many long documents of one type (one publisher's manuals, one series of
-standards, one kind of legal instrument), you can give `standard` a short guidance text on what
+standards, one kind of report), you can give `standard` a short guidance text on what
 the sections of that type look like. It is appended to the model's instructions on every call;
 with no guidance (the default) the instructions are unchanged. `quick` (also `auto`'s quick step
 and `local:<model>`) ignores it and logs one warning: with Claude Haiku 5.5's own sheets `quick` was
-level overall (-0.012, 95% CI -0.046 to +0.020, 40 documents) but dropped real sections on UK Acts
+level overall (-0.012, 95% CI -0.046 to +0.020, 40 documents) but dropped real sections on UK public documents
 (-0.134, CI -0.214 to -0.059).
 
 Write the sheet once from two to five sample PDFs of the type, then use it with `standard`:
@@ -117,15 +117,15 @@ documents of one type and wrote the sheet (at most about 1,400 words). Measured 
 findings F069 and F075, pre-registered):
 
 - Claude Haiku 5.5 with sheets it wrote itself: +0.081 (95% CI +0.037 to +0.127) on 39 held-out
-  documents of four types (UK Acts, RFCs, theses, GNU manuals); gpt-6-luna with its own sheets:
+  documents of four types (UK public documents, RFCs, theses, GNU manuals); gpt-6-luna with its own sheets:
   +0.028 (CI +0.006 to +0.053) on 40.
-- Claude Haiku 5.5 on 12 regulations of six publishers' formats (two test documents each): 0.836
-  -> 0.931 (+0.096, CI +0.008 to +0.204). Almost all of the gain came from numbered provisions
+- Claude Haiku 5.5 on 12 long documents in six publishers' formats (two test documents each): 0.836
+  -> 0.931 (+0.096, CI +0.008 to +0.204). Almost all of the gain came from numbered paragraphs
   printed without titles, which the sheet told the model are sections.
 
-A sheet can also make results worse. In the same regulations test one EU sheet, written from
+A sheet can also make results worse. In the same test one publisher's sheet, written from
 samples whose annexes were mostly templates and tables, led the model to skip numbered groups in
-another regulation's annex (that group's recall -0.084). In an earlier round, sheets gpt-6-luna
+another document's annex (that group's recall -0.084). In an earlier round, sheets gpt-6-luna
 wrote from a prompt that did not say untitled numbered paragraphs are sections lowered its heading
 F1 (-0.034, CI -0.064 to -0.006, 40 documents). Write a sheet from samples that represent the
 documents you will run it on, check it on a few documents you know before relying on it, and
@@ -270,7 +270,7 @@ section-anything scanned.json                        # the Docling document itse
 | Key | Meaning |
 |---|---|
 | `number`, `title` | numbering as printed (`"2.3"`, `"Chapter 4"`, or `""`) and the heading text |
-| `level` | 1 = top level, 2 = its subsections, ... The document title (flag `doc_title`) is level 1, beside the top divisions (an Act's Parts), in every mode |
+| `level` | 1 = top level, 2 = its subsections, ... The document title (flag `doc_title`) is level 1, beside the top divisions (a document's top-level parts), in every mode |
 | `page_start`, `page_end` | 1-based physical pages |
 | `start`, `end` | character range of the section's own text in `tree.text` (up to the next heading) |
 | `flags` | `doc_title` (the document's own title), `front_matter` (text before the first heading), `generated_title` (`standard` wrote a title for text that has no printed heading), `kept_strong` (`quick` or `standard` left out a heading Free had strong evidence for, and it was put back: see `keep_strong` under Settings), `from_contents` (added by the opt-in contents check), and checks such as `start_marker_fuzzy`, `title_not_in_text` |
@@ -293,8 +293,8 @@ section-anything scanned.json                        # the Docling document itse
   the headings `free` missed, at 0.2 to 0.5 wrong entries per 10 pages (research finding F057).
 - `tree.references()`: the internal cross-references in the text, each linked to its section
   ([Cross-references](#cross-references)).
-- `tree.lookup(instruction)`: the section an instruction cites by number or title, with the part
-  deeper than the tree located in its text ([Looking a section up](#looking-a-section-up-from-an-instruction)).
+- `tree.lookup(instruction)` (experimental): the section an instruction cites by number or title, with the
+  part deeper than the tree located in its text ([Looking a section up](#looking-a-section-up-from-an-instruction-experimental)).
 - `section_anything.Section` and `TreeDict` type the sections and `to_dict()`;
   `SectionTree.json_schema()` returns the JSON Schema of the JSON output.
 - `tree.extraction` holds the lines with their boxes (PDF points), for highlighting.
@@ -408,7 +408,7 @@ Each reference is a dict (`section_anything.Reference`):
   its candidates. A reference with no target stays in the list as `unresolved` with its reason.
 - **Not read:** headings, contents lists, running headers and footers, and lines that only print
   a label ("Chapter 3: Using libtool"). Text inside quotation marks, text that says it changes another
-  document ("after section 4 insert", "is amended as follows") and bare numbers that follow the
+  document ("after section 4 insert") and bare numbers that follow the
   name of another document are reported as `unresolved` (`quoted_text`, `external_context`), not linked.
 - `tree.to_json(references=True)` / `to_dict(references=True)` add the list as `references`; the
   default output is unchanged. `section-anything doc.pdf --references` prints the references as
@@ -435,7 +435,7 @@ pre-registered run of release 0.1.12's resolver with `free` sections and no mode
 The benchmark and the resolver come from the same project, and nothing was measured on other
 kinds of document.
 
-### Looking a section up from an instruction
+### Looking a section up from an instruction (experimental)
 
 `tree.lookup(instruction)` answers the other direction: given a line that cites a part of the
 document ("Refer to section 2.2.4.1(b) paragraph 3", "In chapter 2: see item 4", "sec. 3A", "Check
@@ -516,6 +516,14 @@ the 15 for 99.5% of references, but the model then picks a neighbour, most often
 paragraph 2" as the second subsection of 2.3. The references are template-written from the trees
 themselves and the remaining errors are mostly numbering the `free` trees read off figures and running
 text; both caveats are in the finding.
+
+**Experimental (the API may change).** On a held-out test of 239 references taken from 9 public
+change documents that were not used during development, the lookup returned the right section with
+its printed number and title for 85.8% (95% CI 80.8% to 89.6%). A Claude Haiku 5.5 call choosing
+from the full section list scored 78.7% on the same references. That is below the 90% bar set before
+the test, hence experimental. Known misses in that test: about half are headings that `free` mode
+merges or misses; numbers inside table items; a cited "Annex VII" matched to a "CHAPTER VII"
+heading; and letter-suffixed numbers ("11A") whose number sits in the heading's title.
 
 ### Use Docling's or Unstructured's chunkers
 
