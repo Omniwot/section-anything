@@ -1,4 +1,4 @@
-# haystack-section-anything
+# section-anything-haystack
 
 A Haystack converter for [Section Anything](https://github.com/Omniwot/section-anything): it
 finds the sections of a PDF (every heading, its level, its pages and its exact text) and returns
@@ -8,9 +8,9 @@ locally with rules only, calls no model and costs nothing.
 ## Install
 
 ```sh
-pip install haystack-section-anything
+pip install section-anything-haystack
 # latest from GitHub:
-pip install "git+https://github.com/Omniwot/section-anything#subdirectory=packages/haystack-section-anything"
+pip install "git+https://github.com/Omniwot/section-anything#subdirectory=packages/section-anything-haystack"
 ```
 
 Python 3.11+. Depends on `section-anything` and `haystack-ai` (2.20 or newer, 3.x included) only.

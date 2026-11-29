@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]  # SPDX licence expression and license-files
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "haystack-section-anything"
+name = "section-anything-haystack"
 version = "0.1.0"
 description = "Haystack converter for Section Anything: one Document per PDF section, with its heading path, pages and character span."
 readme = "README.md"
@@ -29,7 +29,7 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Omniwot/section-anything/tree/main/packages/haystack-section-anything"
+Homepage = "https://github.com/Omniwot/section-anything/tree/main/packages/section-anything-haystack"
 Repository = "https://github.com/Omniwot/section-anything"
 Issues = "https://github.com/Omniwot/section-anything/issues"
 

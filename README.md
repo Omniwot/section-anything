@@ -217,7 +217,7 @@ package depends only on `section-anything` and the framework's core package.
 ```sh
 pip install langchain-section-anything
 pip install llama-index-readers-section-anything
-pip install haystack-section-anything
+pip install section-anything-haystack
 pip install lightrag-section-anything
 ```
 
@@ -225,7 +225,7 @@ pip install lightrag-section-anything
 |---|---|---|
 | LangChain | [`langchain-section-anything`](packages/langchain-section-anything) | `SectionAnythingLoader("paper.pdf", mode="free").load()` |
 | LlamaIndex | [`llama-index-readers-section-anything`](packages/llama-index-readers-section-anything) | `SectionAnythingReader(mode="free").load_data("paper.pdf")`, or as the `.pdf` reader of `SimpleDirectoryReader` |
-| Haystack | [`haystack-section-anything`](packages/haystack-section-anything) | `SectionAnythingConverter(mode="free").run(sources=["paper.pdf"])`, or as the converter of an indexing pipeline |
+| Haystack | [`section-anything-haystack`](packages/section-anything-haystack) | `SectionAnythingConverter(mode="free").run(sources=["paper.pdf"])`, or as the converter of an indexing pipeline |
 | LightRAG | [`lightrag-section-anything`](packages/lightrag-section-anything) | parser engines (`sectionany_free`, `sectionany_quick`, ...) for LightRAG's heading-based chunker, without a MinerU or Docling service |
 
 **Section records for RAG** need no loader: every section already carries its title, heading
@@ -297,7 +297,7 @@ run Docling, `section("report.pdf", docling=doc)` takes its layout labels as hin
 | `packages/section-anything/` | the library and CLI (Apache-2.0) |
 | `packages/langchain-section-anything/` | LangChain document loader |
 | `packages/llama-index-readers-section-anything/` | LlamaIndex reader |
-| `packages/haystack-section-anything/` | Haystack converter |
+| `packages/section-anything-haystack/` | Haystack converter |
 | `packages/lightrag-section-anything/` | LightRAG parser plugin |
 | `backend/`, `frontend/` | a demo web app: upload a PDF, see the sections highlighted ([docs/app.md](docs/app.md)) |
 | `site/` | project website and benchmark tables (`site/data/results.js`) |
