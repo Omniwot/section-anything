@@ -729,6 +729,7 @@ Separate packages on PyPI, each depending only on this library and the framework
 ```sh
 pip install langchain-section-anything            # LangChain loader: one Document per section
 pip install llama-index-readers-section-anything  # LlamaIndex reader: one Document per section
+pip install section-anything-haystack             # Haystack converter: one Document per section
 pip install lightrag-section-anything             # LightRAG parser engines
 ```
 
