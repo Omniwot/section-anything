@@ -3,12 +3,12 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## Unreleased
+## 0.1.14 ([FILL: release date, YYYY-MM-DD])
 
 ### Added
 
-- **Looking a section up from an instruction: `tree.lookup(instruction)` and `lookup_section()` (research
-  findings F178 and F179).** Given a line that cites a part of the document ("Refer to section
+- **Looking a section up from an instruction ([FILL: experimental or stable]): `tree.lookup(instruction)`
+  and `lookup_section()` (research findings F178 and F179).** Given a line that cites a part of the document ("Refer to section
   2.2.4.1(b) paragraph 3", "In chapter 2: see item 4", "sec. 3A", "Check the 'Storage conditions'
   section"), the stored section it means, as a `Lookup`: the section (several when ambiguous, none when
   nothing fits), the `step` that answered, the cited `number`, the `remainder` deeper than the stored
@@ -60,6 +60,16 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
     changed. Development checks on the labelled samples of F189 and F200, whose misses the changes were
     designed from (not held out): right section 0.884 to 0.961 (F189, n=259) and 0.738 to 0.842 (F200,
     n=221), no row that was right became wrong.
+  - **Held-out retest on fresh real instructions ([FILL: research finding id]; pre-registered pass rule):**
+    [FILL: the retest's measured numbers: right section with its 95% interval and n, share answered, the
+    Claude Haiku 5.5 baseline on the same instructions, and whether the pass rule was met].
+
+### Documentation
+
+- The README's first example runs `free` mode, which needs no API key, and then shows `quick` with the
+  key it needs. "Where others win" adds papers without PDF bookmarks: on the 161 of the 905 held-out
+  READoc arXiv papers whose PDFs have none, `free` scores 48.7 against Docling's 51.1 (heading-tree TEDS;
+  release 0.1.11, Docling 2.140 from October; research finding F106).
 
 ## 0.1.13 (2026-11-29)
 
