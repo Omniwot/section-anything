@@ -33,8 +33,9 @@ Done (the library is on PyPI); kept for reference.
 
 ## Integration packages
 
-`langchain-section-anything`, `llama-index-readers-section-anything`, `lightrag-section-anything`
-and `section-anything-mcp` (the MCP server wrapper, see below) are published by
+`langchain-section-anything`, `llama-index-readers-section-anything`, `lightrag-section-anything`,
+`haystack-section-anything` and `section-anything-mcp` (the MCP server wrapper, see below) are
+published by
 [`.github/workflows/release-integrations.yml`](.github/workflows/release-integrations.yml), one
 package per tag, with the same trusted publishing and the same `pypi` environment.
 
@@ -42,16 +43,17 @@ package per tag, with the same trusted publishing and the same `pypi` environmen
 2. Merge to `main`, then tag that commit with the package name and version and push the tag:
 
    ```sh
-   git tag langchain-section-anything-v0.1.0  # or llama-index-readers-section-anything-v0.1.0, lightrag-section-anything-v0.1.0
+   git tag langchain-section-anything-v0.1.0  # or llama-index-readers-section-anything-v0.1.0, lightrag-section-anything-v0.1.0, haystack-section-anything-v0.1.0
    git push origin langchain-section-anything-v0.1.0
    ```
 
-The workflow checks that the tag names one of the four packages and matches its version, builds
+The workflow checks that the tag names one of the five packages and matches its version, builds
 it, runs `twine check --strict` and publishes it. A library release that an integration needs
 goes first (the integrations require `section-anything>=0.1.1,<0.2`).
 
-One-time setup, on PyPI (Account settings, Publishing), one pending publisher per package (done:
-all three were published in October 2026; kept for reference):
+One-time setup, on PyPI (Account settings, Publishing), one pending publisher per package (done
+for the first four, which are on PyPI; still to do for `haystack-section-anything` before its first
+tag):
 
 | PyPI project | Owner | Repository | Workflow | Environment |
 |---|---|---|---|---|
@@ -59,6 +61,7 @@ all three were published in October 2026; kept for reference):
 | `llama-index-readers-section-anything` | `Omniwot` | `section-anything` | `release-integrations.yml` | `pypi` |
 | `lightrag-section-anything` | `Omniwot` | `section-anything` | `release-integrations.yml` | `pypi` |
 | `section-anything-mcp` | `Omniwot` | `section-anything` | `release-integrations.yml` | `pypi` |
+| `haystack-section-anything` | `Omniwot` | `section-anything` | `release-integrations.yml` | `pypi` |
 
 ## MCP Registry
 

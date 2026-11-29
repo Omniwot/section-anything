@@ -1,6 +1,6 @@
 """Section Anything result -> one record (text and metadata) per section.
 
-Shared by the LangChain and LlamaIndex integrations; the two copies are kept identical.
+Shared by the LangChain, LlamaIndex and Haystack integrations; the three copies are kept identical.
 
 A section's text is the library's own body export (what ``section-anything --body`` prints): the
 lines from its heading to the next section's heading, with running headers and footers removed,
