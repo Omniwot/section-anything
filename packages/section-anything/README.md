@@ -9,7 +9,7 @@ reads the whole document, and a hard cost cap on every paid run.
 ```python
 import section_anything
 
-tree = section_anything.section("paper.pdf", mode="quick")
+tree = section_anything.section("paper.pdf")  # free mode, the default: rules only, no API key
 print(tree.to_markdown())
 # # A Study of Sectioning
 # ## 1 Introduction
@@ -19,6 +19,9 @@ print(tree.sections[1])
 # {'number': '1', 'title': 'Introduction', 'level': 1, 'page_start': 1, 'page_end': 1,
 #  'start': 22, 'end': 484, 'flags': []}
 print(tree.summary())  # mode, model, pages, sections, calls, tokens, cost_usd, seconds
+
+# quick mode: a small model checks the headings; needs an API key (OPENAI_API_KEY or SECTIONANY_API_KEY)
+tree = section_anything.section("paper.pdf", mode="quick")
 ```
 
 ## Install
@@ -712,7 +715,9 @@ check we proposed upstream
 Where others win: on the 1,124 held-out READoc READMEs our `quick` and `standard` are only about level
 with Docling (76.3 against 75.2; +1.1, 95% CI −0.0 to 2.2), five points below our own `free` there;
 on the 905 held-out papers Docling scored higher than `quick` on 79 papers and lower on 774 (by more
-than 0.5 points); Nougat, an OCR model trained on arXiv, has the highest
+than 0.5 points); on the 161 of those papers whose PDFs have no bookmarks, `free` is weaker than
+Docling: 48.7 against 51.1 (heading-tree TEDS; release 0.1.11, Docling 2.140 from October; `quick` 68.2,
+`standard` 64.4); Nougat, an OCR model trained on arXiv, has the highest
 published READoc arXiv score (88.5 in the READoc paper, older tool versions; we have not run it).
 Docling and MinerU also read scanned pages with OCR; Section Anything needs a text layer.
 

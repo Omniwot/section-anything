@@ -10,7 +10,7 @@ document's real sections. It compares:
 - **SectionMiner** (its heuristic-only mode)
 - **node-chunker** (it reads PDF bookmarks)
 
-on 40 public documents in four families. Everything here can be rescored from the saved outputs with plain Python
+on 40 public long documents in four families. Everything here can be rescored from the saved outputs with plain Python
 and no PDFs, or rerun from the PDFs.
 
 ## Read this first: what this benchmark can and cannot tell you
@@ -22,8 +22,8 @@ These limits apply to every number below.
   for the first time. The 0.1.11 change to Free's levels was developed on the 10 theses in this set (see "Re-run on
   0.1.12").
 - **The answer keys and the scorer are ours.** They count untitled numbered paragraphs as sections (for example the
-  numbered paragraphs of a UK Act's schedules). Section Anything's Free mode was built to split those; the other
-  tools were not.
+  numbered paragraphs in the schedules of the UK public documents). Section Anything's Free mode was built to split
+  those; the other tools were not.
 - **PageIndex was not run as it ships.** Its default settings ask a model to expand long nodes and write summaries,
   which could raise its recall. Only its model-free layout tree was scored. Its purpose is retrieval, not a complete
   list of sections, and its `merge` setting drops nodes on purpose.
@@ -32,9 +32,10 @@ These limits apply to every number below.
 - **The adapter adds error for the other tools only.** They report a section's title and page, not its position, so
   each of their sections is placed on a printed row by its title. Section Anything's sections carry their position and
   need no adapter.
-- **Four document types only** (UK Acts, IETF RFCs, arXiv PhD theses, GNU manuals), 10 documents each, one run per
-  tool. Nothing here says how the tools compare on financial reports, papers, scans or slides. PageIndex's README names
-  financial reports, technical manuals and textbooks among its targets; SectionMiner's target is academic papers.
+- **Four document types only** (UK public documents from legislation.gov.uk, IETF RFCs, arXiv PhD theses, GNU
+  manuals), 10 documents each, one run per tool. Nothing here says how the tools compare on financial reports, papers,
+  scans or slides. PageIndex's README names financial reports, technical manuals and textbooks among its targets;
+  SectionMiner's target is academic papers.
 
 ## Pre-registration
 
@@ -59,11 +60,11 @@ author; their content is summarised here.
 
 `documents.tsv`: 40 documents, the first 10 by id in each family of a larger keyed set. Columns: id, family, source
 URL, pages, number of PDF bookmarks, SHA-256 of the PDF, licence. 4,097 pages in all. 28 of the 40 PDFs have bookmarks
-(no UK Act does).
+(none from legislation.gov.uk).
 
 | Family | Documents | Pages | With bookmarks |
 |---|---|---|---|
-| UK Acts (legislation.gov.uk, as enacted) | 10 | 1,284 | 0 |
+| UK public documents (legislation.gov.uk, original versions) | 10 | 1,284 | 0 |
 | IETF RFCs (rfc-editor.org) | 10 | 315 | 10 |
 | arXiv PhD theses | 10 | 1,808 | 8 |
 | GNU manuals (gnu.org) | 10 | 690 | 10 |
@@ -106,14 +107,14 @@ The two extractions are identical for all 40 documents (`rows_match` in the 0.1.
 
 ## Answer keys and scorer
 
-`keys/<doc>.json` lists every **section** of a document, titled or not, as the publisher's structured source
-defines it: UK Acts from legislation.gov.uk's CLML XML (Parts, Chapters, cross-headings, sections, Schedules and every
-numbered schedule paragraph, titled or not); RFCs from RFC XML v3 (every section and appendix, references, Authors'
-Addresses); GNU manuals from the makeinfo HTML of the same Texinfo (sectioning and heading commands, and the
+`keys/<doc>.json` lists every **section** of a document, titled or not, as the publisher's structured source defines it:
+the UK public documents from legislation.gov.uk's CLML XML (Parts, Chapters, cross-headings, sections, Schedules and
+every numbered schedule paragraph, titled or not); RFCs from RFC XML v3 (every section and appendix, references,
+Authors' Addresses); GNU manuals from the makeinfo HTML of the same Texinfo (sectioning and heading commands, and the
 top-level numbered clauses of licence texts); theses from arXiv's LaTeXML HTML headings (part, chapter, section,
-subsection, appendix, bibliography; run-in paragraph headings are optional). Each key section is anchored to the
-printed rows of the PDF (its "start block": its first row through the last row of its printed heading). All 40 keys
-are complete (at least 90% of their sections anchored); 5,433 sections are scored.
+subsection, appendix, bibliography; run-in paragraph headings are optional). Each key section is anchored to the printed
+rows of the PDF (its "start block": its first row through the last row of its printed heading). All 40 keys are complete
+(at least 90% of their sections anchored); 5,433 sections are scored.
 
 Not sections: subsections such as (1), (a); contents entries; running headers and footers; index entries; definition
 lines in manuals; captions; and a second prediction on a section already taken. Optional, neither rewarded nor
@@ -171,16 +172,16 @@ counts of documents where the tool is higher / same / lower.
 | pdfstructx | 0.585 | 0.702 | 0.568 | 0.715 | -0.224 (-0.296, -0.152), 5/0/35 |
 | SectionMiner heuristic-only | 0.498 | 0.455 | 0.409 | 0.705 (32 docs) | -0.383 (-0.502, -0.262), 4/0/36 |
 
-The gap to PageIndex is recall (0.702 against 0.856), largest on UK Acts; precision is level (difference -0.003, CI
--0.059 to +0.054). PageIndex `merge` has the highest precision of any arm, +0.104 (+0.058, +0.153), at about half the
-recall. SectionMiner returned no sections on one UK Act. Level agreement is over matched sections only (pooled: Free
-3,098 of 4,189 pairs, 0.740; PageIndex 2,313 of 2,549, 0.907).
+The gap to PageIndex is recall (0.702 against 0.856), largest on the UK public documents; precision is level
+(difference -0.003, CI -0.059 to +0.054). PageIndex `merge` has the highest precision of any arm, +0.104 (+0.058,
++0.153), at about half the recall. SectionMiner returned no sections on one of the UK public documents. Level agreement
+is over matched sections only (pooled: Free 3,098 of 4,189 pairs, 0.740; PageIndex 2,313 of 2,549, 0.907).
 
 By family, F1 (n = 10 each; tool minus Free with 95% CI):
 
 | Family | Free 0.1.10 | PageIndex (every node) | pdfstructx | SectionMiner heuristic |
 |---|---|---|---|---|
-| UK Acts | 0.746 | 0.466, -0.280 (-0.385, -0.190) | 0.437, -0.309 (-0.372, -0.235) | 0.022, -0.724 (-0.803, -0.647) |
+| UK public documents | 0.746 | 0.466, -0.280 (-0.385, -0.190) | 0.437, -0.309 (-0.372, -0.235) | 0.022, -0.724 (-0.803, -0.647) |
 | RFCs | 0.892 | 0.779, -0.113 (-0.241, +0.012) | 0.637, -0.255 (-0.313, -0.198) | 0.740, -0.152 (-0.230, -0.084) |
 | Theses | 0.837 | 0.834, -0.003 (-0.064, +0.057) | 0.464, -0.373 (-0.532, -0.225) | 0.134, -0.703 (-0.844, -0.552) |
 | GNU manuals | 0.692 | 0.664, -0.028 (-0.123, +0.071) | 0.733, +0.041 (-0.068, +0.155) | 0.740, +0.048 (-0.087, +0.197) |
@@ -230,7 +231,7 @@ From `results/rerun-0.1.12/tables.txt` (paired differences are 0.1.10 minus 0.1.
 - Section starts are identical on all 40 documents in both conditions, so precision, recall and F1 do not change on
   any document. Only levels (and some titles, which are not scored) differ.
 - Level agreement changes on the theses only: 0.597 to 0.949 without bookmarks (0.1.10 minus 0.1.12: -0.352, CI
-  -0.535 to -0.174) and 0.697 to 0.958 with bookmarks. UK Acts, RFCs and GNU manuals are unchanged.
+  -0.535 to -0.174) and 0.697 to 0.958 with bookmarks. The UK public documents, RFCs and GNU manuals are unchanged.
 - **This gain is not independent evidence.** The 0.1.11 change behind it (Free's levels follow the document's running
   section numbers) was developed on these same 10 theses. Its changelog entry reports the effect on 28 other theses
   (0.709 to 0.897) and on 325 keyed documents outside the development set (0.820 to 0.839).
@@ -316,7 +317,7 @@ made from the full titles and reproduce the original scores exactly.
 The code in this folder is Apache-2.0, like the rest of the repository. The data is not: the keys, rows and outputs
 are derived from third-party documents, which keep their own licences (`documents.tsv`).
 
-- UK Acts: Crown copyright, Open Government Licence v3.0 (legislation.gov.uk).
+- UK public documents (legislation.gov.uk): Crown copyright, Open Government Licence v3.0.
 - RFCs: IETF Trust Legal Provisions (BCP 78). Section titles and the other tools' heading strings are unmodified
   excerpts of the RFC named in each file's id, attributed to the IETF (TLP 5.0, section 3.c.iii).
 - arXiv theses: CC BY 4.0 (9) and CC BY 3.0 (1), as each paper's arXiv page states; attribution through the arXiv

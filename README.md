@@ -26,13 +26,16 @@ on any PDF, plus saved Quick check and Standard runs on three example papers; do
 ```python
 import section_anything
 
-tree = section_anything.section("paper.pdf", mode="quick")
+tree = section_anything.section("paper.pdf")  # free mode, the default: rules only, no API key
 print(tree.to_markdown())
 # # A Study of Sectioning
 # ## 1 Introduction
 # ### 1.1 Scope
 # ## 2 Methods
 print(tree.summary())  # mode, model, pages, sections, calls, tokens, cost_usd, seconds
+
+# quick mode: a small model checks the headings; needs an API key (OPENAI_API_KEY or SECTIONANY_API_KEY)
+tree = section_anything.section("paper.pdf", mode="quick")
 ```
 
 ## Use from an agent
@@ -136,7 +139,9 @@ version), the outline check improved `free` by +5.7 (95% CI +0.4 to +12.2; 43.1 
 **Where others win:** on the 1,124 held-out READoc READMEs our `quick` and `standard` are only about
 level with Docling (76.3 against 75.2; +1.1, 95% CI −0.0 to +2.2), five points below our own `free`
 there. On the 905 held-out papers Docling scored higher than `quick` on 79 papers and lower on 774 (by
-more than 0.5 points). Nougat, an OCR model trained on arXiv, has the highest published READoc arXiv score
+more than 0.5 points). On the 161 of those papers whose PDFs have no bookmarks, `free` is weaker than
+Docling: 48.7 against 51.1 (heading-tree TEDS; release 0.1.11, Docling 2.140 from October; `quick` 68.2,
+`standard` 64.4). Nougat, an OCR model trained on arXiv, has the highest published READoc arXiv score
 (88.5 in the READoc paper, older tool versions; we have not run it). Docling and MinerU also read
 scanned pages with OCR; Section Anything needs a text layer. Better headings improved RAG retrieval in our
 [Qasper test](docs/rag-qasper.md) but not answer quality.
@@ -302,9 +307,9 @@ run Docling, `section("report.pdf", docling=doc)` takes its layout labels as hin
 - Benchmarks use [READoc](https://arxiv.org/abs/2409.05137) (dataset MIT,
   [Hugging Face](https://huggingface.co/datasets/lazyc/READoc)) with READoc's own scoring code,
   which is not included here.
-- Unseen-document checks use [HiPS](https://arxiv.org/abs/2509.00909) law-book annotations
-  (CC BY-NC 4.0), UK government reports (Open Government Licence v3) and Canadian federal acts
-  (Justice Laws website).
+- Unseen-document checks use public long documents of several kinds, from the
+  [HiPS](https://arxiv.org/abs/2509.00909) dataset (its annotations are CC BY-NC 4.0), UK government
+  reports (Open Government Licence v3) and Canada's Justice Laws website.
 - Every corpus source and its licence: [`corpus/DATA-LICENSES.md`](corpus/DATA-LICENSES.md).
 - To cite this project, see [`CITATION.cff`](CITATION.cff).
 
