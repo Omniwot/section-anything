@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import section_anything
 from section_anything.api import SectionTree
-from section_anything.lookup import STEPS, SectionIndex, lookup_section, mentions, number_path, section_numbers
+from section_anything.lookup import STEPS, SectionIndex, _opens_part, lookup_section, mentions, number_path, section_numbers
 
 
 def sec(number: str, title: str, level: int, text: str = "", flags: list[str] | None = None) -> dict:
@@ -43,9 +43,9 @@ def found(sections: list[dict], instruction: str, **kw) -> tuple[list[int], str]
 
 
 def test_number_pattern_reads_dotted_paren_letter_and_roman_forms():
-    ms = mentions("Refer to section 2.2.4.1(b) paragraph 3 within 30 days; also sec. 3A, Art. IV and § 4(b)")
+    ms = mentions("Refer to section 2.2.4.1(b) paragraph 3 within 30 days; also sec. 3A, Ch. IV and § 4(b)")
     assert [(m.label, m.num) for m in ms] == [("section", "2.2.4.1(b)"), ("paragraph", "3"), (None, "30"),
-                                               ("sec", "3A"), ("art", "IV"), ("§", "4(b)")]
+                                               ("sec", "3A"), ("ch", "IV"), ("§", "4(b)")]
     assert number_path("2.2.4.1(b)") == ("2", "2", "4", "1", "b")
     assert number_path("2a") == number_path("2A") == number_path("2(a)") == ("2", "a")
     assert number_path("Appendix A") == ("a",) and number_path("Title III") == ("iii",)
@@ -58,7 +58,7 @@ def test_ordinals_and_plurals_are_not_numbers():
 
 def test_letter_suffix_numbers_are_read_whole():
     """F178 weak spot: "587BB(a)" was not read because only one suffix letter was allowed."""
-    assert [m.num for m in mentions("Follow the steps in article587BB(a) exactly.")] == ["587BB(a)"]
+    assert [m.num for m in mentions("Follow the steps in section587BB(a) exactly.")] == ["587BB(a)"]
     assert number_path("587BB(a)") == ("587", "bb", "a")
     assert [m.num for m in mentions("Review Section 1240L–2(e)(1).")] == ["1240L–2(e)(1)"]  # a dash printed as an en dash
     assert number_path("1240L–2(e)(1)") == ("1240", "l", "2", "e", "1")
@@ -70,7 +70,7 @@ def test_letter_suffix_numbers_are_read_whole():
 def test_exact_number_and_label_words_ignored():
     secs = manual()
     assert found(secs, "Refer to section 2.2.4.") == ([5], "exact")
-    assert found(secs, "Refer to clause 2.2.4.") == ([5], "exact")
+    assert found(secs, "Refer to item 2.2.4.") == ([5], "exact")
     assert found(secs, "See 2.1 for the requirement.") == ([3], "exact")
     assert found(secs, "SEC. 3.2 applies here.") == ([8], "exact")
 
@@ -127,10 +127,10 @@ def test_a_heading_with_another_word_gives_way_to_a_bare_number():
 
 
 def test_full_paths_let_a_relative_child_be_found_under_its_context():
-    secs = [sec("Article 2", "Storage", 1), sec("2.1", "Cold rooms", 2), sec("2.4", "Shelving", 2),
-            sec("Article 3", "Handling", 1), sec("3.4", "Lifting", 2)]
-    assert found(secs, "In article 2: refer to rule 2.4(a).")[0] == [2]
-    assert found(secs, "Under article 3, see paragraph 4.") == ([4], "exact")
+    secs = [sec("Chapter 2", "Storage", 1), sec("2.1", "Cold rooms", 2), sec("2.4", "Shelving", 2),
+            sec("Chapter 3", "Handling", 1), sec("3.4", "Lifting", 2)]
+    assert found(secs, "In chapter 2: refer to section 2.4(a).")[0] == [2]
+    assert found(secs, "Under chapter 3, see paragraph 4.") == ([4], "exact")
 
 
 def test_context_chooses_among_repeated_numbers_and_unique_numbers_win():
@@ -162,7 +162,7 @@ def test_a_child_numbered_from_the_document_not_the_parent():
 def test_exact_printed_form_wins_over_the_folded_one():
     """"298C" (a lettered section) and "298(c)" (a part of 298) stay distinct when both exist."""
     secs = [sec("297", "Fees", 1), sec("298", "General", 1, "(a) one\n(b) two\n(c) three"), sec("298C", "Special", 1),
-            sec("299", "Appeals", 1)]
+            sec("299", "Reviews", 1)]
     assert found(secs, "See section 298C.") == ([2], "exact")
     r = lookup_section(secs, "See section 298(c).")
     assert (r["sections"], r["step"], r["remainder"]) == ([1], "parent", "(c)")
@@ -296,8 +296,8 @@ def test_tree_lookup_builds_the_index_once_and_is_exported():
 
 def test_letter_prefixed_numbers_are_numbers():
     """"S1.3.1", "A1.2" and "B12" were not read, so the next number in the line was used instead."""
-    ms = mentions("Rule S1.3.1 (Table S1.1(1): item 26); see A1.2 and item B12.")
-    assert [(m.label, m.num) for m in ms] == [("rule", "S1.3.1"), (None, "S1.1(1)"), ("item", "26"), (None, "A1.2"),
+    ms = mentions("Section S1.3.1 (Table S1.1(1): item 26); see A1.2 and item B12.")
+    assert [(m.label, m.num) for m in ms] == [("section", "S1.3.1"), (None, "S1.1(1)"), ("item", "26"), (None, "A1.2"),
                                                ("item", "B12")]
     assert number_path("S1.3.1") == ("s", "1", "3", "1") and number_path("B12") == ("b", "12")
     # the shorthand "s3(1)" is still the label "s"; a bare "A4" or "Q3" in prose is not a citation
@@ -306,29 +306,35 @@ def test_letter_prefixed_numbers_are_numbers():
     assert [m.num for m in mentions("Print on A4 paper in Q3, then follow 3.")] == ["3"]
     assert found(manual(), "Print on A4 paper in Q3, then follow 3.") == ([6], "exact")
     secs = [sec("Part S1.1", "General", 1), sec("S1.1.1", "Terms", 2), sec("Part S1.3", "Reports", 1), sec("S1.3.1", "Scope", 2)]
-    assert found(secs, "Rule S1.3.1 (Table S1.1(1): item 26)") == ([3], "parent")
+    assert found(secs, "Section S1.3.1 (Table S1.1(1): item 26)") == ([3], "parent")
     assert found(secs, "See S1.1.1.") == ([1], "exact")
 
 
 def test_chained_citation_is_read_from_the_outer_end_inward():
-    """"sub-clause (e) of clause (1) of Section 8": 8, then (1), then (e); the bare "(1)" is not a section."""
+    """"subparagraph (e) of paragraph (1) of Section 8": 8, then (1), then (e); the bare "(1)" is not a section."""
     secs = [sec("1", "Scope", 1, "(1) one\n(e) five"), sec("7", "Fees", 1),
             sec("8", "Margins", 1, "(1) first:\n(a) aa\n(e) ee\n(2) second"), sec("9", "Duties", 1)]
-    r = lookup_section(secs, "sub-clause (e) of clause (1) of Section 8")
+    r = lookup_section(secs, "subparagraph (e) of paragraph (1) of Section 8")
     assert (r["sections"], r["step"], r["remainder"]) == ([2], "parent", "(1)(e)")
     assert secs[2]["text"][r["remainder_start"]:r["remainder_end"]] == "(1)"
-    assert found(secs, "clause (1) of Section 8") == ([2], "parent")
+    assert found(secs, "paragraph (1) of Section 8") == ([2], "parent")
     # a stored level in the chain is walked through; an outer scope that is not stored falls back to the next one
     secs = [sec("7", "Fees", 1), sec("8", "Margins", 1, "(1) first\n(2) second"), sec("8.1", "Initial", 2, "(a) aa\n(2) bb")]
     assert found(secs, "paragraph 1 of section 8") == ([2], "exact")
     r = lookup_section(secs, "item (2) of paragraph 8.1 of section 8")
     assert (r["sections"], r["step"], r["remainder"]) == ([2], "parent", "(2)")
     assert found(secs, "item (2) of section 8 of Part 9") == ([1], "parent")
-    # the outer end of the chain carried by two sections: that ambiguity is reported, not the bare inner "(1)"
+    # the outer end of the chain carried by two sections: the ambiguity on "8" is what is decided, not the bare inner
+    # "(1)"; here the main text's 8, since the citation names no back-matter part (F200), and the schedule's 8 when
+    # it names the schedule
     secs = [sec("1", "Scope", 1), sec("8", "Margins", 1, "(1) first"), sec("Schedule 2", "Forms", 1), sec("8", "Fee form", 2)]
-    r = lookup_section(secs, "sub-clause (e) of clause (1) of section 8")
-    assert (sorted(r["sections"]), r["step"], r["number"]) == ([1, 3], "ambiguous", "8")
-    r = lookup_section(secs, "sub-clause (e) of clause (1) of section 8 of Part 9")  # an outer link that is not stored
+    r = lookup_section(secs, "subparagraph (e) of paragraph (1) of section 8")
+    assert (r["sections"], r["step"], r["number"], r["remainder"]) == ([1], "parent", "8", "(1)(e)")
+    r = lookup_section(secs, "subparagraph (e) of paragraph (1) of section 8 of Part 9")  # an outer link not stored
+    assert (r["sections"], r["step"], r["number"]) == ([1], "parent", "8")
+    assert found(secs, "subparagraph (e) of paragraph (1) of item 8 of Schedule 2")[0] == [3]
+    secs = [sec("1", "Scope", 1), sec("8", "Margins", 1, "(1) first"), sec("Part 2", "Forms", 1), sec("8", "Fee form", 2)]
+    r = lookup_section(secs, "subparagraph (e) of paragraph (1) of section 8")  # neither is back matter: still a tie
     assert (sorted(r["sections"]), r["step"], r["number"]) == ([1, 3], "ambiguous", "8")
     # a unique inner link under one of the repeated outer sections decides
     secs = [sec("Part 1", "A", 1), sec("Schedule 1", "S", 2), sec("1", "x", 3), sec("2", "y", 3), sec("Schedule 2", "T", 2),
@@ -337,30 +343,30 @@ def test_chained_citation_is_read_from_the_outer_end_inward():
 
 
 def test_a_number_at_the_start_of_the_title_is_indexed_like_a_stored_one():
-    secs = [sec("", "Article 7 Access", 1, "text"), sec("", "Article 7b Monitoring", 1, "(1) one\n(3) three"),
+    secs = [sec("", "Section 7 Access", 1, "text"), sec("", "Section 7b Monitoring", 1, "(1) one\n(3) three"),
             sec("", "S1.3.1 Scope", 1, "body"), sec("", "Part S1.3 Information", 1), sec("", "3D printing", 1)]
-    assert section_numbers(secs) == ["Article 7", "Article 7b", "S1.3.1", "Part S1.3", ""]
-    r = lookup_section(secs, "Article 7b(3)")
+    assert section_numbers(secs) == ["Section 7", "Section 7b", "S1.3.1", "Part S1.3", ""]
+    r = lookup_section(secs, "Section 7b(3)")
     assert (r["sections"], r["step"], r["remainder"]) == ([1], "parent", "(3)")
-    assert (r["section_number"], r["section_title"]) == ("Article 7b", "Monitoring")  # an exact 7b beats the parent 7
-    assert found(secs, "Article 7") == ([0], "exact")
-    assert found(secs, "Rule S1.3.1 (item 26)") == ([2], "parent")
+    assert (r["section_number"], r["section_title"]) == ("Section 7b", "Monitoring")  # an exact 7b beats the parent 7
+    assert found(secs, "Section 7") == ([0], "exact")
+    assert found(secs, "Section S1.3.1 (item 26)") == ([2], "parent")
 
 
 def test_a_number_at_the_start_of_the_body_needs_a_sibling_run():
-    """Headings that print the number after the title: "Training" / "24.—(1) A person must"."""
+    """Headings that print the number after the title: "Training" / "24.—(1) Each team must"."""
     def body(number: str, title: str, text: str, parent: int) -> dict:
         return {"number": number, "title": title, "level": 2, "flags": [], "parent": parent, "text": f"{title}\n{text}"}
 
-    secs = [sec("PART 3", "Duties", 1), body("", "Training", "24.—(1) A person must—\n(a) train", 0),
+    secs = [sec("PART 3", "Duties", 1), body("", "Training", "24.—(1) Each team must—\n(a) train", 0),
             body("", "Supervision", "25. —(1) The body must", 0), body("", "Approvals", "26A. No person may", 0),
             body("", "Records", "1. Keep the following:\n2. Files", 0)]
     assert section_numbers(secs) == ["PART 3", "24", "25", "26A", ""]
-    r = lookup_section(secs, "regulation 25(1)")
+    r = lookup_section(secs, "item 25(1)")
     assert (r["sections"], r["step"], r["remainder"]) == ([2], "parent", "(1)")
     assert (r["section_number"], r["section_title"]) == ("25", "Supervision")
     assert secs[2]["text"][r["remainder_start"]:r["remainder_end"]] == "(1)"
-    assert found(secs, "regulation 26A") == ([3], "exact")
+    assert found(secs, "item 26A") == ([3], "exact")
     # numbered lists in the bodies are not heading numbers: the numbers do not form a run
     lists = [sec("A", "Intro", 1), body("", "Steps", "1. The first\n2. The second", 0), body("", "More", "1. The first", 0),
              body("", "Last", "1. The only", 0)]
@@ -373,3 +379,148 @@ def test_a_number_at_the_start_of_the_body_needs_a_sibling_run():
                             body("", "Last", "7. y", 0)]) == ["A", "3", "6", "7"]
     assert SectionIndex(secs).number_of(2) == "25" and SectionIndex(secs).title_of(2) == "Supervision"
     assert section_anything.section_numbers is section_numbers
+
+
+# --------------------------------------------------------------------------- back matter and sub-numbers (F200)
+
+
+def test_headings_that_open_a_back_matter_part():
+    assert _opens_part("SCHEDULE 2 Fees") == ("schedule", "2")
+    assert _opens_part("FIRST SCHEDULE") == _opens_part("Schedule 1") == _opens_part("SCHEDULE I") == ("schedule", "1")
+    assert _opens_part("Third Schedule [see section 38]") == ("schedule", "3")
+    assert _opens_part("135[Fourth Schedule Fees") == ("schedule", "4")  # an editorial marker in front
+    assert _opens_part("Appendix B: Forms") == ("appendix", "b")
+    assert _opens_part("Annex IV List of sites") == ("annex", "4")
+    assert _opens_part("FORM-I Application form") == ("form", "1")
+    assert _opens_part("Form IV-A") == ("form", "iv-a")
+    assert _opens_part("SCHEDULES SCHEDULE 1") == ("schedule", "1")
+    assert _opens_part("SCHEDULE") == _opens_part("THE SCHEDULE") == _opens_part("SCHEDULES") == ("schedule", None)
+    for heading in ("Schedule of fees", "Annex I to another report", "Forms", "3 Forms", "Schedule", "Form and manner of reporting",
+                    "Reinforcement Schedules", "PART 2 SCHEDULE TO THE PLAN", "ANNEX LIST OF SERVICES"):
+        assert _opens_part(heading) is None, heading
+
+
+def handbook_with_schedule() -> list[dict]:
+    """A main text in two parts and a schedule that repeats its numbers."""
+    return [sec("Part 1", "General", 1), sec("1", "Scope", 2), sec("2", "Terms", 2, "(1) In this text: (26) a term"),
+            sec("Part 2", "Duties", 1), sec("3", "Records", 2), sec("6", "Members", 2, "(1) one\n(4) four"),
+            sec("Schedule 1", "Forms", 1), sec("1", "Form fields", 2), sec("2", "Form rules", 2), sec("3", "Form index", 2),
+            sec("Schedule 6", "Changes", 1), sec("1", "Interpretation", 2), sec("4", "Open requests", 2)]
+
+
+def test_a_number_a_schedule_repeats_goes_to_the_main_text_unless_the_schedule_is_named():
+    secs = handbook_with_schedule()
+    assert found(secs, "section 2(1)") == ([2], "parent")  # was ambiguous between 2 and the schedule's 2
+    assert found(secs, "section 3") == ([4], "exact")
+    assert found(secs, "Schedule 1, item 2") == ([8], "exact")
+    assert found(secs, "item 2 of Schedule 1") == ([8], "exact")
+    assert found(secs, "paragraph 3 of the Schedule") == ([9], "exact")  # a part named without a number: back matter
+    # "6(1)" is section 6, paragraph (1), not paragraph 1 of Schedule 6; naming the schedule gives the schedule's
+    r = lookup_section(secs, "section 6(1)")
+    assert (r["sections"], r["step"], r["remainder"]) == ([5], "parent", "(1)")
+    assert found(secs, "section 6(4)") == ([5], "parent")
+    assert found(secs, "Schedule 6, paragraph 1") == ([11], "exact")
+    # still several in the main text, or only headings that print another word: no guess
+    twice = [sec("2", "Terms", 1), sec("Part 2", "Duties", 1), sec("2", "Terms again", 2), sec("Schedule 2", "Forms", 1)]
+    assert found(twice, "section 2(1)")[1] == "ambiguous"
+    words = [sec("Chapter 6", "Requests", 1), sec("6.1", "Form", 2), sec("Schedule 6", "Changes", 1)]
+    assert found(words, "section 6(2)")[1] == "ambiguous"  # "section 6" is neither "Chapter 6" nor "Schedule 6"
+
+
+def test_a_flat_tree_puts_back_matter_after_the_first_heading_that_opens_a_part():
+    def flat(number: str, title: str, text: str = "") -> dict:
+        return {"number": number, "title": title, "level": 1, "flags": [], "parent": None, "text": f"{title}\n{text}"}
+
+    secs = [flat("1", "Short title"), flat("2", "Terms", "(1) In this text: (ga) a term"), flat("3", "Duties"),
+            flat("", "FIRST SCHEDULE Application"), flat("1.", "General information"), flat("2.", "Details of applicant"),
+            flat("", "FORM B Certificate"), flat("1.", "Certificate number"),
+            flat("", "SECOND SCHEDULE Fees"), flat("1.", "Fee table")]
+    assert found(secs, "section 2(1), item (ga)") == ([1], "parent")
+    assert found(secs, "item 1") == ([0], "exact")
+    assert found(secs, "First Schedule, Form A, item 1") == ([4], "exact")  # Form A is not a heading; the schedule is
+    assert found(secs, "Form B, item 1") == ([7], "exact")
+    assert found(secs, "Second Schedule, item 1") == ([9], "exact")
+    # a part listed twice among the top-level headings (a contents line first) opens at its second heading
+    listed = [flat("", "SCHEDULE 1"), flat("1", "Scope"), flat("2", "Terms"), flat("", "SCHEDULE 1"), flat("1", "Fees"), flat("2", "Rates")]
+    assert found(listed, "section 2") == ([2], "exact")
+    assert found(listed, "Schedule 1, item 2") == ([5], "exact")
+
+
+def test_a_sub_number_after_the_unit_stays_in_the_unit():
+    """"section 2(1), item (26)": (26) is a part of 2(1), not the section 26; the "first number is no section" rule
+    still lets "Since 2019, follow 26" find 26."""
+    secs = [sec(str(n), f"Topic {n}", 1, "(1) In this text: (26) a term") for n in (1, 2, 11, 26, 47, 59)]
+    r = lookup_section(secs, "section 2(1), item (26)")
+    assert (r["sections"], r["step"], r["remainder"]) == ([1], "parent", "(1)(26)")
+    assert found(secs, "section 2(1), items (47) to (50)") == ([1], "parent")
+    assert found(secs, "section 59(4), item (i)") == ([5], "parent")
+    assert found(secs, "Since 2019, follow 26.") == ([3], "exact")
+
+
+def test_an_of_chain_keeps_an_inner_number_that_carries_the_outer_one():
+    secs = [sec("Chapter 2", "Members", 1), sec("Part 2.2", "Cover", 2), sec("2.2.4", "Claims", 3),
+            sec("Part 2.4", "Training", 2), sec("2.4.1", "Courses", 3)]
+    assert found(secs, "Part 2.4 of Chapter 2") == ([3], "exact")  # not 2.2.4
+    assert found(secs, "section 4 of Part 2.2") == ([2], "exact")
+    # a chain under a scope is joined before its members are tried one at a time
+    secs = [sec("Part 1", "General", 1), sec("8", "Dues", 2), sec("Schedule 2", "Rates", 1), sec("8", "Rate table", 2),
+            sec("8.2", "Late rates", 3)]
+    assert found(secs, "section 8 paragraph 2 of Schedule 2") == ([4], "exact")
+    assert found(secs, "section 8 of Schedule 2") == ([3], "exact")
+
+
+def test_a_lettered_number_not_stored_lands_on_the_one_before_it_in_its_series():
+    secs = [sec("19", "Other", 1)] + [sec(f"19{c}", f"Topic {c}", 1) for c in "ABCM"] + [sec("20", "Next", 1)]
+    r = lookup_section(secs, "item 19T")
+    assert (r["sections"], r["step"], r["remainder"]) == ([4], "parent", "")  # 19M, not 19 with a part "(t)"
+    assert r["note"].startswith("not stored")
+    assert found(secs, "item 19B") == ([2], "exact")
+    secs = [sec("10", "Exemptions", 1), sec("10A", "First", 1), sec("10C", "Third", 1), sec("11", "Next", 1)]
+    assert found(secs, "item 10E") == ([2], "parent")
+    # no stored series: the parent fallback as before
+    r = lookup_section([sec("52", "Disclosure", 1), sec("53", "Next", 1)], "item 52B")
+    assert (r["sections"], r["step"], r["remainder"]) == ([0], "parent", "(b)")
+
+
+def test_a_named_part_scopes_a_unit_the_tree_keeps_beside_its_part():
+    """"First Schedule, Part 1, item 10(10)" when the tree put Part 1 one level deeper than its items."""
+    secs = [sec("1", "Scope", 1), sec("10", "Fees", 1), sec("", "FIRST SCHEDULE", 1), sec("Part 1", "Terms of the plan", 3),
+            sec("9", "Exceptions", 2), sec("10", "Conditions", 2, "(1) one\n(10) ten")]
+    r = lookup_section(secs, "First Schedule, Part 1, item 10(10)")
+    assert (r["sections"], r["step"], r["remainder"]) == ([5], "parent", "(10)")
+    assert found(secs, "item 10") == ([1], "exact")  # the main text's 10 when no part is named
+    assert found(secs, "Part 1, item 10(10)") == ([3], "parent")  # no named part: the stored Part 1, as before
+
+
+
+def test_review_cases_for_back_matter_and_sub_numbers():
+    """Cases from the code review of the F200 changes."""
+    def flat(number: str, title: str) -> dict:
+        return {"number": number, "title": title, "level": 1, "flags": [], "parent": None, "text": title}
+
+    # an "of" scope keeps to sections under it: not the main text's 2.2 for "paragraph 2 of Schedule 2"
+    secs = [sec("2", "Terms", 1), sec("2.2", "More terms", 2), sec("Schedule 2", "Forms", 1), sec("Part 1", "Fields", 2),
+            sec("2", "Field rules", 3)]
+    assert found(secs, "paragraph 2 of Schedule 2") == ([4], "exact")
+    # a part the context names scopes a tie in a flat tree, as a context does
+    secs = [flat("1", "Scope"), flat("3", "Duties"), flat("", "SCHEDULE 2"), flat("3", "Fee duties")]
+    assert found(secs, "paragraph 3", context="Schedule 2") == ([3], "context")
+    assert found(secs, "paragraph 3") == ([1], "exact")
+    # a lower-case part word with a number names the part; a plural with letters does too
+    secs = [sec("6", "Members", 1, "(1) one"), sec("Exhibit 6", "Charts", 1), sec("1", "Chart rules", 2)]
+    assert found(secs, "see exhibit 6(1)") == ([2], "exact")
+    secs = [sec("3", "Duties", 1), sec("Appendix A", "Forms", 1), sec("3", "Form duties", 2), sec("Appendix B", "Lists", 1)]
+    assert found(secs, "Appendices A and B, item 3") == ([2], "exact")
+    # "the first form it took" names no part, so the main text still wins the tie
+    assert found(secs, "apply section 3 in the first form it took") == ([0], "exact")
+    # one lettered sibling is no series: "2b" stays part (b) of 2
+    r = lookup_section([sec("2", "Terms", 1), sec("2a", "More", 1), sec("3", "Next", 1)], "section 2b")
+    assert (r["sections"], r["step"], r["remainder"]) == ([0], "parent", "(b)")
+    # a figure labelled "Exhibit 1" in the body of a flat report does not start its back matter; "APPENDIX A" does
+    secs = [flat("1", "Intro"), flat("", "Exhibit 1: Revenue chart"), flat("2", "Results"), flat("3", "Outlook"),
+            flat("", "APPENDIX A"), flat("2", "Data")]
+    assert found(secs, "section 2") == ([2], "exact")
+    # two citations of the same kind are not a unit and its part
+    assert found([sec("2", "Terms", 1), sec("26", "Other", 1)], "section 2.9, section 26") == ([1], "exact")
+    assert [(m.label, m.num) for m in mentions("points (47) to (50); items 3 and 4")] == [
+        ("point", "(47)"), (None, "(50)"), ("item", "3"), (None, "4")]

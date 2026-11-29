@@ -448,15 +448,34 @@ matched by name: the document's own headings say which word names which depth, s
 paragraph 2" is 3.2 in a document numbered that way, and "Division 3" is not "section 3". A number
 that several sections carry is narrowed by the stated context ("Under Schedule 2, paragraph 2";
 "Division 3 of Part 2") and by the depth and label of the heading; a number unique in the document
-wins outright. A chain joined by "of" is read from the outer end inward ("item (e) of clause (1)
-of section 8" is section 8, then (1), then (e)), and letter-prefixed numbers ("S1.3.1", "A1.2")
-are numbers. A reference with no number is found by its title. Rules only, no model, the same
-result every time.
+wins outright. A chain joined by "of" is read from the outer end inward ("item (e) of paragraph (1)
+of section 8" is section 8, then (1), then (e)), an inner number that already carries the outer one
+is read as written ("Part 2.4 of Chapter 2" is 2.4, not 2.2.4), a part after a comma stays in the
+unit before it ("section 2(1), item (26)" is in section 2, not section 26), and letter-prefixed
+numbers ("S1.3.1", "A1.2") are numbers. A reference with no number is found by its title. Rules
+only, no model, the same result every time.
+
+Back matter (schedules, annexes, appendices, exhibits, attachments, forms, enclosures) often repeats
+the main text's numbers: "section 3(1)" can match section 3 and paragraph 3 of a schedule. A heading
+opens such a part when it starts with the word and its number or letter ("SCHEDULE 2", "Appendix B:",
+"Annex IV", "FIRST SCHEDULE"), and a section is in back matter when it or a heading above it opens
+one; in a flat tree, where sections have no parents, everything after the first top-level heading
+that opens a numbered schedule, annex or appendix is (or, when there is none, a numbered form,
+exhibit, attachment or enclosure, so that "Exhibit 1: Revenue" in the body of a report does not
+count). When several sections still carry the cited number, a citation that names a part
+("Schedule 2, item 3", "item 1 of the First Schedule") or a `context` that names one keeps the ones
+inside it, and one that names none keeps the one in the main text. That answers only when exactly one is left, and never
+picks a heading that prints another label word ("section 6(2)" is neither "Chapter 6" nor "Schedule
+6"); otherwise the result stays ambiguous. A path that matches only through a part's number ("6(1)"
+read as paragraph 1 of Schedule 6) gives way to the main text's section 6 when the citation names
+no part. A lettered number that is not stored ("19T") lands on the stored number before it in its
+series ("19M") when the document stores others of the series, with a `note` saying so; without a
+series the parent fallback answers as before ("52B" is 52 with the remainder (b)).
 
 When a section's `number` is empty but its heading carries one elsewhere, the lookup reads it from
-there without changing the tree: the start of the title ("Article 7b Monitoring" is 7b, so a citation
+there without changing the tree: the start of the title ("Section 7b Monitoring" is 7b, so a citation
 of 7b lands on it rather than on its parent 7) or the start of the first body line in documents that
-print the number after the title ("Training" / "24.—(1) A person must ..."), accepted only when the
+print the number after the title ("Training" / "24.—(1) Each team must ..."), accepted only when the
 sibling sections show the same run of increasing numbers, so a body that starts with a numbered list
 is not read as one. The result's `section_number` and `section_title` report the found section as the
 lookup sees it, and `section_anything.section_numbers(sections)` gives that number for every section.

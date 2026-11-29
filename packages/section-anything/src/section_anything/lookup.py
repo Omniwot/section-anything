@@ -5,12 +5,14 @@ An instruction such as "Refer to section 2.2.4.1(b) paragraph 3", "In chapter 2:
 the stored section that contains it with rules only: the number is read with a generic pattern,
 looked up in a table keyed by section number (exact printed form first, then the normalised form,
 then the longest stored parent), and whatever is deeper than the stored section ("(b) paragraph 3")
-is located in that section's text as a character span. Label words (section, article, clause,
+is located in that section's text as a character span. Label words (section, part, paragraph,
 item ...) are not matched by name: the document's own headings say which word names which depth.
 A reference with no number is found by its title. Several candidates are ranked by the stated
 context, by the depth and label word of the heading, and a number that is unique in the document
-wins; what is still ambiguous is returned as candidates, or handed to an optional `choose`
-callable (the place for a model call). No model is called by default (research finding F178).
+wins. Back matter (schedules, annexes, appendices, forms ...) repeats the main text's numbers, so a number that
+still names several sections goes to the part the citation names ("Schedule 2, item 3"), or to the main text when
+it names none (research finding F200). What is still ambiguous is returned as candidates, or handed to an optional
+`choose` callable (the place for a model call). No model is called by default (research finding F178).
 """
 
 from __future__ import annotations
@@ -39,7 +41,7 @@ class Lookup(TypedDict):
     remainder_start: int | None  # character span of the remainder in the section's own text, when it was found
     remainder_end: int | None
     candidates: list[int]  # ranked candidate sections, best first, up to `limit`
-    note: str  # why nothing or several: "no number", "no such number", "no title match", ...
+    note: str  # why nothing or several ("no number", "no such number", ...), or how a lettered number not stored was placed
     section_number: str  # the found section's number as the lookup sees it (stored, or recovered from its heading), or ""
     section_title: str  # the found section's title without a recovered number, or ""
 
@@ -82,7 +84,7 @@ PARA_BREAK = re.compile(r"\n\s*\n|\n(?=\S)")
 _ROMAN = re.compile(r"[ivxlc]+")
 PLAIN_NUMBER = re.compile(r"^(?P<id>\d{1,3}|[A-Z])[.:]\s+\S")  # "3. Method", "A: Notation"
 # Numbers a heading may carry in its title when the number field is empty (lookup side only; the tree is not
-# changed): a label word with a number of any printed form ("Article 7b", "Rule S1.3.1", "Part 2.5"), or a dotted
+# changed): a label word with a number of any printed form ("Section 7b", "Item S1.3.1", "Part 2.5"), or a dotted
 # number with a letter prefix or a lower-case suffix ("S1.3.1 Scope", "2.1a Terms"). Undotted "3a" or "2x" alone
 # is not read: it needs a label word.
 LABELLED_TITLE = re.compile(r"^(?P<word>[^\W\d_]{2,})\s+(?P<id>[A-Z]?\d{1,3}(?:[A-Z]{1,3}|[a-z])?(?:\.\d{1,3}[a-z]?)*"
@@ -92,6 +94,36 @@ LETTER_NUMBER = re.compile(r"^(?P<id>[A-Z]\d{1,3}(?:\.\d{1,3})+[a-z]?|\d{1,3}[a-
 # after its title ("35.—(1) ...", "9. —(1) ...", "4. Every ..."). Accepted only when the siblings show the same
 # pattern as a run of increasing numbers, so that a body that starts with a numbered list ("1. The ...") is not one.
 BODY_NUMBER = re.compile(r"^(?P<id>\d{1,3}(?:[A-Z]{1,2}|[a-z])?)(?:\.|[—–-])(?!\s?\d)")  # not "2 - 3 weeks", "3.1 ..."
+# Back matter: the parts a long document puts after its main text. A heading opens such a part when it starts with one
+# of these words and the part's number or letter ("SCHEDULE 2", "Appendix B:", "Annex IV", "FORM-I"), with an ordinal
+# ("FIRST SCHEDULE", "Third Schedule"), or is the word alone in capitals ("SCHEDULE", "THE SCHEDULE", "SCHEDULES").
+# "Annex I to ..." refers to another document's annex; it opens nothing here.
+BACK_WORDS = {"schedule": "schedule", "schedules": "schedule", "annex": "annex", "annexe": "annex", "annexes": "annex",
+              "annexure": "annex", "annexures": "annex", "appendix": "appendix", "appendices": "appendix",
+              "appendixes": "appendix", "exhibit": "exhibit", "exhibits": "exhibit", "attachment": "attachment",
+              "attachments": "attachment", "form": "form", "forms": "form", "enclosure": "enclosure",
+              "enclosures": "enclosure"}
+ORDINALS = {w: str(n) for n, w in enumerate(("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth",
+                                             "ninth", "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth",
+                                             "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth",
+                                             "twentieth"), 1)}
+_BW = "|".join(sorted(BACK_WORDS, key=len, reverse=True))
+_ORD = "|".join(ORDINALS)
+_PART_ID = r"(?:\d{1,3}[A-Za-z]{0,2}|[IVXLC]{1,6}|[A-Z])(?:[-–.](?:\d{1,3}|[A-Z]))?"
+OPENS = re.compile(rf"^(?:\*?\d{{0,4}}\[\s*)?(?P<the>the\s+)?(?:(?P<ord>{_ORD})\s+)?(?P<word>{_BW})(?![\w])(?P<rest>.*)$",
+                   re.I | re.S)
+_OPENS_ID = re.compile(rf"^\s*[-–—:.]?\s*(?P<id>{_PART_ID})(?=$|[\s.:,;)\]—–-])(?!\s+(?i:to|of|in|under)\b)")
+# A back-matter part a citation names: "Schedule 2", "exhibit 6", "Annexes I", "second schedule", "First Form", "the
+# Schedule". With a number or letter after it any of the words names a part; without one ("the first form it took",
+# "according to the schedule") only a capitalised part word does, and "the X" only for schedule, annex and appendix.
+_BW_PARTS = "schedules|schedule|annexures|annexure|annexes|annexe|annex|appendices|appendixes|appendix"
+_BW_NOUNS = "forms|form|exhibits|exhibit|attachments|attachment|enclosures|enclosure"
+_CAPS = lambda words: "|".join(f"{w.capitalize()}|{w.upper()}" for w in words.split("|"))  # noqa: E731
+NAMED_PART = re.compile(
+    rf"(?<![\w])(?:(?P<ord>(?i:{_ORD}))\s+(?P<w1>(?i:{_BW_PARTS})|{_CAPS(_BW_NOUNS)})(?![\w])"
+    rf"|(?P<w2>(?i:{_BW_PARTS}|{_BW_NOUNS}))\.?\s*[-–]?\s*(?P<id>{_PART_ID})(?![\w])"
+    rf"|(?i:the)\s+(?P<w3>{_CAPS(_BW_PARTS)})(?![\w])(?!\s*[-–]?\s*{_PART_ID}(?![\w])))")
+_ROMAN_VALUE = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100}
 
 
 def number_path(number: str) -> tuple[str, ...]:
@@ -178,6 +210,42 @@ def _increasing_run(keys: Sequence[tuple[int, str]]) -> list[int]:
     return max(best, key=len, default=[])
 
 
+def _part_id(ident: str) -> str:
+    """A part's number or letter in one form: "02" -> "2", "IV" -> "4", "B" -> "b", "IV-A" -> "iv-a". A lone "C",
+    "L" or "D" stays a letter."""
+    s = ident.strip().rstrip(".").lower()
+    if s.isdigit():
+        return str(int(s))
+    if _ROMAN.fullmatch(s) and (len(s) > 1 or s in "ivx"):
+        values = [_ROMAN_VALUE[ch] for ch in s]
+        return str(sum(-v if k + 1 < len(values) and values[k + 1] > v else v for k, v in enumerate(values)))
+    return s
+
+
+def _opens_part(heading: str) -> tuple[str, str | None] | None:
+    """The back-matter part a heading opens, as (word, number or letter): "SCHEDULE 2 Fees" -> ("schedule", "2");
+    "FIRST SCHEDULE" -> ("schedule", "1"); "Appendix B: Forms" -> ("appendix", "b"); "Annex IV" -> ("annex", "4");
+    "SCHEDULE" or "SCHEDULES" -> ("schedule", None). None for a heading that opens no such part: "Schedule of fees",
+    "Annex I to another report", "Forms", "3 Forms"."""
+    m = OPENS.match(heading.strip())
+    if not m:
+        return None
+    word, rest = m.group("word"), m.group("rest")
+    kind = BACK_WORDS[word.lower()]
+    if m.group("ord"):
+        return kind, ORDINALS[m.group("ord").lower()]
+    r = _OPENS_ID.match(rest)
+    if r:
+        return kind, _part_id(r.group("id"))
+    if word.isupper():
+        inner = _opens_part(rest) if rest.strip() else None  # "SCHEDULES SCHEDULE 1"
+        if inner is not None and inner[0] == kind:
+            return inner
+        if not rest.strip() or (m.group("the") and kind in ("schedule", "annex", "appendix")):
+            return kind, None
+    return None
+
+
 @dataclass
 class Mention:
     label: str | None  # the label word as written, lower case, without its dot
@@ -192,6 +260,8 @@ def mentions(text: str) -> list[Mention]:
     out = []
     for m in MENTION.finditer(text):
         label = (m.group("inner") or m.group("label") or m.group("label3") or "").rstrip(".").lower() or None
+        if label == "s" and m.group("label") and m.group("inner") and m.end("label") == m.start("inner"):
+            label = m.group("label").rstrip(".").lower()  # "points (47)", "Articles 61": a plural, not the label "s"
         num = m.group("num") or m.group("num2") or m.group("num3")
         if m.group("label") and not m.group("inner") and len(m.group("label")) == 1 and m.group("label").isalpha() \
                 and m.end("label") == m.start("num") and m.group("num")[:1].isdigit() and "." in num:
@@ -202,6 +272,18 @@ def mentions(text: str) -> list[Mention]:
         if p:
             out.append(Mention(label, num, p, m.start(), m.end()))
     return out
+
+
+def _inner_part(a: Mention, b: Mention) -> bool:
+    """Whether `b`, written after `a`, reads as a part of it rather than as a second citation: its label word names a
+    deeper level ("section 2(1), item (26)") or it is a bare part in parentheses ("section 2(1), (26)"); "section
+    2.9, section 26" is two citations."""
+    if b.label is None:
+        return b.num.startswith("(")
+    if a.label is None:
+        return False
+    depth = lambda w: GENERIC_DEPTH.get(ALIASES.get(w, w), 0)  # noqa: E731
+    return depth(b.label) > depth(a.label)
 
 
 @dataclass
@@ -225,6 +307,13 @@ class _Found:
     extra: list[int] = field(default_factory=list)  # other sections worth listing as candidates
     used_end: int = 0  # where the last number the lookup consumed ends in the instruction
     number: str = ""  # the cited number, as the mention that answered writes it
+
+
+@dataclass
+class _Parts:
+    named: list[tuple[str, str | None]]  # the back-matter parts a citation names: (word, number or letter, or None)
+    found: list[int]  # the sections that open the named numbered parts, where the document has them
+    context: list[int] = field(default_factory=list)  # the same for the parts the `context` text names
 
 
 class SectionIndex:
@@ -262,7 +351,7 @@ class SectionIndex:
             par = self.entries.get(e.parent) if e.parent is not None else None
             e.full = e.own
             if par is not None and par.full and e.own and not (len(e.own) > len(par.full) and e.own[:len(par.full)] == par.full):
-                e.full = par.full + e.own  # "2" under "Schedule 2" -> ("2", "2"); "2.4" under "Article 2" carries its path
+                e.full = par.full + e.own  # "2" under "Schedule 2" -> ("2", "2"); "2.4" under "Chapter 2" carries its path
             self.entries[i] = e
             self.children.setdefault(e.parent, []).append(i)
             if number:
@@ -277,11 +366,28 @@ class SectionIndex:
                     d[len(e.full)] = d.get(len(e.full), 0) + 1
         self.titles = [(i, e.title, fold(e.title)) for i, e in self.entries.items() if e.title]
         self.title_words = {i: len(e.title.split()) for i, e in self.entries.items()}
+        # back matter: the headings that open a part, each section's top-level ancestor, and which sections are in
+        # back matter (they or an ancestor open a part; in a flat tree, after the first top-level heading that does)
+        self.opens = {i: part for i, e in self.entries.items()
+                      if (part := (_opens_part(e.number) if e.number[:1].isalpha() else None)
+                          or _opens_part(f"{e.number} {e.title}"))}
+        self.root = {i: self._top(i) for i in self.entries}
+        roots = [i for i in self.entries if self.root[i] == i]
+        self.open_roots_all = [r for r in roots if r in self.opens]
+        last = {self.opens[r]: r for r in self.open_roots_all}  # a part opened twice (a contents line, then the part)
+        self.open_roots = [r for r in self.open_roots_all if last[self.opens[r]] == r]  # opens at its last heading
+        # in a flat tree back matter starts at the first top-level heading that opens a numbered schedule, annex or
+        # appendix, or, with none, a numbered form, exhibit, attachment or enclosure ("Exhibit 1: Revenue" in the
+        # body of a report that ends in "APPENDIX A" does not start it; nor does a bare "SCHEDULES" contents line)
+        numbered = [r for r in self.open_roots if self.opens[r][1] is not None]
+        strong = [r for r in numbered if self.opens[r][0] in ("schedule", "annex", "appendix")]
+        self.back_start = (strong or numbered or [None])[0]
+        self.back = {i: self._in_back(i) for i in self.entries}
 
     @staticmethod
     def _body_numbers(secs: Sequence[dict[str, Any]], heads: dict[int, tuple[str, str]]) -> None:
         """Recover the number of a heading that prints it after the title, at the start of the first body line
-        ("Training" / "24.—(1) A person must ..."): among the siblings that have no number, the ones whose body
+        ("Training" / "24.—(1) Each team must ..."): among the siblings that have no number, the ones whose body
         starts with a number are a run when the numbers increase along the document; the run needs two or more
         members and at least half of those siblings. Lists ("1. The ...") in a few bodies are not a run."""
         groups: dict[Any, list[int]] = {}
@@ -302,13 +408,13 @@ class SectionIndex:
 
     def number_of(self, i: int) -> str:
         """The number of section `i` as the lookup sees it: the stored number, or else the one recovered from
-        its heading ("Article 7b Monitoring" -> "Article 7b"; a title-only heading whose body starts "35.—(1)"
+        its heading ("Section 7b Monitoring" -> "Section 7b"; a title-only heading whose body starts "35.—(1)"
         -> "35"); "" for the document title, front matter and headings with no number."""
         e = self.entries.get(i)
         return e.number if e is not None else ""
 
     def title_of(self, i: int) -> str:
-        """The title of section `i` without a number recovered from it ("Article 7b Monitoring" -> "Monitoring")."""
+        """The title of section `i` without a number recovered from it ("Section 7b Monitoring" -> "Monitoring")."""
         e = self.entries.get(i)
         return e.title if e is not None else ""
 
@@ -320,10 +426,14 @@ class SectionIndex:
     def path(self, p: tuple[str, ...]) -> list[int]:
         return self.by_path.get(p, [])
 
-    def parent_fallback(self, p: tuple[str, ...]) -> tuple[list[int], tuple[str, ...]]:
-        """The sections at the longest stored prefix of `p`, and the rest of `p`."""
+    def parent_fallback(self, p: tuple[str, ...], keep: Callable[[int], bool] | None = None,
+                        ) -> tuple[list[int], tuple[str, ...]]:
+        """The sections at the longest stored prefix of `p`, and the rest of `p`; only sections `keep` accepts,
+        when it is given."""
         for k in range(len(p), 0, -1):
             ids = self.path(p[:k])
+            if keep is not None:
+                ids = [i for i in ids if keep(i)]
             if ids:
                 return ids, p[k:]
         return [], p
@@ -361,12 +471,64 @@ class SectionIndex:
             e = self.entries.get(e.parent) if e.parent is not None else None
         return out[::-1]
 
+    # ---- back matter
+
+    def _top(self, i: int) -> int:
+        e = self.entries[i]
+        while e.parent is not None and e.parent in self.entries:
+            e = self.entries[e.parent]
+        return e.index
+
+    def _in_back(self, i: int) -> bool:
+        """Whether section `i` is in back matter: it or an ancestor opens a part ("SCHEDULE 2", "Appendix B"), or,
+        in a flat tree where sections have no parents, it comes after the top-level heading where back matter starts
+        (`back_start`)."""
+        e: _Entry | None = self.entries[i]
+        while e is not None:
+            if e.index in self.opens:
+                return True
+            e = self.entries.get(e.parent) if e.parent is not None else None
+        return self.back_start is not None and self.root[i] > self.back_start
+
+    def _inside(self, i: int, part: int) -> bool:
+        """Whether section `i` is inside the part that section `part` opens: under it, or, in a flat tree, after it
+        and before the next top-level heading that opens a part."""
+        if self.under(i, part):
+            return True
+        if part not in self.open_roots:
+            return False
+        r = self.root[i]
+        nxt = next((q for q in self.open_roots_all if q > part), None)
+        return part < r and (nxt is None or r < nxt)
+
+    def _parts(self, text: str) -> _Parts:
+        """The back-matter parts `text` names ("Schedule 2", "Second Schedule", "Form A", "the Schedule") and the
+        sections that open the numbered ones."""
+        named: list[tuple[str, str | None]] = []
+        for m in NAMED_PART.finditer(text):
+            if m.group("ord"):
+                named.append((BACK_WORDS[m.group("w1").lower()], ORDINALS[m.group("ord").lower()]))
+            elif m.group("w2"):
+                named.append((BACK_WORDS[m.group("w2").lower()], _part_id(m.group("id"))))
+            else:
+                named.append((BACK_WORDS[m.group("w3").lower()], None))
+        return _Parts(named, [i for i, part in self.opens.items() if part[1] is not None and part in named])
+
     # ---- resolution
 
-    def _narrow(self, ids: list[int], m: Mention, ctx: int | None) -> tuple[list[int], str]:
-        """Several sections carry the number: keep the ones with the mention's printed form, then its label
-        word, then the depth that word names here, then the stated context. Returns (ids, step)."""
+    def _narrow(self, ids: list[int], m: Mention, ctx: int | None, parts: _Parts | None = None) -> tuple[list[int], str]:
+        """Several sections carry the number: keep the ones inside the back-matter part the citation names (when
+        `parts` is given), then the ones with the mention's printed form, then its label word, then the depth that
+        word names here, then the stated context; when several are still left, the one in the main text if the
+        citation names no back-matter part (one in back matter if it names a part without a number). Returns
+        (ids, step)."""
         step = "exact"
+        if len(ids) > 1 and parts is not None and parts.found:
+            # "Second Schedule, item 3": the sections inside the named part; of two named parts, inside both if any
+            sets = [{i for i in ids if self._inside(i, p)} for p in parts.found]
+            inside = [i for i in ids if all(i in s for s in sets)] or [i for i in ids if any(i in s for s in sets)]
+            if 0 < len(inside) < len(ids):
+                ids = inside
         if len(ids) > 1:
             same = [i for i in ids if _signature(self.entries[i].number) == _signature(m.num)]
             if 0 < len(same) < len(ids):
@@ -387,6 +549,23 @@ class SectionIndex:
             inside = [i for i in ids if self.under(i, ctx)]
             if 0 < len(inside) < len(ids):
                 ids, step = inside, "context"
+        if len(ids) > 1 and parts is not None and parts.context:
+            inside = [i for i in ids if any(self._inside(i, p) for p in parts.context)]  # "Schedule 2" as the context
+            if 0 < len(inside) < len(ids):
+                ids, step = inside, "context"
+        if len(ids) > 1 and parts is not None:
+            # "section 3(1)" when a schedule also has a paragraph 3: the main text, but only when that leaves one,
+            # and never a heading that prints another label word ("section 6(2)" is not "CHAPTER 6")
+            word = ALIASES.get(m.label, m.label) if m.label else ""
+            fits = [i for i in ids if not word or self.entries[i].label in ("", word)]
+            if not parts.named:
+                keep = [i for i in fits if not self.back[i]]
+            elif not parts.found and all(n is None for _w, n in parts.named):
+                keep = [i for i in fits if self.back[i]]  # "paragraph 3 of the Schedule"
+            else:
+                keep = []
+            if len(keep) == 1:
+                ids = keep
         return ids, step
 
     def _unique(self, m: Mention) -> int | None:
@@ -397,7 +576,7 @@ class SectionIndex:
         return c[0] if len(c) == 1 else None
 
     def _context(self, ms: list[Mention], skip: set[int]) -> int | None:
-        """The section an earlier mention names uniquely (a context such as "In article 2: ...")."""
+        """The section an earlier mention names uniquely (a context such as "In chapter 2: ...")."""
         for k, m in enumerate(ms):
             if k not in skip:
                 c = self._unique(m)
@@ -406,7 +585,7 @@ class SectionIndex:
         return None
 
     def _scope(self, ms: list[Mention], linked: int) -> tuple[int | None, tuple[str, ...], Mention | None]:
-        """The scope an "of" chain names, read from the outer end inward: in "clause (1) of section 8" the
+        """The scope an "of" chain names, read from the outer end inward: in "item (1) of section 8" the
         chain `ms` is [(1), 8] and the scope is section 8; in "(e) of (1) of 8" it is still 8, and "(1)", not a
         stored section under 8, is the inner path the citation continues with. `linked` is how many leading
         mentions are joined by "of". Returns (section or None, inner path, the mention carried by several
@@ -441,7 +620,9 @@ class SectionIndex:
                 inner = inner + m.path
         return base, inner, None
 
-    def _find(self, instr: str, ctx_ms: list[Mention]) -> _Found:
+    def _find(self, instr: str, ctx_ms: list[Mention], parts: _Parts | None = None) -> _Found:
+        if parts is None:
+            parts = self._parts(instr)
         ms = mentions(instr)
         quoted = [(q.start(q.lastindex), q.end(q.lastindex)) for q in QUOTED.finditer(instr) if q.lastindex]
         # A number inside a quoted phrase belongs to the phrase (a title), not to the citation.
@@ -474,35 +655,40 @@ class SectionIndex:
                 between = [cands[k] for k in range(at - 1, scoped[0] - 1, -1)]  # outer to inner
                 rem = tuple(c for m in between + chain for c in m.path)
                 return self._finish(self.exact(amb.num) or self.path(amb.path), "parent", rem, amb, all_ms,
-                                    {all_ms.index(m) for m in [amb, *between, *chain]})
+                                    {all_ms.index(m) for m in [amb, *between, *chain]}, parts)
         if scope is not None:
-            # "paragraph 2 of section 2.1": the number is read under its scope first
-            for b in chain:
-                full = self.entries[scope].full + inner + b.path
-                if self.path(full):
-                    return self._finish(self.path(full), "exact", (), b, all_ms, {all_ms.index(b)})
+            # "paragraph 2 of section 2.1": the number is read under its scope first; "section 8 paragraph 2 of
+            # Schedule 2": the chain joined (8.2) before its members one at a time
+            tries = [(self._joined(chain), chain[0], chain)] if len(chain) > 1 else []
+            for rel, b, used in tries + [(b.path, b, [b]) for b in chain]:
+                ids_s = self._in_scope(scope, inner, rel)
+                if ids_s:
+                    return self._finish(ids_s, "exact", (), b, all_ms, {all_ms.index(m) for m in used}, parts)
             ids_s, rem_s = self.parent_fallback(self.entries[scope].full + inner + chain[0].path)
             if ids_s == [scope] and rem_s:
-                return self._finish(ids_s, "parent", rem_s, chain[0], all_ms, {all_ms.index(chain[0])})
+                return self._finish(ids_s, "parent", rem_s, chain[0], all_ms, {all_ms.index(chain[0])}, parts)
         for b in chain[1:]:
             a_path = path
             both = a_path + b.path
             if b.path[:len(a_path)] == a_path and len(b.path) > len(a_path):
-                path = b.path  # "In article 2: rule 2.4" already carries the path
+                path = b.path  # "In chapter 2: section 2.4" already carries the path
             elif self.path(both):
                 path = both  # "section 3 paragraph 2" -> 3.2
             else:
                 ids_j, rem_j = self.parent_fallback(both)
                 if ids_j and len(both) - len(rem_j) > len(a_path):
                     path = both
-                elif joined is None and not self.path(a_path) and not self.exact(target.num) and (self.path(b.path) or self.exact(b.num)):
-                    path, target = b.path, b  # "Since 2019, follow 3": the first number is no section
+                elif joined is None and not (self.parent_fallback(a_path)[0] if _inner_part(target, b) else self.path(a_path)) \
+                        and not self.exact(target.num) and (self.path(b.path) or self.exact(b.num)):
+                    # "Since 2019, follow 3": the first number is no section; but "section 2(1), item (26)" stays in
+                    # section 2, the (26) being a part of 2(1) (the first number is in a stored section), not section 26
+                    path, target = b.path, b
                 else:
                     path = both  # a exists: the parent fallback lands on a with b as the remainder
             joined = b
             skip.add(all_ms.index(b))
         if joined is None and ctx_ms:
-            # a context given separately ("In article 2") and a relative number in the instruction
+            # a context given separately ("In chapter 2") and a relative number in the instruction
             c = self._context(ctx_ms, set())
             if c is not None and not self.path(target.path) and not self.exact(target.num):
                 full = self.entries[c].full + target.path
@@ -514,16 +700,28 @@ class SectionIndex:
         if joined is None and len(cands) == 1:
             ids = self.exact(target.num)  # the printed form first: "298C" is not "298(c)"
             if len(ids) == 1:
-                return self._finish(ids, "exact", (), target, all_ms, skip)
+                return self._finish(ids, "exact", (), target, all_ms, skip, parts)
         if not ids:
             ids = self.path(path)
             if ids and joined is None and _signature(target.num).endswith("(") and len(path) > 1 and self.path(path[:-1]) \
                     and all(_signature(self.entries[i].number).endswith("s") for i in ids):
                 # "298(c)" when the document has "298C" and "298": a part of 298, not the section 298C
                 ids, rem, step = self.path(path[:-1]), path[-1:], "parent"
+            alt = self._through_back(ids, path, path, parts) if ids and not rem else None
+            if alt is not None:
+                ids, rem = alt
+                step = "parent" if rem else "exact"
+        if not ids and joined is None:
+            series = self._series(target, path)
+            if series:
+                return self._finish(series, "parent", (), target, all_ms, skip, parts,
+                                    note="not stored: the section before it in its series")
         if not ids:
             ids, rem = self.parent_fallback(path)
             step = "parent" if ids else "none"
+            alt = self._through_back(ids, path[:len(path) - len(rem)], path, parts) if ids else None
+            if alt is not None:
+                ids, rem = alt
             if ids and joined is not None and rem:
                 # "In part 2: item 3" when the stored child is numbered 3.3, not 2.3: the child of the context
                 # whose own number ends in the stated leaf
@@ -531,7 +729,16 @@ class SectionIndex:
                 leaf = joined.path[-1] if joined.path else None
                 kids = [k for a in anchor for k in self.descendants(a) if leaf and self.entries[k].own[-1:] == (leaf,)]
                 if len(kids) == 1:
-                    return self._finish(kids, "parent", (), target, all_ms, skip)
+                    return self._finish(kids, "parent", (), target, all_ms, skip, parts)
+                if len(rem) >= len(joined.path) and parts.found:
+                    # "First Schedule, Part 1, item 10(10)" when the tree keeps item 10 beside Part 1 rather than
+                    # under it: the last number is looked up inside the named part
+                    outer = list(ids)
+                    ids_b, rem_b = self.parent_fallback(joined.path, keep=lambda i: (
+                        i not in outer and not any(self.under(o, i) for o in outer)
+                        and any(self._inside(i, p) for p in parts.found)))
+                    if len(ids_b) == 1:
+                        return self._finish(ids_b, "parent" if rem_b else "exact", rem_b, joined, all_ms, skip, parts)
         if not ids and joined is None and len(cands) >= 2:
             for m in cands[1:]:
                 ids2, rem2 = self.parent_fallback(m.path)
@@ -543,14 +750,63 @@ class SectionIndex:
             if found.ids:
                 return found
             return _Found([], "none", note="no such number", extra=self._near(path), number=target.num)
-        return self._finish(ids, step, rem, target, all_ms, skip)
+        return self._finish(ids, step, rem, target, all_ms, skip, parts)
+
+    @staticmethod
+    def _joined(chain: list[Mention]) -> tuple[str, ...]:
+        """The path of a chain of numbers read together: "section 8 paragraph 2" -> 8.2; "In 2: section 2.4" -> 2.4."""
+        path = chain[0].path
+        for m in chain[1:]:
+            path = m.path if len(m.path) > len(path) and m.path[:len(path)] == path else path + m.path
+        return path
+
+    def _in_scope(self, scope: int, inner: tuple[str, ...], rel: tuple[str, ...]) -> list[int]:
+        """The sections at the relative path `rel` under `scope` (and the inner path read so far): a number that
+        already carries the scope's own ("Part 2.4 of Chapter 2" is 2.4, not 2.2.4) as written; else with the
+        scope's path in front ("paragraph 2 of Schedule 2" is 2.2); else a section under the scope that prints
+        `rel` as its own number ("8.2" under "Schedule 2")."""
+        sfull = self.entries[scope].full + inner
+        if len(rel) > len(sfull) and rel[:len(sfull)] == sfull:
+            ids = [i for i in self.path(rel) if self.under(i, scope)]
+            if ids:
+                return ids
+        ids = [i for i in self.path(sfull + rel) if self.under(i, scope)]
+        if ids:
+            return ids
+        return [i for i in self.path(rel) if i != scope and self.under(i, scope)]
+
+    def _through_back(self, ids: list[int], matched: tuple[str, ...], p: tuple[str, ...],
+                      parts: _Parts) -> tuple[list[int], tuple[str, ...]] | None:
+        """`ids` carry `matched` only through a back-matter part's number ("6(1)" read as paragraph 1 of Schedule 6)
+        and the citation names no back-matter part: the main text's sections for the path `p`, if it has any."""
+        if parts.named or not all(self.back[i] and self.entries[i].own != matched for i in ids):
+            return None
+        alt, rem = self.parent_fallback(p, keep=lambda i: not self.back[i])
+        return (alt, rem) if alt else None
+
+    def _series(self, m: Mention, p: tuple[str, ...]) -> list[int]:
+        """A lettered number that is not stored ("19T", "10E") where two or more of its series are ("19A" to "19M"):
+        the stored member before it, which holds its text when the tree lost its heading and is where a new one goes.
+        Empty when the number has no stored series (then the parent fallback answers, as for "52B" with only 52)."""
+        if len(p) < 2 or not p[-1].isalpha() or not _signature(m.num).endswith("s") or not self.path(p[:-1]):
+            return []
+        key = lambda s: (len(s), s)  # noqa: E731
+        series = [i for i, e in self.entries.items() if len(e.own) == len(p) and e.own[:-1] == p[:-1]
+                  and e.own[-1].isalpha() and _signature(e.number).endswith("s")]
+        before = [i for i in series if key(self.entries[i].own[-1]) < key(p[-1])]
+        if len(series) < 2:  # one lettered sibling ("2a" beside 2) is no series: "2b" may be a part of 2
+            return []
+        if not before:
+            return self.path(p[:-1])
+        last = max(key(self.entries[i].own[-1]) for i in before)
+        return [i for i in before if key(self.entries[i].own[-1]) == last]
 
     def _finish(self, ids: list[int], step: str, rem: tuple[str, ...], target: Mention, all_ms: list[Mention],
-                skip: set[int]) -> _Found:
+                skip: set[int], parts: _Parts | None = None, note: str = "") -> _Found:
         extra: list[int] = []
         if len(ids) > 1:
             ctx = self._context(all_ms, skip)
-            ids, how = self._narrow(ids, target, ctx)
+            ids, how = self._narrow(ids, target, ctx, parts)
             if how == "context":
                 step = how
             if len(ids) > 1:
@@ -558,7 +814,7 @@ class SectionIndex:
                 return _Found(ids, "ambiguous", rem, note="several sections carry this number", extra=extra,
                               number=target.num)
         used = max([target.end] + [m.end for k, m in enumerate(all_ms) if k in skip and m.end > target.end])
-        return _Found(ids, step, rem, extra=extra, used_end=used, number=target.num)
+        return _Found(ids, step, rem, note=note, extra=extra, used_end=used, number=target.num)
 
     def _near(self, path: tuple[str, ...]) -> list[int]:
         """Candidates for a number that does not exist: sections sharing its head component."""
@@ -640,7 +896,12 @@ class SectionIndex:
                choose: Callable[[str, list[dict[str, Any]]], int | None] | None = None, limit: int = 15) -> Lookup:
         """See `lookup_section`."""
         ctx_ms = mentions(context) if context else []
-        found = self._find(instruction, ctx_ms)
+        parts = self._parts(instruction)
+        if context:
+            in_context = self._parts(context)  # a part the context names scopes the tie, as a context does
+            parts.named += in_context.named
+            parts.context = in_context.found
+        found = self._find(instruction, ctx_ms, parts)
         if choose is not None and found.step in ("ambiguous", "none"):
             pool = found.ids if found.step == "ambiguous" else [i for i in self.entries]
             picked = choose(instruction, [self.candidate(i) for i in pool])
@@ -735,10 +996,18 @@ def lookup_section(sections: Sequence[dict[str, Any]], instruction: str, context
     `SectionTree.lookup`, which keeps it.
 
     When a section's `number` is empty but its heading carries one elsewhere, the lookup reads it from there
-    (lookup side only; the tree is not changed): the start of the title ("Article 7b Monitoring" is 7b, "S1.3.1
+    (lookup side only; the tree is not changed): the start of the title ("Section 7b Monitoring" is 7b, "S1.3.1
     Scope" is S1.3.1) or the start of the first body line when the siblings show the same run of numbers
     ("35.—(1) ..."). The result's `section_number` and `section_title` report the found section as the lookup
-    sees it; `section_numbers` gives the same for every section."""
+    sees it; `section_numbers` gives the same for every section.
+
+    Back matter (schedules, annexes, appendices, exhibits, attachments, forms, enclosures) often repeats the main
+    text's numbers. When several sections still carry the cited number, a citation that names such a part
+    ("Schedule 2, item 3") keeps the ones inside it and one that names none keeps the one in the main text; this
+    answers only when exactly one is left. A section is in back matter when it or a heading above it opens a part
+    ("SCHEDULE 2", "Appendix B", "FIRST SCHEDULE"), or, in a flat tree, when it comes after the first top-level
+    heading that opens a numbered schedule, annex or appendix (else a numbered form, exhibit, attachment or
+    enclosure). A part the `context` names scopes the tie the same way."""
     return SectionIndex(sections).lookup(instruction, context, choose=choose, limit=limit)
 
 

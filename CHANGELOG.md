@@ -31,15 +31,35 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   F178's earlier held-out set, where the two weak-spot fixes were found, 0.990 (not held out for them).
   - Three weak spots found on real instructions over public long documents (research finding F189) are
     fixed, all general: letter-prefixed numbers ("S1.3.1", "A1.2", "B12") are read as numbers; a chain
-    joined by "of" is read from the outer end inward ("item (e) of clause (1) of section 8" is 8, then
+    joined by "of" is read from the outer end inward ("item (e) of paragraph (1) of section 8" is 8, then
     (1), then (e)); and when a section's `number` is empty the lookup recovers one its heading carries
-    elsewhere, from the start of the title ("Article 7b Monitoring" is 7b, found before the parent 7)
+    elsewhere, from the start of the title ("Section 7b Monitoring" is 7b, found before the parent 7)
     or from the start of the first body line when the siblings show the same run of increasing numbers
     ("Training" / "24.—(1) ..."; a body that starts with a numbered list is not one). Lookup side only:
     the tree does not change. `Lookup` gains `section_number` and `section_title` (the found section as
     the lookup sees it) and `section_numbers(sections)` gives that number for every section. On F179's
     fresh and development sets no answer changed (0.992 and 0.996); on F189's labelled sample, a
     development check since the fixes were designed from it, the right section rose from 0.641 to 0.884.
+  - Back matter and sub-numbers (research finding F200), all general. Schedules, annexes, appendices,
+    exhibits, attachments, forms and enclosures often repeat the main text's numbers; when several
+    sections still carry the cited number, a citation that names such a part ("Schedule 2, item 3",
+    "First Schedule, item 1") keeps the ones inside it, and one that names none keeps the one in the
+    main text, answering only when exactly one is left and never with a heading that prints another
+    label word. A section is in back matter when it or a heading above it opens a part ("SCHEDULE 2",
+    "Appendix B", "FIRST SCHEDULE"), or, in a flat tree, when it comes after the first top-level heading
+    that opens a numbered schedule, annex or appendix (else a numbered form, exhibit, attachment or
+    enclosure). A part the `context` names scopes the tie the same way. Plural label words are read as
+    their singular ("points (47)" was read as the label "s"). A path matched only through a part's number ("6(1)" as paragraph 1 of Schedule 6)
+    gives way to the main text when the citation names no part. A part after a comma stays in the unit
+    before it ("section 2(1), item (26)" is in section 2, not section 26); an "of" chain keeps an inner
+    number that already carries the outer one ("Part 2.4 of Chapter 2" is 2.4, not 2.2.4) and joins a
+    chain under its scope before trying its members one at a time; a unit the tree keeps beside the part
+    the citation names is looked up inside that part; a lettered number that is not stored ("19T") lands
+    on the stored number before it in its series ("19M") when the document stores others of the series.
+    On F179's three sets (1,152 generated references, 280 development, 154 Haiku-written) no answer
+    changed. Development checks on the labelled samples of F189 and F200, whose misses the changes were
+    designed from (not held out): right section 0.884 to 0.961 (F189, n=259) and 0.738 to 0.842 (F200,
+    n=221), no row that was right became wrong.
 
 ## 0.1.13 (2026-11-29)
 
