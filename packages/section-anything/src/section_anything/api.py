@@ -347,7 +347,8 @@ class SectionTree:
                choose: Callable[[str, list[dict[str, Any]]], int | None] | None = None, limit: int = 15) -> Lookup:
         """The section an instruction refers to (`section_anything.lookup_section`): "Refer to section
         2.2.4.1(b) paragraph 3", "In chapter 2: see item 4", "Check the 'Storage conditions' section".
-        Returns a `Lookup`: `sections` (the section's index; several when ambiguous, none when nothing
+        Returns a `Lookup` (with `section_number` and `section_title`, the found section as the lookup sees it, a
+        number recovered from the heading when the tree's is empty): `sections` (the section's index; several when ambiguous, none when nothing
         fits), `step` (what answered: ``exact``, ``parent``, ``context``, ``title``, ``choice``,
         ``fallback``, ``ambiguous`` or ``none``), the cited `number`, the `remainder` deeper than the
         stored section with its character span in the section's own text, and ranked `candidates`

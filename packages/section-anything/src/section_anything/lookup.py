@@ -21,9 +21,10 @@ from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
 from section_anything.references import TITLE_LABEL, TITLE_NUMBER
+from section_anything.references import _heading_end as _heading_lines_end
 from section_anything.titles import fold
 
-__all__ = ["Lookup", "SectionIndex", "lookup_section", "number_path"]
+__all__ = ["Lookup", "SectionIndex", "lookup_section", "number_path", "section_numbers"]
 
 STEPS = ("exact", "parent", "context", "title", "choice", "fallback", "ambiguous", "none")
 
@@ -39,6 +40,8 @@ class Lookup(TypedDict):
     remainder_end: int | None
     candidates: list[int]  # ranked candidate sections, best first, up to `limit`
     note: str  # why nothing or several: "no number", "no such number", "no title match", ...
+    section_number: str  # the found section's number as the lookup sees it (stored, or recovered from its heading), or ""
+    section_title: str  # the found section's title without a recovered number, or ""
 
 
 # Words an instruction may put in front of a number. They are never matched to a heading by name: the
@@ -61,9 +64,11 @@ ALIASES = {"sections": "section", "sec": "section", "s": "section", "ss": "secti
            "reg": "regulation", "para": "paragraph", "ch": "chapter", "sub-section": "subsection", "sub-rule": "subrule",
            "sub-paragraph": "subparagraph", "sub-clause": "subclause"}
 _LW = "|".join(sorted((re.escape(w) for w in LABEL_WORDS), key=len, reverse=True))
-# A number: 3, 3.1, 3.1.2, A, A.2, IV, 2(a)(1), 2a, 587BB(f), 3-1, 1240L–2(e), (a)(1). A letter suffix of two or three letters
-# must be upper case ("587BB"), so that "2nd" and "3rd" are not numbers.
-NUM = r"(?:(?:[0-9]+(?:[A-Z]{1,3}|[a-z])?|[A-Z]|[IVXLC]+)(?:[.\-–][0-9A-Za-z]+)*(?:\([0-9A-Za-z]{1,4}\))*|(?:\([0-9A-Za-z]{1,4}\))+)"
+# A number: 3, 3.1, 3.1.2, A, A.2, IV, 2(a)(1), 2a, 587BB(f), 3-1, 1240L–2(e), (a)(1), and letter-prefixed forms such as
+# S1.3.1, A1.2 and B12. A letter suffix of two or three letters must be upper case ("587BB"), so that "2nd" and "3rd"
+# are not numbers.
+NUM = (r"(?:(?:[0-9]+(?:[A-Z]{1,3}|[a-z])?|[A-Z][0-9]+(?:[A-Z]{1,3}|[a-z])?|[A-Z]|[IVXLC]+)(?:[.\-–][0-9A-Za-z]+)*"
+       r"(?:\([0-9A-Za-z]{1,4}\))*|(?:\([0-9A-Za-z]{1,4}\))+)")
 # A single lower-case letter counts as a number only after an inner word and a space ("item a", "point b"; not
 # the "s" of "rules", not "the item a customer brings"). A number may carry its own word ("§ Part IIIC",
 # "see Appendix A"): that word is the label, the rest the number.
@@ -76,6 +81,17 @@ OF = re.compile(r"\s*,?\s*(?:of|in|under|within)\s+(?:the\s+)?", re.I)  # "Divis
 PARA_BREAK = re.compile(r"\n\s*\n|\n(?=\S)")
 _ROMAN = re.compile(r"[ivxlc]+")
 PLAIN_NUMBER = re.compile(r"^(?P<id>\d{1,3}|[A-Z])[.:]\s+\S")  # "3. Method", "A: Notation"
+# Numbers a heading may carry in its title when the number field is empty (lookup side only; the tree is not
+# changed): a label word with a number of any printed form ("Article 7b", "Rule S1.3.1", "Part 2.5"), or a dotted
+# number with a letter prefix or a lower-case suffix ("S1.3.1 Scope", "2.1a Terms"). Undotted "3a" or "2x" alone
+# is not read: it needs a label word.
+LABELLED_TITLE = re.compile(r"^(?P<word>[^\W\d_]{2,})\s+(?P<id>[A-Z]?\d{1,3}(?:[A-Z]{1,3}|[a-z])?(?:\.\d{1,3}[a-z]?)*"
+                            r"|[IVXLC]+|[A-Z])(?![\w])")
+LETTER_NUMBER = re.compile(r"^(?P<id>[A-Z]\d{1,3}(?:\.\d{1,3})+[a-z]?|\d{1,3}[a-z]?(?:\.\d{1,3})+[a-z]?)\.?\s+\S")
+# A number printed at the start of a section's first body line, where some documents put the heading's number
+# after its title ("35.—(1) ...", "9. —(1) ...", "4. Every ..."). Accepted only when the siblings show the same
+# pattern as a run of increasing numbers, so that a body that starts with a numbered list ("1. The ...") is not one.
+BODY_NUMBER = re.compile(r"^(?P<id>\d{1,3}(?:[A-Z]{1,2}|[a-z])?)(?:\.|[—–-])(?!\s?\d)")  # not "2 - 3 weeks", "3.1 ..."
 
 
 def number_path(number: str) -> tuple[str, ...]:
@@ -127,13 +143,39 @@ def _title_number(title: str) -> tuple[str, str]:
     """A number printed at the start of an unnumbered heading's title: "Chapter 4 Storage" -> ("Chapter 4",
     "Storage"); "4.2 Storage" -> ("4.2", "Storage"); "3. Method" -> ("3", "Method"); else ("", title)."""
     t = title.strip()
-    m = TITLE_NUMBER.match(t) or PLAIN_NUMBER.match(t)
+    m = TITLE_NUMBER.match(t) or PLAIN_NUMBER.match(t) or LETTER_NUMBER.match(t)
     if m:
         return m.group("id"), t[m.end("id"):].lstrip(".:—–- ").strip()
-    m = TITLE_LABEL.match(t)
+    m = TITLE_LABEL.match(t) or LABELLED_TITLE.match(t)
     if m and m.group("word").lower() in GENERIC_DEPTH:
         return t[:m.end("id")], t[m.end("id"):].lstrip(".:—–- ").strip()
     return "", t
+
+
+def _body_line(sec: dict[str, Any]) -> str:
+    """The first line of a section's text after the line(s) that print its heading."""
+    text = str(sec.get("text") or "")
+    return text[_heading_lines_end(sec, text):].split("\n", 1)[0].strip()
+
+
+def _body_number(line: str) -> tuple[str, tuple[int, str]] | None:
+    """A heading number at the start of a body line, with a sort key: "35.—(1) ..." -> ("35", (35, ""))."""
+    m = BODY_NUMBER.match(line)
+    if not m:
+        return None
+    num = m.group("id")
+    digits = re.match(r"\d+", num).group()  # type: ignore[union-attr]
+    return num, (int(digits), num[len(digits):].lower())
+
+
+def _increasing_run(keys: Sequence[tuple[int, str]]) -> list[int]:
+    """Positions of the longest strictly increasing subsequence of `keys` (the run; what falls outside it is
+    a list number or noise)."""
+    best: list[list[int]] = []
+    for i, k in enumerate(keys):
+        cand = max((b for b in best if keys[b[-1]] < k), key=len, default=[])
+        best.append(cand + [i])
+    return max(best, key=len, default=[])
 
 
 @dataclass
@@ -151,6 +193,11 @@ def mentions(text: str) -> list[Mention]:
     for m in MENTION.finditer(text):
         label = (m.group("inner") or m.group("label") or m.group("label3") or "").rstrip(".").lower() or None
         num = m.group("num") or m.group("num2") or m.group("num3")
+        if m.group("label") and not m.group("inner") and len(m.group("label")) == 1 and m.group("label").isalpha() \
+                and m.end("label") == m.start("num") and m.group("num")[:1].isdigit() and "." in num:
+            label, num = None, m.group("label") + num  # "S1.1(1)": a letter-prefixed number, not the label "s"; "s3" stays
+        if label is None and re.fullmatch(r"[A-Z]\d+(?:[A-Z]{1,3}|[a-z])?", num):
+            continue  # a bare "A4", "Q3" or "B12" in prose is not a citation; with a label word or a dot it is
         p = number_path(num)
         if p:
             out.append(Mention(label, num, p, m.start(), m.end()))
@@ -197,6 +244,7 @@ class SectionIndex:
         self.by_path: dict[tuple[str, ...], list[int]] = {}
         self.label_depth: dict[str, dict[int, int]] = {}
         self.children: dict[int | None, list[int]] = {}
+        heads: dict[int, tuple[str, str]] = {}  # index -> (number, title), the number recovered from the title if need be
         for i, s in enumerate(secs):
             flags = s.get("flags") or []
             if "doc_title" in flags or "front_matter" in flags:
@@ -205,6 +253,10 @@ class SectionIndex:
             title = str(s.get("title") or "").strip()
             if not number:
                 number, title = _title_number(title)
+            heads[i] = (number, title)
+        self._body_numbers(secs, heads)
+        for i, (number, title) in heads.items():
+            s = secs[i]
             e = _Entry(i, number, title, _label_word(number, title), s.get("parent"), number_path(number),
                        text=str(s.get("text") or ""))
             par = self.entries.get(e.parent) if e.parent is not None else None
@@ -225,6 +277,40 @@ class SectionIndex:
                     d[len(e.full)] = d.get(len(e.full), 0) + 1
         self.titles = [(i, e.title, fold(e.title)) for i, e in self.entries.items() if e.title]
         self.title_words = {i: len(e.title.split()) for i, e in self.entries.items()}
+
+    @staticmethod
+    def _body_numbers(secs: Sequence[dict[str, Any]], heads: dict[int, tuple[str, str]]) -> None:
+        """Recover the number of a heading that prints it after the title, at the start of the first body line
+        ("Training" / "24.—(1) A person must ..."): among the siblings that have no number, the ones whose body
+        starts with a number are a run when the numbers increase along the document; the run needs two or more
+        members and at least half of those siblings. Lists ("1. The ...") in a few bodies are not a run."""
+        groups: dict[Any, list[int]] = {}
+        for i, (number, _title) in heads.items():
+            if not number:
+                groups.setdefault(secs[i].get("parent"), []).append(i)
+        for members in groups.values():
+            found = []
+            for i in members:
+                bn = _body_number(_body_line(secs[i]))
+                if bn:
+                    found.append((i, bn[0], bn[1]))
+            run = _increasing_run([f[2] for f in found])
+            if len(run) >= 2 and 2 * len(run) >= len(members):
+                for k in run:
+                    i, num, _key = found[k]
+                    heads[i] = (num, heads[i][1])
+
+    def number_of(self, i: int) -> str:
+        """The number of section `i` as the lookup sees it: the stored number, or else the one recovered from
+        its heading ("Article 7b Monitoring" -> "Article 7b"; a title-only heading whose body starts "35.—(1)"
+        -> "35"); "" for the document title, front matter and headings with no number."""
+        e = self.entries.get(i)
+        return e.number if e is not None else ""
+
+    def title_of(self, i: int) -> str:
+        """The title of section `i` without a number recovered from it ("Article 7b Monitoring" -> "Monitoring")."""
+        e = self.entries.get(i)
+        return e.title if e is not None else ""
 
     # ---- tables
 
@@ -303,17 +389,57 @@ class SectionIndex:
                 ids, step = inside, "context"
         return ids, step
 
+    def _unique(self, m: Mention) -> int | None:
+        """The one section a mention names on its own, or None."""
+        c = self.exact(m.num) or self.path(m.path)
+        if len(c) > 1:
+            c, _how = self._narrow(c, m, None)
+        return c[0] if len(c) == 1 else None
+
     def _context(self, ms: list[Mention], skip: set[int]) -> int | None:
         """The section an earlier mention names uniquely (a context such as "In article 2: ...")."""
         for k, m in enumerate(ms):
-            if k in skip:
-                continue
-            c = self.exact(m.num) or self.path(m.path)
-            if len(c) > 1:
-                c, _how = self._narrow(c, m, None)
-            if len(c) == 1:
-                return c[0]
+            if k not in skip:
+                c = self._unique(m)
+                if c is not None:
+                    return c
         return None
+
+    def _scope(self, ms: list[Mention], linked: int) -> tuple[int | None, tuple[str, ...], Mention | None]:
+        """The scope an "of" chain names, read from the outer end inward: in "clause (1) of section 8" the
+        chain `ms` is [(1), 8] and the scope is section 8; in "(e) of (1) of 8" it is still 8, and "(1)", not a
+        stored section under 8, is the inner path the citation continues with. `linked` is how many leading
+        mentions are joined by "of". Returns (section or None, inner path, the mention carried by several
+        sections when that is why there is no scope)."""
+        base: int | None = None
+        k = linked
+        while k > 0 and base is None:
+            k -= 1
+            base = self._unique(ms[k])
+            if base is None:
+                several = self.exact(ms[k].num) or self.path(ms[k].path)
+                if several:
+                    # the outer end is carried by several sections: a unique inner link under one of them decides,
+                    # otherwise the caller reports that ambiguity rather than falling back to a bare inner number
+                    c = self._unique(ms[k - 1]) if k > 0 else None
+                    if c is not None and any(self.under(c, s) for s in several):
+                        base, k = c, k - 1
+                    else:
+                        return None, (), ms[k]
+        if base is None:
+            return self._context(ms, set()), (), None
+        inner: tuple[str, ...] = ()
+        for m in reversed(ms[:k]):
+            ids = self.path(self.entries[base].full + inner + m.path)
+            if len(ids) == 1:
+                base, inner = ids[0], ()
+                continue
+            c = self._unique(m)
+            if c is not None and self.under(c, base):
+                base, inner = c, ()
+            else:
+                inner = inner + m.path
+        return base, inner, None
 
     def _find(self, instr: str, ctx_ms: list[Mention]) -> _Found:
         ms = mentions(instr)
@@ -337,14 +463,25 @@ class SectionIndex:
         # "Division 3 of Part 2", "paragraph 2 in Schedule 1": the second number is the context, not a deeper part
         scoped = [k for k in range(1, len(cands)) if OF.fullmatch(instr[cands[k - 1].end:cands[k].start])]
         chain = cands[:scoped[0]] if scoped else cands
-        scope = self._context(cands[scoped[0]:], set()) if scoped else None
+        scope, inner = (None, ())
+        if scoped:
+            # "(e) of (1) of section 8": the mentions joined by "of" are read from the outer end inward
+            linked = next((n for n in range(len(scoped)) if scoped[n] != scoped[0] + n), len(scoped))
+            scope, inner, amb = self._scope(cands[scoped[0]:], linked)
+            if scope is None and amb is not None:
+                # a link of the chain is carried by several sections: report that, not the bare inner "(1)"
+                at = next(k for k, m in enumerate(cands) if m is amb)
+                between = [cands[k] for k in range(at - 1, scoped[0] - 1, -1)]  # outer to inner
+                rem = tuple(c for m in between + chain for c in m.path)
+                return self._finish(self.exact(amb.num) or self.path(amb.path), "parent", rem, amb, all_ms,
+                                    {all_ms.index(m) for m in [amb, *between, *chain]})
         if scope is not None:
             # "paragraph 2 of section 2.1": the number is read under its scope first
             for b in chain:
-                full = self.entries[scope].full + b.path
+                full = self.entries[scope].full + inner + b.path
                 if self.path(full):
                     return self._finish(self.path(full), "exact", (), b, all_ms, {all_ms.index(b)})
-            ids_s, rem_s = self.parent_fallback(self.entries[scope].full + chain[0].path)
+            ids_s, rem_s = self.parent_fallback(self.entries[scope].full + inner + chain[0].path)
             if ids_s == [scope] and rem_s:
                 return self._finish(ids_s, "parent", rem_s, chain[0], all_ms, {all_ms.index(chain[0])})
         for b in chain[1:]:
@@ -512,10 +649,13 @@ class SectionIndex:
                                extra=found.ids + found.extra, used_end=found.used_end, number=found.number)
         out: Lookup = {"sections": list(found.ids), "step": found.step, "number": found.number, "remainder": "",
                        "remainder_start": None, "remainder_end": None,
-                       "candidates": self.rank(instruction, found, limit), "note": found.note}
+                       "candidates": self.rank(instruction, found, limit), "note": found.note,
+                       "section_number": "", "section_title": ""}
         if len(found.ids) == 1:
+            e = self.entries[found.ids[0]]
+            out["section_number"], out["section_title"] = e.number, e.title
             out["remainder"], out["remainder_start"], out["remainder_end"] = self._remainder(
-                instruction, self.entries[found.ids[0]], found.remainder, found.used_end)
+                instruction, e, found.remainder, found.used_end)
         return out
 
     def candidate(self, i: int) -> dict[str, Any]:
@@ -574,7 +714,8 @@ def lookup_section(sections: Sequence[dict[str, Any]], instruction: str, context
     """The stored section an instruction refers to (`Lookup`).
 
     `sections` are section dicts as in `SectionTree.sections` or `to_dict(text=True)`; `text` (the section's
-    own text) is needed only for the remainder span. The instruction cites a part by number ("Refer to
+    own text) is needed for the remainder span and for numbers recovered from the first body line (below), not
+    for the rest. The instruction cites a part by number ("Refer to
     section 2.2.4.1(b) paragraph 3", "In chapter 2: see item 4", "sec. 3A", "§4(b)") or by title ("Check the
     'Storage conditions' section"). `context` is text that sets the scope but is not the citation (the heading
     the instruction sits under, "Within part 2"); its numbers narrow the choice and are never the answer.
@@ -591,5 +732,18 @@ def lookup_section(sections: Sequence[dict[str, Any]], instruction: str, context
     section's index or None. Any callable will do (a model call, a prompt to the user); the library does not
     call its own model settings here, so that the lookup stays free and deterministic by default.
     `limit` caps `candidates`. For a tree, build the index once with `SectionIndex` or use
-    `SectionTree.lookup`, which keeps it."""
+    `SectionTree.lookup`, which keeps it.
+
+    When a section's `number` is empty but its heading carries one elsewhere, the lookup reads it from there
+    (lookup side only; the tree is not changed): the start of the title ("Article 7b Monitoring" is 7b, "S1.3.1
+    Scope" is S1.3.1) or the start of the first body line when the siblings show the same run of numbers
+    ("35.—(1) ..."). The result's `section_number` and `section_title` report the found section as the lookup
+    sees it; `section_numbers` gives the same for every section."""
     return SectionIndex(sections).lookup(instruction, context, choose=choose, limit=limit)
+
+
+def section_numbers(sections: Sequence[dict[str, Any]]) -> list[str]:
+    """Each section's number as the lookup sees it, in order: the stored `number`, or else the one recovered from
+    the heading's title or first body line (`SectionIndex.number_of`); "" where there is none."""
+    index = SectionIndex(sections)
+    return [index.number_of(i) for i in range(len(sections))]

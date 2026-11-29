@@ -29,6 +29,17 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   against 0.920 (0.903 to 0.934) for a Claude Haiku 5.5 call over the whole section list; with the
   callable answering the few open cases, 0.994; 154 Haiku-written instructions 0.974 against 0.942. On
   F178's earlier held-out set, where the two weak-spot fixes were found, 0.990 (not held out for them).
+  - Three weak spots found on real instructions over public long documents (research finding F189) are
+    fixed, all general: letter-prefixed numbers ("S1.3.1", "A1.2", "B12") are read as numbers; a chain
+    joined by "of" is read from the outer end inward ("item (e) of clause (1) of section 8" is 8, then
+    (1), then (e)); and when a section's `number` is empty the lookup recovers one its heading carries
+    elsewhere, from the start of the title ("Article 7b Monitoring" is 7b, found before the parent 7)
+    or from the start of the first body line when the siblings show the same run of increasing numbers
+    ("Training" / "24.—(1) ..."; a body that starts with a numbered list is not one). Lookup side only:
+    the tree does not change. `Lookup` gains `section_number` and `section_title` (the found section as
+    the lookup sees it) and `section_numbers(sections)` gives that number for every section. On F179's
+    fresh and development sets no answer changed (0.992 and 0.996); on F189's labelled sample, a
+    development check since the fixes were designed from it, the right section rose from 0.641 to 0.884.
 
 ## 0.1.13 (2026-11-29)
 

@@ -448,8 +448,18 @@ matched by name: the document's own headings say which word names which depth, s
 paragraph 2" is 3.2 in a document numbered that way, and "Division 3" is not "section 3". A number
 that several sections carry is narrowed by the stated context ("Under Schedule 2, paragraph 2";
 "Division 3 of Part 2") and by the depth and label of the heading; a number unique in the document
-wins outright. A reference with no number is found by its title. Rules only, no model, the same
+wins outright. A chain joined by "of" is read from the outer end inward ("item (e) of clause (1)
+of section 8" is section 8, then (1), then (e)), and letter-prefixed numbers ("S1.3.1", "A1.2")
+are numbers. A reference with no number is found by its title. Rules only, no model, the same
 result every time.
+
+When a section's `number` is empty but its heading carries one elsewhere, the lookup reads it from
+there without changing the tree: the start of the title ("Article 7b Monitoring" is 7b, so a citation
+of 7b lands on it rather than on its parent 7) or the start of the first body line in documents that
+print the number after the title ("Training" / "24.—(1) A person must ..."), accepted only when the
+sibling sections show the same run of increasing numbers, so a body that starts with a numbered list
+is not read as one. The result's `section_number` and `section_title` report the found section as the
+lookup sees it, and `section_anything.section_numbers(sections)` gives that number for every section.
 
 ```python
 tree = section_anything.section("handbook.pdf")
@@ -466,7 +476,8 @@ tree.lookup("See paragraph 2.", context="Schedule 2")       # the context scopes
 The result (`section_anything.Lookup`) carries `sections` (one index; several when the step is
 ``ambiguous``; none when ``none``), `step` (``exact``, ``parent``, ``context``, ``title``,
 ``choice``, ``fallback``, ``ambiguous`` or ``none``), the cited `number`, the `remainder` with its
-span in the section's own text, ranked `candidates` (up to `limit`, default 15) and a `note`. What
+span in the section's own text, ranked `candidates` (up to `limit`, default 15), a `note`, and the
+found section's `section_number` and `section_title` as the lookup sees them. What
 is still ambiguous is returned as candidates rather than guessed. An optional `choose(instruction,
 candidates)` callable is called with the few candidates when the rules leave several, and with
 every section when they find none, and returns a section index or None: the place for a model call
