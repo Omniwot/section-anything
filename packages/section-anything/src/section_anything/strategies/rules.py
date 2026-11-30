@@ -26,6 +26,20 @@ NUMBERING = re.compile(
     r"|[A-Z]\.)\s+(?=\S)",
     re.I,
 )
+# In a document set in one type (`_plain_type`), where numbers are a heading's only mark, Free also reads a lettered
+# section number ("A.1", "C.2.4"), a label with a dotted number ("Appendix B.3") and a multi-level number closed by a
+# colon ("2.1.4:"). Other documents set such headings in their own type; Quick check's candidates keep `NUMBERING`.
+NUMBERING_STRICT = re.compile(
+    r"^(?P<num>(?:chapter|part|section|appendix|article|annex|unit|lesson)\s+[\dA-Z]+(?:\.\d+)*[.:]?"
+    r"|\d+(?:\.\d+)+:"
+    r"|\d+(?:\.\d+)*\.?"
+    r"|[A-Z](?:\.(?:0|[1-9]\d?))+\.?"
+    r"|[IVXLC]+\."
+    r"|[A-Z]\.)\s+(?=\S)",
+    re.I,
+)
+# A lettered section number: an appendix's ("B.3", "C.2.4."); its parts are small, unlike a standard's name ("Q.931").
+LETTERED = re.compile(r"[A-Z](?:\.(?:0|[1-9]\d?))+\.?")
 CAPTION = re.compile(r"^(fig(ure)?|table|chart|exhibit|source|note)s?\b[\s.:]*\d", re.I)
 # Run-in labels of maths environments ("Definition II.1.", "Lemma 3", "Proof."), set in bold
 # like headings but never sections.
@@ -785,6 +799,7 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
     toc = toc_of(ext).lines
     labels = set() if loose else _labels(ext, body)
     plain = set() if loose else _plain_numbered(ext)  # a plain-type document's top-level numbered headings
+    plain_doc = not loose and _plain_type(ext)
     hints = hints_of(ext)
     bump = 0.4 if loose else 0.8
     out: list[tuple[Line, str]] = []
@@ -860,7 +875,7 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
         if len(text.strip()) <= 2 and _vertical(ext, ln):
             continue
         index_letter = bool(re.fullmatch(r"[A-Z]", text.strip())) and ln.bold and ln.size >= body + 1.0
-        m = NUMBERING.match(text)
+        m = (NUMBERING_STRICT if plain_doc else NUMBERING).match(text)
         if not index_letter and not bare_label and (
             letters < (2 if loose else 3) or (not loose and _few_letters(text, m))
         ):
@@ -878,7 +893,7 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
                 # on in lower case: "section 4 (soliciting murder)" in a list of offences and "Part 7 of the
                 # Sentencing Code" wrapped from a sentence are references.
                 label = bool(re.match(r"[A-Z][A-Za-z]{2,}", num)) and not text[m.end():].lstrip()[:1].islower()
-                numbered = bool(re.match(r"\d+\.\d+", num) or label or ln.i in plain)
+                numbered = bool(re.match(r"\d+\.\d+|[A-Z]\.\d", num) or label or ln.i in plain)
                 numbered = numbered and not text.rstrip().endswith((".", "?", ":")) and (
                     not _numbered_paragraph(ext, ln, words) or _plain_wrapped(ext, ln))
                 # In a document set in one type a heading stands apart; a numbered line packed between others is a
@@ -1398,6 +1413,24 @@ def _known_depths(heads: list[tuple[Line, str]], body: float,
 _ROMAN = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100}
 
 
+# Lettered numbers ("B.3") take places after every plain number: letter A is LETTER_BASE.
+LETTER_BASE = 10_000
+APPENDIX_LETTER = re.compile(r"(?:appendix|annex)\s+([A-Z])\.?:?$", re.I)
+
+
+def _number_path(num: str) -> tuple[int, ...] | None:
+    """A heading's place in the running numbers from its numbering alone: (3, 2) for "3.2", (LETTER_BASE + 1, 3) for
+    the lettered "B.3" (an appendix's numbers, after the body's), None for any other numbering. A colon closing the number
+    ("2.1.4:") is read past."""
+    num = num.rstrip(":")
+    if SECTION_NUMBER_ONLY.fullmatch(num):
+        return tuple(int(x) for x in num.rstrip(".").split("."))
+    if LETTERED.fullmatch(num):
+        head, *rest = num.rstrip(".").split(".")
+        return (LETTER_BASE + ord(head.upper()) - ord("A"), *(int(x) for x in rest))
+    return None
+
+
 def _label_number(num: str) -> tuple[str, int] | None:
     """("chapter", 3) for a heading numbered "Chapter 3" or "CHAPTER III"; None for any other numbering and for
     annexes, schedules and appendices, which stand outside a document's running section numbers."""
@@ -1437,10 +1470,11 @@ def _numbering_spine(nums: list[str], sizes: list[float] | None = None) -> list[
     next section read out of order (two columns), where a list item is set smaller. A labeled heading ("Chapter 3") takes the place (3,)
     when the multi-level numbers under it start with its number ("3.1"), provided the document's headings of
     that kind do so twice or more and at least half of the times a multi-level number follows them: the label
-    is then the numbering's top level."""
+    is then the numbering's top level. A lettered number ("B.3", an appendix's) has its place after the plain ones
+    (`_number_path`), and "Appendix B" takes the place of its letter on the same terms as a labeled heading."""
     paths: list[tuple[int, ...] | None] = []
     for num in nums:
-        paths.append(tuple(int(x) for x in num.rstrip(".").split(".")) if SECTION_NUMBER_ONLY.fullmatch(num) else None)
+        paths.append(_number_path(num))
     deep = [i for i, p in enumerate(paths) if p is not None and len(p) >= 2]
     labels = {i: lab for i, num in enumerate(nums) if paths[i] is None and (lab := _label_number(num))}
     checked: dict[str, list[tuple[int, bool]]] = defaultdict(list)
@@ -1456,6 +1490,19 @@ def _numbering_spine(nums: list[str], sizes: list[float] | None = None) -> list[
         if len(good) >= 2 and 2 * len(good) >= len(seen):
             for i in good:
                 paths[i] = (labels[i][1],)
+    # Likewise "Appendix B" takes the place (LETTER_BASE + 1,) when the lettered numbers under it start with its letter.
+    letters = {i: LETTER_BASE + ord(m.group(1).upper()) - ord("A") for i, num in enumerate(nums)
+               if paths[i] is None and (m := APPENDIX_LETTER.match(num.strip()))}
+    seen_letters: list[tuple[int, bool]] = []
+    for i, code in letters.items():
+        nxt = next((j for j in range(i + 1, len(nums)) if j in letters or (paths[j] is not None and len(paths[j]) >= 2)),
+                   None)
+        if nxt is not None and nxt not in letters:
+            seen_letters.append((i, paths[nxt][0] == code))
+    good = [i for i, ok in seen_letters if ok]
+    if len(good) >= 2 and 2 * len(good) >= len(seen_letters):
+        for i in good:
+            paths[i] = (letters[i],)
     out = list(paths)
     for i, p in enumerate(paths):
         if p is None or len(p) != 1:

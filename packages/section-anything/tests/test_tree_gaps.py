@@ -241,3 +241,20 @@ def test_a_label_heading_keeps_its_own_number_over_a_numbered_paragraph():
     _raw, secs, _m = asyncio.run(pipeline.run(ext, "rules", "", 0.0))
     heads = [(s["number"], s["title"]) for s in secs if s["title"].startswith("Section")]
     assert heads == [("", "Section 12"), ("", "Section 13")], heads
+
+
+def test_a_document_in_one_type_reads_lettered_and_colon_numbers(tmp_path):
+    """Appendix numbers ("A.1.", "A.2.") and a number closed by a colon ("4.1:") mark headings in a document set in one
+    type; an appendix's lettered sections nest under it."""
+    doc = _plain_document()
+    doc[1] += ["", "5.1:  Status Call", ""] + _paragraph(2)
+    doc.append(["Specification 4711           Widget Status Protocol           June 2026", "", "",
+                "Appendix A.  Sample Reports", ""] + _paragraph(0) + ["", "A.1.  Short Report", ""] + _paragraph(1)
+               + ["", "A.2.  Long Report", ""] + _paragraph(2) + ["", "Appendix B.  Field Codes", ""] + _paragraph(3)
+               + ["", "B.1.  Reading Codes", ""] + _paragraph(0) + ["", "B.2.  Alarm Codes", ""] + _paragraph(1))
+    pdf = write_text_pdf(tmp_path / "plain.pdf", doc)
+    secs = {s["number"]: s for s in section(pdf, mode="free").sections if s["number"]}
+    assert secs["5.1:"]["title"] == "Status Call"
+    assert [secs[n]["title"] for n in ("A.1.", "A.2.", "B.1.", "B.2.")] == [
+        "Short Report", "Long Report", "Reading Codes", "Alarm Codes"]
+    assert secs["A.1."]["level"] > secs["Appendix A."]["level"] and secs["B.2."]["level"] > secs["Appendix B."]["level"]
