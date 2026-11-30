@@ -365,7 +365,9 @@ def _zone_heads(ext: Extraction, body: float, heights: dict[int, tuple[float, fl
     Preliminary", "Section 16A", "CHAPTER 4. OPTIMIZATION OF ..."): the same words, section numbers masked, in the top
     or bottom margin zone of three or more pages, in a line no more than 1 pt over the body size and not bold at body
     size or larger (a heading's style). A bare label ("Section 16A") must come back on three in ten pages: an article
-    that happens to open a few pages ("Artikel 4") is a heading. A line in the zone that repeats a heading of the
+    that happens to open a few pages ("Artikel 4") is a heading. Nor is a bare label a running head when it heads its
+    own title (a line in bold, larger type or capitals right under it) and no other page's zone repeats its text: a
+    heading set at the top of a page, below the running head. A line in the zone that repeats a heading of the
     document in a plainer style is a running head on as few as two pages; in italics, only when the heading is set
     1 pt larger (a heading set in italics at the top of a page is the heading itself)."""
     zone: dict[str, set[int]] = {}
@@ -395,7 +397,24 @@ def _zone_heads(ext: Extraction, body: float, heights: dict[int, tuple[float, fl
         return (size is not None and (not ln.italic or size >= ln.size + 1.0)
                 and len(zone[_zone_key(ln.text)]) >= 2)  # a running head comes back; a list's first entry does not
 
-    return {i for i, k in found if k in ok or (not BARE_HEAD.match(k) and copy(i))}
+    # A bare label in the zone that heads its own title is a heading at the top of a page ("Section 3" over the bold
+    # "Scope and purpose"), not a running head: its text is on no other page's zone, and the line right under it (within
+    # two and a half of its sizes) is a title set in bold, larger or capitals, not a number or another label.
+    seen: dict[str, set[int]] = {}
+    for i, _k in found:
+        seen.setdefault(" ".join(ext.lines[i].text.split()).lower(), set()).add(ext.lines[i].page)
+
+    def titled(i: int) -> bool:
+        ln = ext.lines[i]
+        nxt = ext.lines[i + 1] if i + 1 < len(ext.lines) else None
+        if nxt is None or nxt.page != ln.page or len(seen[" ".join(ln.text.split()).lower()]) > 1:
+            return False
+        t = nxt.text.strip()
+        return (0 <= ln.y0 - nxt.y1 <= 2.5 * ln.size and min(nxt.x1, ln.x1) > max(nxt.x0, ln.x0)
+                and (nxt.bold or nxt.size >= body + 0.8 or (t.isupper() and not t.endswith((".", ","))))
+                and sum(c.isalpha() for c in t) >= 3 and not NUMBER.match(t) and not BARE_HEAD.match(_zone_key(t)))
+
+    return {i for i, k in found if (k in ok and not (BARE_HEAD.match(k) and titled(i))) or (not BARE_HEAD.match(k) and copy(i))}
 
 
 def _furniture(ext: Extraction) -> set[int]:

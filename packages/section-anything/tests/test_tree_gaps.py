@@ -187,3 +187,28 @@ def test_a_document_in_one_type_leaves_packed_numbered_rows_out(tmp_path):
     assert ("6.", "Template Outline") in found
     assert not any(n.startswith("6.") and n != "6." for n, _t in found), found
 
+
+def test_a_label_heading_at_the_top_of_a_page_is_not_a_running_head():
+    """Sections that start at the top of a page put their bare label ("Section 7") in the page's top margin zone, under
+    the running head, on many pages; a label that heads its own bold title there is a heading, not a running head."""
+    lines, pos = [], 0
+
+    def add(page: int, text: str, y: float, bold: bool = False) -> None:
+        nonlocal pos
+        lines.append(Line(i=len(lines), page=page, text=text, x0=200, y0=y, x1=200 + 5.5 * len(text), y1=y + 10, size=10,
+                          bold=bold, start=pos, end=pos + len(text)))
+        pos += len(text) + 1
+
+    titles = ["Unpacking", "Mounting", "Wiring", "Power", "Zero point", "Span", "Drift", "Logging", "Alarms", "Storage"]
+    for page, title in enumerate(titles, 1):
+        top = 770 - 13 * (page % 5)  # sections start at different heights in the page's top zone
+        add(page, f"Widget Calibration Manual {page}", 800)
+        add(page, f"Section {page}", top)
+        add(page, title, top - 20, bold=True)
+        for k in range(8):
+            add(page, BODY[k % len(BODY)], top - 50 - 14 * k)
+    pages = [Page(n=n, width=595, height=842, origin_x=0, origin_y=0, rotation=0, has_text=True) for n in range(1, 11)]
+    ext = Extraction(pages, lines, "\n".join(ln.text for ln in lines))
+    _raw, secs, _m = asyncio.run(pipeline.run(ext, "rules", "", 0.0))
+    found = {(s["number"], s["title"]) for s in secs}
+    assert {(f"Section {p}", t) for p, t in enumerate(titles, 1)} <= found, found
