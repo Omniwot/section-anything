@@ -519,9 +519,13 @@ text; both caveats are in the finding.
 
 **Experimental (the API may change).** On a held-out test of 239 references taken from 9 public
 change documents that were not used during development, the lookup returned the right section with
-its printed number and title for 85.8% (95% CI 80.8% to 89.6%). A Claude Haiku 5.5 call choosing
-from the full section list scored 78.7% on the same references. That is below the 90% bar set before
-the test, hence experimental. Known misses in that test: about half are headings that `free` mode
+its printed number and title for 85.8% of them. A Claude Haiku 5.5 call choosing from the full
+section list scored 78.7% on the same references (both figures are per reference). That is below the
+90% bar set before the test, hence experimental. The 239 references cite only 102 distinct sections,
+and references to the same section mostly succeed or fail together, so they are not 239 independent
+tries: counted once per section, the lookup scores 80.8%, and, allowing for that grouping, the 95%
+interval for the 85.8% is about 78.5% to 90.9% (about 67.6% to 94.6% when each document counts as
+one unit). Known misses in that test: about half are headings that `free` mode
 merges or misses; numbers inside table items; a cited "Annex VII" matched to a "CHAPTER VII"
 heading; and letter-suffixed numbers ("11A") whose number sits in the heading's title.
 
