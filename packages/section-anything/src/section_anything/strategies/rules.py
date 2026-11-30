@@ -1665,9 +1665,11 @@ def _heading_parts(ext: Extraction, ln: Line, num: str, text: str, side: set[int
     if ABSTRACT_RUNIN.match(title):
         title = re.match(r"\W*(\w+)", title).group(1)  # "Abstract", as printed
     last = ext.lines[ln.i + text.count("\n")]
-    if not num and _style(ln, body) == (0.0, False) and _style(last, body) == (0.0, False):
+    if (not num and _style(ln, body) == (0.0, False) and _style(last, body) == (0.0, False)
+            and not LABEL_ONLY.match(_label_text(title))):
         # A schedule paragraph's own title takes the paragraph's number, printed at the margin
-        # under it; the levels above were set without it.
+        # under it; the levels above were set without it. A heading that is a label with its own
+        # number ("Section 12") does not: the number under it is its first paragraph's.
         num = _paragraph_number(ext, last, _neighbours(ext, last)[2]) or ""
         title = AMENDMENT_MARK.sub("", title)  # "[F64Human Trafficking ..." as the reader sees it
     return num, title, marker

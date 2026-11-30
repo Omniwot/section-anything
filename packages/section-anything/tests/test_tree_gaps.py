@@ -212,3 +212,32 @@ def test_a_label_heading_at_the_top_of_a_page_is_not_a_running_head():
     _raw, secs, _m = asyncio.run(pipeline.run(ext, "rules", "", 0.0))
     found = {(s["number"], s["title"]) for s in secs}
     assert {(f"Section {p}", t) for p, t in enumerate(titles, 1)} <= found, found
+
+
+def test_a_label_heading_keeps_its_own_number_over_a_numbered_paragraph():
+    """An italic label heading ("Section 12") over a paragraph whose number stands at the margin ("1."): the heading
+    keeps its own number; the "1" is its first paragraph's."""
+    lines, pos = [], 0
+
+    def add(text: str, x0: float, y: float, italic: bool = False) -> None:
+        nonlocal pos
+        lines.append(Line(i=len(lines), page=1, text=text, x0=x0, y0=y, x1=x0 + 5.0 * len(text), y1=y + 10, size=10,
+                          bold=False, italic=italic, start=pos, end=pos + len(text)))
+        pos += len(text) + 1
+
+    y = 700.0
+    for section_number in (12, 13):
+        add(f"Section {section_number}", 270, y, italic=True)
+        y -= 30
+        add("1.", 72, y)
+        add("The controller keeps one record for every sensor it polls, in the order of the poll,", 90, y)
+        for text in ("and writes the record to the log before it polls the next sensor on its list.",
+                     "A record that cannot be written is kept until the log accepts it again later."):
+            y -= 12
+            add(text, 72, y)
+        y -= 40
+    pages = [Page(n=1, width=595, height=842, origin_x=0, origin_y=0, rotation=0, has_text=True)]
+    ext = Extraction(pages, lines, "\n".join(ln.text for ln in lines))
+    _raw, secs, _m = asyncio.run(pipeline.run(ext, "rules", "", 0.0))
+    heads = [(s["number"], s["title"]) for s in secs if s["title"].startswith("Section")]
+    assert heads == [("", "Section 12"), ("", "Section 13")], heads
