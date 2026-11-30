@@ -430,3 +430,37 @@ def test_a_list_of_sections_without_page_numbers_is_not_a_set_of_headings():
     _raw, secs, _m = asyncio.run(pipeline.run(_sign_manual(True), "rules", "", 0.0))
     numbered = [s["number"] for s in secs if "4.12" in s["number"] or "4.13" in s["number"]]
     assert numbered == ["§ 4.12", "§ 4.13"], [(s["number"], s["title"]) for s in secs]
+
+
+def _wrapped_heads(first: str, second: str, body_extra: str) -> list[dict]:
+    lines, pos = [], 0
+
+    def add(text: str, y: float, bold: bool = False) -> None:
+        nonlocal pos
+        lines.append(Line(i=len(lines), page=1, text=text, x0=72, y0=y, x1=72 + 5.0 * len(text), y1=y + 10, size=10, bold=bold,
+                          start=pos, end=pos + len(text)))
+        pos += len(text) + 1
+
+    add("§ 4.11 Scope.", 700, True)
+    for j in range(3):
+        add(BODY[j], 684 - 12 * j)
+    add(body_extra, 648)
+    add(f"§ 4.12 {first}", 620, True)
+    add(second, 608, True)
+    for j in range(4):
+        add(BODY[j], 592 - 12 * j)
+    pages = [Page(n=1, width=612, height=792, origin_x=0, origin_y=0, rotation=0, has_text=True)]
+    ext = Extraction(pages, lines, "\n".join(ln.text for ln in lines))
+    return asyncio.run(pipeline.run(ext, "rules", "", 0.0))[1]
+
+
+def test_a_title_wrapped_across_a_broken_word_is_joined():
+    """A title broken inside a word at the end of a line ("calibra-" / "tion bench") is joined without the hyphen;
+    a compound the document prints whole elsewhere keeps its hyphen ("self-" / "contained" -> "self-contained")."""
+    secs = _wrapped_heads("Final check of the calibra-", "tion bench.",
+                          "The calibration bench keeps one record for every sensor of the plant.")
+    assert {s["number"]: s["title"] for s in secs}["§ 4.12"] == "Final check of the calibration bench."
+    secs = _wrapped_heads("Checks of the self-", "contained units.",
+                          "Each self-contained unit keeps one record for every sensor of the plant.")
+    assert {s["number"]: s["title"] for s in secs}["§ 4.12"] == "Checks of the self-contained units."
+

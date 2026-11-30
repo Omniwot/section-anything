@@ -1633,6 +1633,50 @@ def _last_of(ext: Extraction, first: Line, text: str, side: set[int]) -> Line:
     return ln
 
 
+def _word_forms(ext: Extraction) -> tuple[dict[str, int], dict[str, int]]:
+    """How often each word (lower case) and each hyphenated compound printed within a line ("self-contained") occurs in the
+    document's text."""
+
+    def make(ext: Extraction) -> tuple[dict[str, int], dict[str, int]]:
+        words: dict[str, int] = defaultdict(int)
+        compounds: dict[str, int] = defaultdict(int)
+        for ln in ext.lines:
+            for w in re.findall(r"[^\W\d_]+", ln.text):
+                words[w.lower()] += 1
+            for c in re.findall(r"[^\W\d_]+-[^\W\d_]+", ln.text):
+                compounds[c.lower()] += 1
+        return words, compounds
+
+    return ext.derived("word_forms", make)
+
+
+def _join_lines(ext: Extraction, parts: list[str]) -> str:
+    """The lines of a title joined with spaces, except across a word broken at the end of a line: "Administra-" / "tive"
+    becomes "Administrative", and a soft hyphen always goes. A hyphen that belongs to a compound ("self-" / "contained")
+    stays, joined without a space. Which one a hyphen is, the document says: the form it prints more often within its
+    lines ("self-contained" or "selfcontained"); when it prints neither, a hyphen before a lower-case word is a break."""
+    out = ""
+    for part in parts:
+        part = part.strip()
+        if not out or not part:
+            out = f"{out} {part}".strip()
+            continue
+        if out.endswith("\u00ad"):
+            out = out[:-1] + part
+            continue
+        a = re.search(r"([^\W\d_]+)-$", out)
+        b = re.match(r"[^\W\d_]+", part)
+        if a is None or b is None:
+            out = f"{out} {part}"
+            continue
+        words, compounds = _word_forms(ext)
+        joined = words.get((a.group(1) + b.group(0)).lower(), 0)
+        compound = compounds.get(f"{a.group(1)}-{b.group(0)}".lower(), 0)
+        broken = joined > compound or (joined == compound == 0 and b.group(0)[:1].islower())
+        out = (out[:-1] if broken else out) + part
+    return out
+
+
 def _goes_on(a: Line, b: Line) -> bool:
     """`b` is the next line of `a`'s text block: same page, about `a`'s size, set right under it."""
     return b.page == a.page and abs(b.size - a.size) <= 0.5 and 0.5 * a.size < a.y0 - b.y0 <= WRAP_LEADING * max(a.size, 1.0)
@@ -1701,7 +1745,7 @@ def _finish_title(ext: Extraction, last: Line, title: str, stop: set[int], side:
     if _plain_type(ext):
         # A document in one type: the title's wrapped lines are told from the paragraph by the space after them.
         more = _plain_continuation(ext, last, furniture_of(ext) | side, stop, WRAPPED_MAX - height)
-        return " ".join([title.rstrip(), *(ln.text.strip() for ln in more)]) if more else title
+        return _join_lines(ext, [title, *(ln.text for ln in more)]) if more else title
     if body_type(last):
         return title
     def own_line(ln: Line) -> bool:  # a line that is not part of a title before it
@@ -1719,17 +1763,17 @@ def _finish_title(ext: Extraction, last: Line, title: str, stop: set[int], side:
             break
     if not taken:
         return title
-    return " ".join([title.rstrip(), *(ln.text.strip() for ln in taken)])
+    return _join_lines(ext, [title, *(ln.text for ln in taken)])
 
 
 def _heading_parts(ext: Extraction, ln: Line, num: str, text: str, side: set[int], body: float) -> tuple[str, str, str]:
     """A merged heading (`_merge_wrapped`: first line `ln`, numbering `num`, its lines joined by "\\n") as Free
     reports it: (number, title without the number, the heading as printed for the start marker)."""
-    title = text.replace("\n", " ")
+    title = _join_lines(ext, text.split("\n"))
     marker = _printed(ext, ln, text, side)
     first, _, rest = text.partition("\n")
     if num and rest and _label_text(first) == num:
-        title = rest.replace("\n", " ")  # "T e i l 1" / "Gemeinsame Bestimmungen"
+        title = _join_lines(ext, rest.split("\n"))  # "T e i l 1" / "Gemeinsame Bestimmungen"
     elif num and title.startswith(num):
         title = title[len(num):].strip()
     if ABSTRACT_RUNIN.match(title):
