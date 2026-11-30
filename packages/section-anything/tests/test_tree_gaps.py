@@ -464,3 +464,31 @@ def test_a_title_wrapped_across_a_broken_word_is_joined():
                           "Each self-contained unit keeps one record for every sensor of the plant.")
     assert {s["number"]: s["title"] for s in secs}["§ 4.12"] == "Checks of the self-contained units."
 
+
+def test_a_number_a_later_heading_prints_is_an_entry_not_a_section():
+    """A short list of a part's sections in body type ("4.12 Calibration intervals"), too short to be found as a contents
+    list: each entry's number is printed again further on by a heading in heading type ("§ 4.12 ..." in bold), which is
+    the section; the entry is not a second one."""
+    lines, pos = [], 0
+
+    def add(text: str, y: float, bold: bool = False) -> None:
+        nonlocal pos
+        lines.append(Line(i=len(lines), page=1 + (700 - y) // 600, text=text, x0=72, y0=y, x1=72 + 5.0 * len(text),
+                          y1=y + 10, size=10, bold=bold, start=pos, end=pos + len(text)))
+        pos += len(text) + 1
+
+    add("PART 4—CALIBRATION OF SENSORS", 700, bold=True)
+    add("4.12 Calibration intervals", 680)
+    add("4.13 Reference sensors", 668)
+    add("4.14 Recording the readings", 656)
+    y = 620.0
+    for n, t in (("4.12", "Calibration intervals"), ("4.13", "Reference sensors"), ("4.14", "Recording the readings")):
+        add(f"§ {n} {t}.", y, bold=True)
+        for j in range(4):
+            add(BODY[j], y - 16 - 12 * j)
+        y -= 80
+    pages = [Page(n=1, width=612, height=792, origin_x=0, origin_y=0, rotation=0, has_text=True)]
+    ext = Extraction(pages, lines, "\n".join(ln.text for ln in lines))
+    secs = asyncio.run(pipeline.run(ext, "rules", "", 0.0))[1]
+    numbers = [s["number"] for s in secs if s["number"]]
+    assert numbers == ["§ 4.12", "§ 4.13", "§ 4.14"], [(s["number"], s["title"]) for s in secs]

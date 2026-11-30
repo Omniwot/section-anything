@@ -770,6 +770,13 @@ def _plain_numbered(ext: Extraction) -> set[int]:
     return ext.derived("plain_numbered", make)
 
 
+def _number_key(text: str) -> str:
+    """The multi-level section number that opens `text` ("4.12", "4.12.", "§ 4.12 Calibration ..."), without the
+    section sign and the closing dot, or "" when there is none."""
+    m = re.match(r"(?:§+\s*)?(\d+(?:\.\d+)+[A-Za-z]{0,3})\.?(?:\s|$)", text.strip())
+    return m.group(1) if m else ""
+
+
 def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
     """Lines that look like headings, with their numbering prefix ("" if none).
     `loose` widens recall for an LLM to filter afterwards; TOC lines are
@@ -825,6 +832,7 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
     act_title = set() if loose else _act_title(ext)
     entries = set() if loose else _reference_entries(ext) | _term_entries(ext, body) | _cover_lines(ext)
     defined: set[int] = set()  # defined terms' lines left out (their wrapped lines go with them)
+    by_number: set[int] = set()  # strict mode: lines taken for their number alone, in body type
     quote: Line | None = None  # the last line of an open quotation (`_quoted`) left out
     for ln in ext.lines:
         text = ln.text
@@ -914,6 +922,16 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
                 continue
         if styled or numbered:
             out.append((ln, m.group("num").strip() if m else ""))
+            if not loose and numbered and not styled:
+                by_number.add(ln.i)
+    if by_number:
+        # A line taken for its number alone, whose number a heading in heading type prints later ("4.12" in a list of
+        # sections, "§ 4.12" bold further on), is an entry of a contents list, not the section.
+        later: dict[str, int] = {}
+        for ln, num in out:
+            if ln.i not in by_number and (key := _number_key(num or ln.text)):
+                later[key] = ln.i
+        out = [(ln, num) for ln, num in out if not (ln.i in by_number and later.get(_number_key(num), -1) > ln.i)]
     # A split-off number, or (strict mode) a bare label, counts only when its title line is a
     # candidate too.
     kept = {ln.i for ln, _ in out if ln.i not in split}
