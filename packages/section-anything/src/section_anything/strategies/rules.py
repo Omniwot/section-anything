@@ -38,6 +38,11 @@ NUMBERING_STRICT = re.compile(
     r"|[A-Z]\.)\s+(?=\S)",
     re.I,
 )
+# A heading's number after the section sign, the way "Section 4.12" is a label and its number: "§ 4.12", or a range
+# "§§ 4.12–4.14" (a heading that covers several sections).
+SECTION_SIGN = re.compile(
+    r"(?P<num>§+\s*\d+[A-Za-z]{0,3}(?:\.\d+[A-Za-z]{0,3})*(?:\s*[–-]\s*\d+[A-Za-z]{0,3}(?:\.\d+[A-Za-z]{0,3})*)?\.?)"
+    r"(?:\s+|$)")
 # A lettered section number: an appendix's ("B.3", "C.2.4."); its parts are small, unlike a standard's name ("Q.931").
 LETTERED = re.compile(r"[A-Z](?:\.(?:0|[1-9]\d?))+\.?")
 CAPTION = re.compile(r"^(fig(ure)?|table|chart|exhibit|source|note)s?\b[\s.:]*\d", re.I)
@@ -123,13 +128,15 @@ SECTION_NUMBER = re.compile(r"[1-9]\d{0,2}(?:\.(?:0|[1-9]\d{0,2}))+")
 def _few_letters(text: str, m: re.Match | None) -> bool:
     """Fewer letters than other characters: bold maths ("A, B", "ad∗"), figures, codes. A multi-level
     section number does not count against a capitalised title: "13.3.11 Hint" and "10.3 AVCs – JPS
-    2015" are headings whose number is longer than their title. A plain number does ("31 March 2024
-    £ million", "4 GeV2"), and so does a decimal ("0.040 Gyr", a figure's label) or a lower-case title
-    ("2.5 µm, giving ...")."""
+    2015" are headings whose number is longer than their title, and so is a number after the section sign
+    ("§§ 4.21–4.22 [Reserved]"). A plain number does ("31 March 2024 £ million", "4 GeV2"), and so does a
+    decimal ("0.040 Gyr", a figure's label) or a lower-case title ("2.5 µm, giving ...")."""
     if m is not None and SECTION_NUMBER.fullmatch(m.group("num").rstrip(".")):
         title = text[m.end():].strip()
         if title[:1].isupper():
             text = title
+    elif m is None and (sign := SECTION_SIGN.match(text.strip())):
+        text = text.strip()[sign.end():]
     return sum(c.isalpha() for c in text) < 0.5 * len(text.replace(" ", ""))
 
 
@@ -1109,6 +1116,15 @@ def _printed(ext: Extraction, first: Line, text: str, side: set[int]) -> str:
     return " ".join(parts)
 
 
+def _opens_section(text: str) -> bool:
+    """`text` opens with a number after the section sign and then a title, or nothing ("§ 4.13 Spare sensors.",
+    "§ 12"), not with a reference to a section's paragraph in running text ("§ 4.13 (b) and (c); and")."""
+    text = text.strip()
+    m = SECTION_SIGN.match(text)
+    rest = text[m.end():] if m else ""
+    return m is not None and not (rest[:1] == "(" or rest[:1].islower())
+
+
 def _merge_wrapped(cands: list[tuple[Line, str]], hints: DoclingHints | None = None,
                    side: set[int] = frozenset(), ext: Extraction | None = None) -> list[tuple[Line, str, str]]:
     """Join a heading that wraps onto a second line with the same style, and a
@@ -1125,6 +1141,9 @@ def _merge_wrapped(cands: list[tuple[Line, str]], hints: DoclingHints | None = N
     merged: list[tuple[Line, str, str]] = []
     last: Line | None = None  # the last line joined into merged[-1]
     for ln, num in cands:
+        # A line that opens with its number after the section sign ("§ 4.13 Spare sensors.") starts a heading of its
+        # own, as a numbered line does: it is not a wrapped line of the heading above it ("§§ 4.11–4.12 [Reserved]").
+        own = bool(num) or _opens_section(ln.text)
         if merged and last is not None:
             prev, pnum, ptext = merged[-1]
             if read_first.get(last.i) == (ln.i, prev.i) and not num:
@@ -1132,13 +1151,13 @@ def _merge_wrapped(cands: list[tuple[Line, str]], hints: DoclingHints | None = N
                 last = None  # label and title make the whole heading
                 continue
             next_line = ln.i > last.i and all(j in side for j in range(last.i + 1, ln.i)) and ln.page == prev.page
-            if next_line and not num and ln.i not in starts and ln.size == last.size and ln.bold == last.bold and (
+            if next_line and not own and ln.i not in starts and ln.size == last.size and ln.bold == last.bold and (
                     hints is None or hints.same_item(last.i, ln.i)) and not (
                     last.italic != ln.italic and LABEL_ONLY.match(_label_text(ln.text))):
                 merged[-1] = (prev, pnum, ptext + "\n" + ln.text)
                 last = ln
                 continue
-            if (next_line and not num and "\n" not in ptext and LABEL_ONLY.match(_label_text(ptext))
+            if (next_line and not own and "\n" not in ptext and LABEL_ONLY.match(_label_text(ptext))
                     and not LABEL_ONLY.match(_label_text(ln.text))):
                 merged[-1] = (prev, _label_text(ptext), ptext + "\n" + ln.text)
                 last = ln
@@ -1713,6 +1732,8 @@ def _heading_parts(ext: Extraction, ln: Line, num: str, text: str, side: set[int
         title = title[len(num):].strip()
     if ABSTRACT_RUNIN.match(title):
         title = re.match(r"\W*(\w+)", title).group(1)  # "Abstract", as printed
+    if not num and (m := SECTION_SIGN.match(title)):
+        num, title = m.group("num"), title[m.end():].strip()  # "§ 4.12 Calibration intervals."
     last = ext.lines[ln.i + text.count("\n")]
     if (not num and _style(ln, body) == (0.0, False) and _style(last, body) == (0.0, False)
             and not LABEL_ONLY.match(_label_text(title))):

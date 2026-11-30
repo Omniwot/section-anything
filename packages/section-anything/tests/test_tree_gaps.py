@@ -361,3 +361,65 @@ def test_a_title_of_three_lines_under_its_label_is_kept_whole():
     _raw, secs, _m = asyncio.run(pipeline.run(ext, "rules", "", 0.0))
     found = {s["number"]: s["title"] for s in secs}
     assert found["Section 9"] == " ".join(title), found
+
+
+def _sign_manual(with_list: bool) -> Extraction:
+    """A manual whose sections are headed "§ 4.11 Scope of the checks." in bold at body size, optionally after a list of
+    its sections in small type without page numbers (a wrapped entry ends without a full stop); a range of sections
+    with no text ("§§ 4.27–4.28 [Reserved]") stands right above a heading, and the last title wraps onto a reference
+    ("§ 4.13 (b) and (c).")."""
+    lines, pos = [], 0
+
+    def add(page: int, text: str, y: float, size: float = 10, bold: bool = False, x0: float = 72) -> None:
+        nonlocal pos
+        lines.append(Line(i=len(lines), page=page, text=text, x0=x0, y0=y, x1=x0 + 0.5 * size * len(text), y1=y + size,
+                          size=size, bold=bold, start=pos, end=pos + len(text)))
+        pos += len(text) + 1
+
+    titles = ["Scope of the checks", "Calibration intervals", "Reference sensors and their", "Recording the readings",
+              "Drift limits", "Repairs after a failed check", "Spare parts", "Storage of the reference sensors", "Training",
+              "Records kept by the operator", "Checks after a power failure", "Sensor heads", "Cables and plugs",
+              "Software versions", "Seals and covers", "Reports to the manufacturer"]
+    heads = [(f"4.{11 + k}", t) for k, t in enumerate(titles)]
+    y, page = 700.0, 1
+    add(1, "PART 4—CALIBRATION OF SENSORS", y, 12, True)
+    if with_list:
+        add(1, "Sec.", y - 20, 8)
+        for k, (n, t) in enumerate(heads):
+            add(1, f"{n} {t}", y - 30 - 9 * k, 8)
+        y -= 200
+    for n, t in heads:
+        if y < 200:
+            page, y = page + 1, 700.0
+        add(page, f"§ {n} {t}{'' if t.endswith('their') else '.'}", y, 10, True)
+        if t.endswith("their"):
+            add(page, "storage.", y - 12, 10, True)
+            y -= 12
+        for j in range(6):
+            add(page, BODY[j % len(BODY)], y - 16 - 12 * j)
+        y -= 95
+    if y < 200:
+        page, y = page + 1, 700.0
+    add(page, "§§ 4.27–4.28 [Reserved]", y, 10, True)
+    add(page, "§ 4.29 Spare sensors.", y - 12, 10, True)
+    for j in range(4):
+        add(page, BODY[j % len(BODY)], y - 28 - 12 * j)
+    add(page, "§ 4.30 Checks of the sensors listed in", y - 90, 10, True)
+    add(page, "§ 4.13 (b) and (c).", y - 102, 10, True)
+    for j in range(4):
+        add(page, BODY[j % len(BODY)], y - 118 - 12 * j)
+    pages = [Page(n=n, width=612, height=792, origin_x=0, origin_y=0, rotation=0, has_text=True) for n in range(1, page + 1)]
+    return Extraction(pages, lines, "\n".join(ln.text for ln in lines))
+
+
+def test_a_heading_after_the_section_sign_has_its_number():
+    """"§ 4.12 Calibration intervals." is numbered like "Section 4.12 ...": the sign and the number are the number, and a
+    range "§§ 4.27–4.28" is one too; the heading right under the range starts a section of its own, not a wrapped line
+    of the range's title; a title that wraps onto a reference to a paragraph ("§ 4.13 (b) and (c).") keeps it."""
+    _raw, secs, _m = asyncio.run(pipeline.run(_sign_manual(False), "rules", "", 0.0))
+    found = {s["number"]: s["title"] for s in secs}
+    assert found["§ 4.12"] == "Calibration intervals." and found["§ 4.19"] == "Training."
+    assert found["§§ 4.27–4.28"] == "[Reserved]" and found["§ 4.29"] == "Spare sensors.", found
+    assert found["§ 4.30"] == "Checks of the sensors listed in § 4.13 (b) and (c)."
+    assert found["§ 4.13"] == "Reference sensors and their storage."
+

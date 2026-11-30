@@ -45,10 +45,12 @@ TOC_TITLE = re.compile(
 )
 # "Title .... 12", "Title . . . 12", "Title … 12", "Title   12"
 PAGE_REF = re.compile(r"^(?P<body>.*?\S)\s*(?P<lead>(?:\.\s?){2,}|…+|·{2,}|_{2,})?\s*(?P<page>\d{1,4}|[ivxlc]{1,7})$", re.I)
-# The number that opens a contents entry or a bookmark: a label with its number, dotted or not ("Appendix B.3"), a
-# multi-level number, closed by a colon or not ("2.1.4:"), a Roman numeral or a letter.
+# The number that opens a contents entry or a bookmark: a label with its number, dotted or not ("Appendix B.3"), the
+# section sign with its number or range ("§ 4.12", "§§ 4.12–4.14"), a multi-level number, closed by a colon or not
+# ("2.1.4:"), a Roman numeral or a letter.
 NUMBER = re.compile(
     r"^(?P<num>(?:chapter|part|section|appendix|annex|unit|lesson|module)\s+[\dA-Z]+(?:\.\d+)*[.:]?"
+    r"|§+\s*\d+[A-Za-z]{0,3}(?:\.\d+[A-Za-z]{0,3})*(?:\s*[–-]\s*\d+[A-Za-z]{0,3}(?:\.\d+[A-Za-z]{0,3})*)?\.?"
     r"|\d+(?:\.\d+)+:|\d+(?:\.\d+)*\.?|[IVXLC]+\.|[A-Z]\.)\s+(?=\S)",
     re.I,
 )
