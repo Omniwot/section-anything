@@ -663,3 +663,27 @@ def test_the_usual_depth_of_a_word_never_moves_a_citation_into_back_matter():
     assert SectionIndex(secs).depth_of("clause") == 3
     assert found(secs, "Clause 2, point (13)") == ([2], "parent")
     assert found(secs, "Annex I, Clause 2")[0] == [10]
+
+
+def test_the_section_sign_is_a_label_word_in_citations_and_in_headings():
+    """A manual whose sections print "§ 4.2 Title." with an empty number field, after a contents list that the tree keeps
+    as sections numbered "4.1", "4.2" ...: "§ 4.2(b)" is § 4.2 with the remainder (b), not "Part 4" plus "(2)" and not
+    the contents line; a cross-reference the tree kept as a heading ("§ 4.2.) See ...") is no heading."""
+    secs = [sec("Part 4", "Maintenance", 1), sec("4.1", "Scope.", 2), sec("4.2", "Lubrication.", 2), sec("4.3", "Filters.", 2),
+            sec("", "§ 4.1 Scope.", 2, "This part covers the pumps."),
+            sec("", "§ 4.2 Lubrication.", 2, "(a) Grease monthly.\n(b) Oil yearly."),
+            sec("", "§ 4.2.) See the chart below for grades.", 3), sec("", "§ 4.3 Filters.", 2, "(a) Replace yearly.")]
+    assert section_numbers(secs) == ["Part 4", "4.1", "4.2", "4.3", "§ 4.1", "§ 4.2", "", "§ 4.3"]
+    assert SectionIndex(secs).title_of(5) == "Lubrication."
+    r = lookup_section(secs, "§ 4.2(b)")
+    assert (r["sections"], r["step"], r["remainder"], r["section_number"]) == ([5], "parent", "(b)", "§ 4.2")
+    assert secs[5]["text"][r["remainder_start"]:r["remainder_end"]] == "(b)"
+    assert found(secs, "§ 4.2") == ([5], "exact")
+    assert found(secs, "§4.3(a)") == ([7], "parent")
+    assert found(secs, "§§ 4.2 and 4.3") == ([5], "exact")
+    assert found(secs, "Section 4.1") == ([4], "exact")
+    # the same when the number field already holds the sign
+    stored = [dict(s) for s in secs]
+    stored[5] = sec("§ 4.2", "Lubrication.", 2, "(a) Grease monthly.\n(b) Oil yearly.")
+    assert found(stored, "§ 4.2(b)") == ([5], "parent")
+    assert found(stored, "§ 4.2") == ([5], "exact")

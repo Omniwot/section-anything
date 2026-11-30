@@ -102,6 +102,12 @@ DOTTED_TITLE = re.compile(r"^(?P<id>(?:[A-Z]|\d{1,3})(?:\.\d{1,3})+)[.:]?\s+\S")
 LABELLED_TITLE = re.compile(r"^(?P<word>[^\W\d_]{2,})\s+(?P<id>[A-Z]?\d{1,3}(?:[A-Z]{1,3}|(?!(?:st|nd|rd|th)(?![a-z]))[a-z]{1,2})?"
                             r"(?:\.\d{1,3}[a-z]?)*|[A-Z](?:\.\d{1,3})+|[IVXLC]+|[A-Z])(?![\w])")
 LETTER_NUMBER = re.compile(r"^(?P<id>[A-Z]\d{1,3}(?:\.\d{1,3})+[a-z]?|\d{1,3}[a-z]?(?:\.\d{1,3})+[a-z]?)\.?\s+\S")
+# A heading that opens with the section sign: "§ 68.8 Definitions.", "§1767.10 Scope", "§§ 4.2-4.3 Forms". The sign is a
+# label word ("section"), the rest the number, which may be long ("1767.10") or lettered ("12a.3"); a space or the end
+# follows it, so that a cross-reference the tree kept as a heading ("§ 1767.10.) A corporate ...") is not one.
+SIGN_TITLE = re.compile(r"^(?P<word>§{1,2})\s*(?P<id>\d{1,5}(?:[A-Z]{1,3}|(?!(?:st|nd|rd|th)(?![a-z]))[a-z]{1,2})?"
+                        r"(?:[.\-–]\d{1,5}[a-z]?)*)(?=[.:]?(?:\s|$))")
+LEADING_LABEL = re.compile(r"^(?:[^\W\d_]{2,}\s+|§{1,2}\s*)")  # "Chapter 4" -> "4"; "§ 68.8" -> "68.8"
 # Appendix letters printed without a dot ("A Jeopardy Dataset Construction") and lettered numbers ("11A. Duties", "11B
 # Consequences of ..."): read only with support from the document (`_letter_runs`, `_lettered_titles`), so that "A
 # Study of ...", "5G: Networks" or "3D printing" stay titles.
@@ -177,7 +183,10 @@ def _signature(number: str) -> str:
 
 
 def _label_word(number: str, title: str) -> str:
-    """The label word a heading prints with its number: "Chapter 4" -> "chapter"; "4.2 Storage" -> ""."""
+    """The label word a heading prints with its number: "Chapter 4" -> "chapter"; "§ 68.8" -> "section"; "4.2
+    Storage" -> ""."""
+    if number.strip().startswith("§"):
+        return "section"
     m = re.match(r"^([^\W\d_]{2,})\s+\S", number.strip())
     if m and m.group(1).lower() in GENERIC_DEPTH:
         return ALIASES.get(m.group(1).lower(), m.group(1).lower())
@@ -191,13 +200,13 @@ def _label_word(number: str, title: str) -> str:
 def _title_number(title: str) -> tuple[str, str]:
     """A number printed at the start of an unnumbered heading's title: "Chapter 4 Storage" -> ("Chapter 4",
     "Storage"); "4.2 Storage" or "4.2: Storage" -> ("4.2", "Storage"); "3. Method" -> ("3", "Method"); "Appendix
-    A.2. Forms" -> ("Appendix A.2", "Forms"); else ("", title)."""
+    A.2. Forms" -> ("Appendix A.2", "Forms"); "§ 68.8 Definitions." -> ("§ 68.8", "Definitions."); else ("", title)."""
     t = title.strip()
     m = DOTTED_TITLE.match(t) or PLAIN_NUMBER.match(t) or LETTER_NUMBER.match(t)
     if m:
         return m.group("id"), t[m.end("id"):].lstrip(".:—–- ").strip()
-    m = TITLE_LABEL.match(t) or LABELLED_TITLE.match(t)
-    if m and m.group("word").lower() in GENERIC_DEPTH:
+    m = TITLE_LABEL.match(t) or LABELLED_TITLE.match(t) or SIGN_TITLE.match(t)
+    if m and (m.group("word").lower() in GENERIC_DEPTH or m.group("word").startswith("§")):
         return t[:m.end("id")], t[m.end("id"):].lstrip(".:—–- ").strip()
     return "", t
 
@@ -407,7 +416,7 @@ class SectionIndex:
             self.entries[i] = e
             self.children.setdefault(e.parent, []).append(i)
             if number:
-                for key in {_exact_key(number), _exact_key(re.sub(r"^[^\W\d_]{2,}\s+", "", number))}:
+                for key in {_exact_key(number), _exact_key(LEADING_LABEL.sub("", number))}:
                     self.by_exact.setdefault(key, []).append(i)
             if e.full:
                 self.by_path.setdefault(e.full, []).append(i)
@@ -491,7 +500,7 @@ class SectionIndex:
         """A lettered number at the start of a title ("11A. Duties", "11B Consequences of ..."): read when the number
         before it in its series is printed too ("11" for "11A", "11A" for "11B"), so that "3D printing" or "5G:
         Networks" stay titles."""
-        have = {_exact_key(re.sub(r"^[^\W\d_]{2,}\s+", "", number)) for number, _title in heads.values() if number}
+        have = {_exact_key(LEADING_LABEL.sub("", number)) for number, _title in heads.values() if number}
         for i, (number, title) in heads.items():
             m = LETTERED_TITLE.match(title) if not number else None
             if not m:
@@ -1181,8 +1190,9 @@ def lookup_section(sections: Sequence[dict[str, Any]], instruction: str, context
 
     When a section's `number` is empty but its heading carries one elsewhere, the lookup reads it from there
     (lookup side only; the tree is not changed): the start of the title ("Section 7b Monitoring" is 7b, "S1.3.1
-    Scope" is S1.3.1, "2.2.4: Calls" is 2.2.4, "Appendix A.2. Forms" is Appendix A.2) or the start of the first
-    body line when the siblings show the same run of numbers ("35.—(1) ..."). Some forms are read only with the
+    Scope" is S1.3.1, "2.2.4: Calls" is 2.2.4, "Appendix A.2. Forms" is Appendix A.2, "§ 68.8 Definitions." is § 68.8,
+    with "§" read as the label word "section") or the start of the first body line when the siblings show the same
+    run of numbers ("35.—(1) ..."). Some forms are read only with the
     document's support: a lettered number whose predecessor is printed ("11A. Duties" after "11", "11B Effects"
     after "11A"), and appendix letters printed without a dot that run on from A, three or more ("A Dataset
     Construction", "B Evaluation Protocol", "C Prompts"). The result's `section_number` and `section_title` report

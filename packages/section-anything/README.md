@@ -479,8 +479,9 @@ as before ("52B" is 52 with the remainder (b)).
 
 When a section's `number` is empty but its heading carries one elsewhere, the lookup reads it from
 there without changing the tree: the start of the title ("Section 7b Monitoring" is 7b, so a citation
-of 7b lands on it rather than on its parent 7; also "2.2.4: Calls" and "Appendix A.2. Forms") or the
-start of the first body line in documents that print the number after the title ("Training" /
+of 7b lands on it rather than on its parent 7; also "2.2.4: Calls", "Appendix A.2. Forms" and "§ 68.8
+Definitions.", where "§" is the label word "section", so "§ 68.8(b)" lands on § 68.8 with the
+remainder (b)) or the start of the first body line in documents that print the number after the title ("Training" /
 "24.—(1) Each team must ..."), accepted only when the sibling sections show the same run of increasing
 numbers, so a body that starts with a numbered list is not read as one. A lettered number in a title
 needs the same kind of support, its predecessor printed ("11A. Duties" after "11", "11B Effects" after

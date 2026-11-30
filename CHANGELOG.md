@@ -22,7 +22,9 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
     (an annex that has its own "Clause 2"), and "Clause 38(1), point (a)" no longer lands on a "Clause 47a" that
     the tree nests under Clause 38.
   - More numbers are read from titles with an empty number field: "2.2.4: Calls", "Appendix A.2. Forms" (was read
-    as Appendix A), "Clause 8ab ...", lettered numbers whose predecessor is printed ("11A. Duties" after "11", "11B
+    as Appendix A), "§ 68.8 Definitions." (the section sign is the label word "section", in headings as in citations,
+    so "§ 68.8(b)" is § 68.8 with the remainder (b), not "Part 68" with (8)(b) and not a contents line numbered
+    68.8), "Clause 8ab ...", lettered numbers whose predecessor is printed ("11A. Duties" after "11", "11B
     ..." after "11A"; "5G: Networks" stays a title), and appendix letters printed without a dot when three or more
     run on from A ("A Dataset Construction", "B Evaluation Protocol", "C Prompts").
   - More citations are read: "appendix b" in lower case and two lower-case letters after a label word ("Clause
