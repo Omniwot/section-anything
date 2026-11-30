@@ -49,7 +49,7 @@ development history behind each number, including a thread-safety bug that silen
 bookmarks.
 <!-- src: held-out 905 — HANDOFF-section-anything.md L944-961; site/data/results.js readoc.heldout; MinerU 64.8 — results.js readoc.heldoutMinerU, .tmp/readoc-pilot/heldout_report_mineru_full.txt (25 Oct).
      GitHub — results.js readoc.sample (Docling 73.2 vs ours 71.3/70.1/71.5) and HANDOFF L864-877 (full: Standard 75.4, Docling 75.0, Quick 70.3).
-     Cost — results.js modes[].costPer1000Pages. Free without bookmarks — HANDOFF L801-802. RAG — HANDOFF L679-704. Bug — HANDOFF L784-794. -->
+     Cost — results.js modes[].costPer1000Pages. Free without bookmarks — HANDOFF L801-802; release 0.1.11: research/evidence/F106-readoc-heldout-0111/results-arxiv.txt. RAG — HANDOFF L679-704. Bug — HANDOFF L784-794. -->
 
 ---
 
@@ -470,12 +470,14 @@ Excluding the development sample, Standard scores 15.5 points above Docling on a
 to 16.7; better on 734 papers, worse on 146), Quick check 10.8 and Free 2.6. On GitHub the
 settings tie Docling (Standard +0.5, Free +0.1) except Quick check, which is 4.4 points worse
 because it dropped short bold body-size headings, the failure that the later README fix targeted.
-Free's small difference on arXiv comes from bookmarks: on the 825 papers with bookmarks Free scores
-53.6 against Docling's 49.1, and on the 178 without them 41.0 against 50.2 (20 Oct, before the
-outline check). Docling matches heading
+Free's arXiv score depends on bookmarks. In a later run of the published release 0.1.11 (13 Nov 2026)
+on the 905 held-out papers, split by bookmarks with that version's extraction, Free scores 64.5 on the
+744 papers with bookmarks and 48.7 on the 161 without them, against 49.0 and 51.1 for Docling (its
+saved October scores, not re-run); Quick check scores 70.3 and 68.2, and Standard 68.8 and 64.4.
+Docling matches heading
 *text* better (READoc's edit-distance similarity on concatenated headings, 71 against 57), because
 bookmark titles drop section numbers and mangle mathematics.
-<!-- src: HANDOFF L873-877 (held-out deltas), L798-803 (bookmark split and EDS 71 vs 57). -->
+<!-- src: HANDOFF L873-877 (held-out deltas), L798-803 (EDS 71 vs 57). Bookmark split: release 0.1.11 run of 13 Nov 2026, research/evidence/F106-readoc-heldout-0111/results-arxiv.txt ("By bookmarks"; Docling column = saved October scores). -->
 
 ### 4.6 More tools on the development sample
 
@@ -682,8 +684,10 @@ held-out papers).
   (69.3 against 69.5).
 - **OCR models on arXiv.** Nougat, trained on arXiv, scored 88.5 in the READoc paper, far above
   every number here.
-- **No bookmarks, no lead.** Without bookmarks, Free is weaker than Docling on papers (41.0 against
-  50.2 on the 178 full-READoc arXiv papers without bookmarks, 20 Oct, before the outline check).
+- **No bookmarks, no lead.** Without bookmarks, Free is weaker than Docling on papers (48.7 against
+  51.1 on the 161 of the 905 held-out READoc arXiv papers that have none; release 0.1.11, 13 Nov 2026,
+  against Docling's saved October scores, not re-run). Quick check (68.2) and Standard (64.4) stay
+  ahead of Docling on those papers.
 - **Scanned documents.** Docling and MinerU handle them; we do not.
 - **Highest settings, one document.** On one 46-page legislation PDF, Docling's VLM pipeline with
   gpt-6.1-sol reached F1 0.62 at 5.0 s per page and $0.65 for the document; it split "Article N"
@@ -693,7 +697,7 @@ held-out papers).
   Marker 1.x needs several gigabytes of PyTorch models whose loading exceeded our laptop's memory
   safeguards. We report only its published READoc scores (Table 2). PageIndex was also not
   compared (TODO).
-<!-- src: results.js where_others_win; HANDOFF L801-802 (no bookmarks), L602-605 (highest settings), L904-905 (Marker), PLAN L16-17 (PageIndex not yet compared). -->
+<!-- src: results.js where_others_win; research/evidence/F106-readoc-heldout-0111/results-arxiv.txt (no bookmarks, release 0.1.11), HANDOFF L602-605 (highest settings), L904-905 (Marker), PLAN L16-17 (PageIndex not yet compared). -->
 
 ### 5.4 Giving Docling the bookmark backbone: an offline simulation
 

@@ -101,7 +101,7 @@ window.SA_DATA = {
     "On the 1,124 READoc GitHub READMEs not used in development, our quick and standard are only about level with Docling (76.3 vs 75.2 Heading TEDS; release 0.1.11), five points below our own Free (81.4). In October, Free scored 81.9 vs Docling's 75.5 on the 1,112 of them that had bookmarks, and Docling reached 79.7 with the same outline idea, proposed upstream in docling#5002.",
     "MinerU with its own LLM title levels on gpt-6.1-sol scores 64.8 on the 905 held-out arXiv papers, about level with our Standard (68.0) once the 154 papers where that step failed are set aside (+1.0, 95% CI 0.0 to 1.9), and was level with Standard on the 98 arXiv papers of the development sample in October (69.3 vs 69.5).",
     "Nougat, an OCR model trained on arXiv, has the highest published Heading TEDS on READoc's arXiv papers (88.5 in the READoc paper, older versions; we have not run it).",
-    "Free mode depends on PDF bookmarks: on full READoc arXiv papers without them, Free (20 Oct, before the outline check) scored 41.0 vs Docling's 50.2 on the 178 papers without bookmarks, and 53.6 vs 49.1 on the 825 with them (heading-tree TEDS).",
+    "Free mode depends on PDF bookmarks: on the 905 held-out READoc arXiv papers (release 0.1.11, 13 November 2026, split by bookmarks with that version's extraction), Free scored 48.7 on the 161 papers without bookmarks, below Docling's 51.1, and 64.5 on the 744 with them, against Docling's 49.0 (heading-tree TEDS; Docling's are its saved October scores, not re-run). Quick check scored 68.2 and 70.3, Standard 64.4 and 68.8.",
     "Docling and MinerU also read scanned pages with OCR; Section Anything needs a PDF text layer."
   ],
   rag: {
