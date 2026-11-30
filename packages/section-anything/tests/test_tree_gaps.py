@@ -301,3 +301,36 @@ def test_contents_entries_with_dotted_appendix_and_colon_numbers():
                           ("Appendix B.1. Short Report", 4)]) + _body(2, "1. Overview"))
     assert [(e.number, e.title) for e in toc_of(ext).entries][:4] == [
         ("1.", "Overview"), ("2.1.4:", "Status Call"), ("Appendix B.", "Samples"), ("Appendix B.1.", "Short Report")]
+
+
+def test_a_title_read_before_its_label_stays_with_it():
+    """A bold title printed under its label ("Section 7") but read before it, right after the bold title of the part
+    above: it is the label's title, not a wrapped line of the part's title, and the label ranks the heading like the
+    other sections."""
+    lines, pos = [], 0
+
+    def add(text: str, y: float, size: float = 9.6, bold: bool = False, italic: bool = False, x0: float = 120) -> None:
+        nonlocal pos
+        lines.append(Line(i=len(lines), page=1 + (700 - y) // 700, text=text, x0=x0, y0=y, x1=x0 + 0.5 * size * len(text),
+                          y1=y + size, size=size, bold=bold, italic=italic, start=pos, end=pos + len(text)))
+        pos += len(text) + 1
+
+    add("Part 2", 700, 8.4, italic=True, x0=280)
+    add("Device setup and first start", 682, bold=True, x0=230)
+    for k, title in ((6, "Unpacking the device"), (7, "Calibrating the sensor heads"), (8, "Storing the readings")):
+        top = 650 - 140 * (k - 6)
+        if k in (6, 7):
+            add(title, top - 18, bold=True, x0=220)  # read before its label
+            add(f"Section {k}", top, italic=True, x0=280)
+        else:
+            add(f"Section {k}", top, italic=True, x0=280)
+            add(title, top - 18, bold=True, x0=220)
+        for j in range(4):
+            add(BODY[j], top - 44 - 12 * j, x0=72)
+    pages = [Page(n=1, width=595, height=842, origin_x=0, origin_y=0, rotation=0, has_text=True)]
+    ext = Extraction(pages, lines, "\n".join(ln.text for ln in lines))
+    _raw, secs, _m = asyncio.run(pipeline.run(ext, "rules", "", 0.0))
+    found = {f"{s['number']} {s['title']}".strip(): s["level"] for s in secs}
+    assert "Part 2 Device setup and first start" in found and "Section 6 Unpacking the device" in found, found
+    assert found["Section 6 Unpacking the device"] == found["Section 7 Calibrating the sensor heads"] == found[
+        "Section 8 Storing the readings"] > found["Part 2 Device setup and first start"], found

@@ -1117,9 +1117,11 @@ def _merge_wrapped(cands: list[tuple[Line, str]], hints: DoclingHints | None = N
     heading items stay two headings, except a bare label and its title: Docling often
     gives each its own item ("Article 3" / "Objet"), which as two headings matches
     neither ("Article 3 Objet"). A bare label never takes another bare label as its title, nor continues
-    an italic heading before it ("Other" / "SCHEDULE 5"). Given the extraction, a label read just after its title (`_titles_read_first`) joins it too."""
+    an italic heading before it ("Other" / "SCHEDULE 5"). Given the extraction, a label read just after its title (`_titles_read_first`) joins it too,
+    and that title is not taken as the wrapped line of the heading read before it."""
     # The title's last line -> (its label, its first line).
     read_first = {t[-1]: (lab, t[0]) for lab, t in _titles_read_first(ext).items()} if ext is not None else {}
+    starts = {first for _lab, first in read_first.values()}  # a label's title read before it starts a heading of its own
     merged: list[tuple[Line, str, str]] = []
     last: Line | None = None  # the last line joined into merged[-1]
     for ln, num in cands:
@@ -1130,7 +1132,7 @@ def _merge_wrapped(cands: list[tuple[Line, str]], hints: DoclingHints | None = N
                 last = None  # label and title make the whole heading
                 continue
             next_line = ln.i > last.i and all(j in side for j in range(last.i + 1, ln.i)) and ln.page == prev.page
-            if next_line and not num and ln.size == last.size and ln.bold == last.bold and (
+            if next_line and not num and ln.i not in starts and ln.size == last.size and ln.bold == last.bold and (
                     hints is None or hints.same_item(last.i, ln.i)) and not (
                     last.italic != ln.italic and LABEL_ONLY.match(_label_text(ln.text))):
                 merged[-1] = (prev, pnum, ptext + "\n" + ln.text)
@@ -1819,6 +1821,16 @@ def _printed_beyond(ext: Extraction, a: Anchored, stop: set[int], side: set[int]
     return shown if got.startswith(want) and len(got) > len(want) else None
 
 
+def _read_first_label(ext: Extraction, ln: Line, text: str) -> Line | None:
+    """The label line of a heading joined from a title read before its label (`_merge_wrapped`: the label's text
+    first, the title's lines after it, first line `ln` the title's), or None for any other heading."""
+    first = text.partition("\n")[0]
+    j = ln.i + text.count("\n")
+    if first == ln.text or j >= len(ext.lines) or ext.lines[j].text != first or not LABEL_ONLY.match(_label_text(first)):
+        return None
+    return ext.lines[j]
+
+
 class RulesStrategy(Strategy):
     # The id predates the outline sources; kept so saved runs stay readable.
     id = "rules"
@@ -1870,10 +1882,13 @@ class RulesStrategy(Strategy):
             out.append(RawSection(title=a.title, level=a.level, number=number, start_marker=marker[:160], start_line=line,
                                   shown_title=_printed_beyond(ext, a, stop, side, body)))
         covered = set(by_line) | {s.start_line for s in out}
+        # A title read before its label: the label's type ranks the heading (`_read_first_label`).
+        label_of = {block[0]: lab for lab, block in _titles_read_first(ext).items()}
         for r in rules:
             if r.start_line in covered or r.start_line + 1 in covered:
                 continue
-            ln = lines[r.start_line]
+            lab = label_of.get(r.start_line)
+            ln = lines[lab] if lab is not None and r.number == _label_text(lines[lab].text) else lines[r.start_line]
             dotted = re.fullmatch(r"\d+(?:\.\d+)*\.?", r.number)
             if r.start_line not in abstract:
                 r.level = r.number.rstrip(".").count(".") + 1 if dotted else level_of[_style(ln, body)]
@@ -1898,18 +1913,21 @@ class RulesStrategy(Strategy):
         # The document's title stands outside the hierarchy (`pipeline.mark_doc_title`): set before a document's
         # first label, it would otherwise rank above the top kind and push every Part one level down.
         title = _title_line(cands)
+        # A label read after its title (`_titles_read_first`) heads the joined heading: the label's type, not the
+        # title's, ranks it among the headings.
+        typed = [(_read_first_label(ext, ln, text) or ln, num, text) for ln, num, text in cands]
         by_label = _label_levels([t for k, t in enumerate(texts) if k != title], numbers_count=False, min_share=0.3,
-                                 styles=[_style(ln, body) for k, (ln, _, _) in enumerate(cands) if k != title])
+                                 styles=[_style(ln, body) for k, (ln, _, _) in enumerate(typed) if k != title])
         if by_label is not None and title is not None:
             by_label.insert(title, min(by_label, default=1))
         # Without clear labels (a short UK Act with no Parts or Chapters), italic cross-headings would rank
         # below every other style, under the sections they head: they go just above those sections.
-        cross = set() if by_label else _cross_headings(ext, cands, body, furniture_of(ext) | side)
+        cross = set() if by_label else _cross_headings(ext, typed, body, furniture_of(ext) | side)
         if by_label:
             levels = list(by_label)
             _keep_sections_open(levels, _numbering_spine([num for _, num, _ in cands]), set())
         else:
-            levels = _running_levels(cands, body, {k for k, (ln, _, _) in enumerate(cands) if ln.i in abstract})
+            levels = _running_levels(typed, body, {k for k, (ln, _, _) in enumerate(cands) if ln.i in abstract})
         out = []
         for k, (ln, num, text) in enumerate(cands):
             level = 1 if ln.i in abstract else levels[k]  # the abstract's is set by _abstract_levels below
