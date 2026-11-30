@@ -4,7 +4,8 @@ family-1b PDFs from the official .txt with render_txt.py (the rendered PDF's SHA
     python fetch.py RFC_DIR                 # all 641 RFCs (884 downloads, about 30 minutes at one request per 1.5 s)
     python fetch.py RFC_DIR --rfcs 9110 793 # only these
 
-Needs reportlab 5.1.2 for the rendering (requirements/render.txt). No login and no token; one request at a time.
+Needs reportlab 5.1.2 for the rendering (requirements/render-and-haiku-arms.txt). No login and no token; one request
+at a time.
 RFC_DIR gets txt/rfcN.txt, pdf/rfcN.pdf (family 1a, official) and render/rfcN.pdf (family 1b, rendered). A download
 whose hash differs is kept as <name>.mismatch and reported: scores on a changed file would not be comparable (RFCs do
 not change once published, so a mismatch most likely means a damaged download). The RFCs are not stored in this

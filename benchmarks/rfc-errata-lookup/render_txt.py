@@ -1,6 +1,6 @@
-"""F225 family 1b: render an official RFC .txt to PDF without changing its text.
+"""Family 1b: render an official RFC .txt to PDF without changing its text.
 
-usage: python -I render_txt.py <in.txt> <out.pdf>      (env sa-rfc-errata, reportlab 5.1.2)
+usage: python -I render_txt.py <in.txt> <out.pdf>      (reportlab 5.1.2)
 
 The method, fixed before any tree was built or any lookup ran:
 - Bytes are decoded as UTF-8 (Latin-1 if that fails); CR LF and lone CR line ends become LF.

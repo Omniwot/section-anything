@@ -177,6 +177,9 @@ ANTHROPIC_API_KEY=... python runners/haiku_arms.py TREE_DIR    # arms B0, S9, S9
 ```
 
 The rendering needs reportlab 5.1.2 for byte-identical PDFs; `requirements/` lists the exact packages of the run.
+`score.py` was checked on Python 3.12, which reproduces `results/` byte for byte, and on Python 3.9, which gives the
+same tables; there only the last digits of the ICC and design-effect values in `results.json` differ, because Python
+3.12 changed how floats are summed.
 
 ## Files
 

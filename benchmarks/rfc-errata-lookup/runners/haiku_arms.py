@@ -1,8 +1,8 @@
 """Arms B0, S9 and S9g: Claude Haiku 5.5 picks the section, from the base's full section list (B0) or from the lookup's
 top-15 candidates (S9); S9g takes the lookup's own answer when its step is exact, parent or context with one section,
-else S9's. Writes outputs/B0.jsonl, outputs/S9.jsonl and outputs/S9g.jsonl. Paid: about US$0.5 for all 1,723 rows.
+else S9's. Writes outputs/B0.jsonl, outputs/S9.jsonl and outputs/S9g.jsonl. Paid: about US$0.35 for all 1,723 rows.
 
-    pip install anthropic==2.14.0                 # requirements/haiku-arms.txt
+    pip install anthropic==2.14.0                 # requirements/render-and-haiku-arms.txt
     ANTHROPIC_API_KEY=... python runners/haiku_arms.py TREE_DIR
 
 Needs outputs/L.jsonl (the lookup's candidates and step). Runs on the targets labelled gold or gold_unverified. The
