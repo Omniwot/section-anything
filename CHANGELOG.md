@@ -3,6 +3,33 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Changed
+
+- **Lookup (experimental): fixes for the misses found on the later lookup test sets (research findings F215,
+  F225, F226).** Developed on those sets, which were already seen, so no score is claimed here; a fresh held-out
+  check comes with the release. The `Lookup` fields and step names are unchanged.
+  - A label word the document's headings print is held to its kind: "Annex VII" is no longer "Chapter VII" in a
+    document with annexes (nothing is returned when no Annex VII is stored). Words the headings never print are
+    still not matched by name, and "section" still names any heading.
+  - A bracketed part stays in the heading that prints the cited word: "Clause 18(2)" and "Clause 2, point (2)"
+    are Clause 18 and Clause 2 with the remainder, not headings "18.2." or "2.2" printed elsewhere (an annex),
+    unless such a heading sits inside the clause (under it, or after it before the next labelled heading). A
+    part-level number in brackets after the unit is a part of it: "clause 1.2.3(2) (table item 1)" stays in 1.2.3
+    rather than landing on "Chapter 1" ("(see section 14)" is still read as a cross-reference).
+  - The depth a word usually names no longer moves a citation that names no back-matter part into back matter
+    (an annex that has its own "Clause 2"), and "Clause 38(1), point (a)" no longer lands on a "Clause 47a" that
+    the tree nests under Clause 38.
+  - More numbers are read from titles with an empty number field: "2.2.4: Calls", "Appendix A.2. Forms" (was read
+    as Appendix A), "Clause 8ab ...", lettered numbers whose predecessor is printed ("11A. Duties" after "11", "11B
+    ..." after "11A"; "5G: Networks" stays a title), and appendix letters printed without a dot when three or more
+    run on from A ("A Dataset Construction", "B Evaluation Protocol", "C Prompts").
+  - More citations are read: "appendix b" in lower case and two lower-case letters after a label word ("Clause
+    8ab(14)"; "2nd" and "4th" are still not numbers). An inserted unit that is not stored lands on the one it
+    follows when its series is printed in lower case ("27da" on 27d, "8b" on 8ab); a series printed in upper case
+    still runs on after Z.
+
 ## 0.1.14 (2026-11-29)
 
 ### Added
