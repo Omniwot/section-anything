@@ -445,7 +445,11 @@ generic pattern and looked up in a table keyed by section number: the exact prin
 form), then the longest stored parent, so a citation deeper than the tree lands on the section that
 contains it, with the rest located in that section's text as a character span. Label words are not
 matched by name: the document's own headings say which word names which depth, so "section 3
-paragraph 2" is 3.2 in a document numbered that way, and "Division 3" is not "section 3". A number
+paragraph 2" is 3.2 in a document numbered that way, and "Division 3" is not "section 3". Only a word
+the headings print is held to its kind: "Annex VII" is not "Chapter VII" in a document with annexes
+(nothing is returned when no Annex VII is stored), and a bracketed part stays in the heading that
+prints the cited word ("Clause 18(2)" is Clause 18 with the remainder (2), not a heading "18.2."
+printed in an annex); "section" names any heading. A number
 that several sections carry is narrowed by the stated context ("Under Schedule 2, paragraph 2";
 "Division 3 of Part 2") and by the depth and label of the heading; a number unique in the document
 wins outright. A chain joined by "of" is read from the outer end inward ("item (e) of paragraph (1)
@@ -469,15 +473,21 @@ picks a heading that prints another label word ("section 6(2)" is neither "Chapt
 6"); otherwise the result stays ambiguous. A path that matches only through a part's number ("6(1)"
 read as paragraph 1 of Schedule 6) gives way to the main text's section 6 when the citation names
 no part. A lettered number that is not stored ("19T") lands on the stored number before it in its
-series ("19M") when the document stores others of the series, with a `note` saying so; without a
-series the parent fallback answers as before ("52B" is 52 with the remainder (b)).
+series ("19M") when the document stores others of the series, with a `note` saying so (lower-case
+insertions follow their letter: "27da" lands on 27d); without a series the parent fallback answers
+as before ("52B" is 52 with the remainder (b)).
 
 When a section's `number` is empty but its heading carries one elsewhere, the lookup reads it from
 there without changing the tree: the start of the title ("Section 7b Monitoring" is 7b, so a citation
-of 7b lands on it rather than on its parent 7) or the start of the first body line in documents that
-print the number after the title ("Training" / "24.—(1) Each team must ..."), accepted only when the
-sibling sections show the same run of increasing numbers, so a body that starts with a numbered list
-is not read as one. The result's `section_number` and `section_title` report the found section as the
+of 7b lands on it rather than on its parent 7; also "2.2.4: Calls", "Appendix A.2. Forms" and "§ 68.8
+Definitions.", where "§" is the label word "section", so "§ 68.8(b)" lands on § 68.8 with the
+remainder (b)) or the start of the first body line in documents that print the number after the title ("Training" /
+"24.—(1) Each team must ..."), accepted only when the sibling sections show the same run of increasing
+numbers, so a body that starts with a numbered list is not read as one. A lettered number in a title
+needs the same kind of support, its predecessor printed ("11A. Duties" after "11", "11B Effects" after
+"11A"), and so do appendix letters printed without a dot, which must run on from A, three or more ("A
+Dataset Construction", "B Evaluation Protocol", "C Prompts"); "A Note on Terms", "5G: Networks" and
+"3D printing" stay titles. The result's `section_number` and `section_title` report the found section as the
 lookup sees it, and `section_anything.section_numbers(sections)` gives that number for every section.
 
 ```python

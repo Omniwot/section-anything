@@ -6,7 +6,10 @@ the stored section that contains it with rules only: the number is read with a g
 looked up in a table keyed by section number (exact printed form first, then the normalised form,
 then the longest stored parent), and whatever is deeper than the stored section ("(b) paragraph 3")
 is located in that section's text as a character span. Label words (section, part, paragraph,
-item ...) are not matched by name: the document's own headings say which word names which depth.
+item ...) are not matched by name: the document's own headings say which word names which depth. Only a word
+those headings print is held to its kind: "Annex VII" is not "Chapter VII" in a document with annexes, and a
+bracketed part stays in the heading that prints the cited word ("Clause 18(2)" is Clause 18, not an annex's
+"18.2"); "section" names any heading (research findings F215, F225, F226).
 A reference with no number is found by its title. Several candidates are ranked by the stated
 context, by the depth and label word of the heading, and a number that is unique in the document
 wins. Back matter (schedules, annexes, appendices, forms ...) repeats the main text's numbers, so a number that
@@ -22,7 +25,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
-from section_anything.references import TITLE_LABEL, TITLE_NUMBER
+from section_anything.references import TITLE_LABEL
 from section_anything.references import _heading_end as _heading_lines_end
 from section_anything.titles import fold
 
@@ -71,25 +74,45 @@ _LW = "|".join(sorted((re.escape(w) for w in LABEL_WORDS), key=len, reverse=True
 # are not numbers.
 NUM = (r"(?:(?:[0-9]+(?:[A-Z]{1,3}|[a-z])?|[A-Z][0-9]+(?:[A-Z]{1,3}|[a-z])?|[A-Z]|[IVXLC]+)(?:[.\-–][0-9A-Za-z]+)*"
        r"(?:\([0-9A-Za-z]{1,4}\))*|(?:\([0-9A-Za-z]{1,4}\))+)")
+# After a label word a number may also end in two lower-case letters ("Clause 8ab(14)"), but not in an ordinal's
+# ("2nd", "3rd", "4th"). A bare number keeps one lower-case letter at most.
+_NUM_LABELLED = NUM.replace(r"(?:(?:[0-9]+(?:[A-Z]{1,3}|[a-z])?",
+                            r"(?:(?:[0-9]+(?:[A-Z]{1,3}|(?!(?:st|nd|rd|th)(?![a-z]))[a-z]{1,2})?", 1)
+assert _NUM_LABELLED != NUM
 # A single lower-case letter counts as a number only after an inner word and a space ("item a", "point b"; not
-# the "s" of "rules", not "the item a customer brings"). A number may carry its own word ("§ Part IIIC",
-# "see Appendix A"): that word is the label, the rest the number.
+# the "s" of "rules", not "the item a customer brings"), or after "appendix" ("appendix b"; "annex a copy" is no
+# citation). A number may carry its own word ("§ Part IIIC", "see Appendix A"): that word is the label, the rest the
+# number.
 _INNER = "|".join(w for w in LABEL_WORDS if GENERIC_DEPTH.get(w, 0) >= 2)
-MENTION = re.compile(rf"(?:(?<![\w])(?:(?P<label>(?i:{_LW})\.?)\s*(?:(?P<inner>(?i:{_LW}))\s+)?(?P<num>{NUM})"
-                     rf"|(?P<label3>(?i:{_INNER}))\s+(?P<num3>[a-z])(?![\w'’]))|(?<![\w.(])(?P<num2>{NUM}))(?![\w])")
+MENTION = re.compile(rf"(?:(?<![\w])(?:(?P<label>(?i:{_LW})\.?)\s*(?:(?P<inner>(?i:{_LW}))\s+)?(?P<num>{_NUM_LABELLED})"
+                     rf"|(?P<label3>(?i:{_INNER}))\s+(?P<num3>[a-z])(?![\w'’])"
+                     rf"|(?P<label4>(?i:appendix))\s+(?P<num4>[a-z](?:\.[0-9]{{1,3}})*)(?![\w'’]))"
+                     rf"|(?<![\w.(])(?P<num2>{NUM}))(?![\w])")
 PARAGRAPH = re.compile(r"\b(?:paragraph|para\.?)\s+(\d{1,3})\b", re.I)
 QUOTED = re.compile(r"(?:[\"“”]([^\"“”]{3,120})[\"“”]|(?<!\w)['‘]([^'‘’]{3,120})['’](?!\w))")  # not the apostrophe of "company's"
 OF = re.compile(r"\s*,?\s*(?:of|in|under|within)\s+(?:the\s+)?", re.I)  # "Division 3 of Part 2": what follows is the scope
 PARA_BREAK = re.compile(r"\n\s*\n|\n(?=\S)")
 _ROMAN = re.compile(r"[ivxlc]+")
 PLAIN_NUMBER = re.compile(r"^(?P<id>\d{1,3}|[A-Z])[.:]\s+\S")  # "3. Method", "A: Notation"
+DOTTED_TITLE = re.compile(r"^(?P<id>(?:[A-Z]|\d{1,3})(?:\.\d{1,3})+)[.:]?\s+\S")  # "2.2.4 Calls", "2.2.4: Calls", "C.2. Forms"
 # Numbers a heading may carry in its title when the number field is empty (lookup side only; the tree is not
-# changed): a label word with a number of any printed form ("Section 7b", "Item S1.3.1", "Part 2.5"), or a dotted
-# number with a letter prefix or a lower-case suffix ("S1.3.1 Scope", "2.1a Terms"). Undotted "3a" or "2x" alone
-# is not read: it needs a label word.
-LABELLED_TITLE = re.compile(r"^(?P<word>[^\W\d_]{2,})\s+(?P<id>[A-Z]?\d{1,3}(?:[A-Z]{1,3}|[a-z])?(?:\.\d{1,3}[a-z]?)*"
-                            r"|[IVXLC]+|[A-Z])(?![\w])")
+# changed): a label word with a number of any printed form ("Section 7b", "Item S1.3.1", "Part 2.5", "Appendix A.2",
+# "Clause 8ab"), or a dotted number with a letter prefix or a lower-case suffix ("S1.3.1 Scope", "2.1a Terms").
+# Undotted "3a" or "2x" alone is not read: it needs a label word, or a series (`_lettered_titles`).
+LABELLED_TITLE = re.compile(r"^(?P<word>[^\W\d_]{2,})\s+(?P<id>[A-Z]?\d{1,3}(?:[A-Z]{1,3}|(?!(?:st|nd|rd|th)(?![a-z]))[a-z]{1,2})?"
+                            r"(?:\.\d{1,3}[a-z]?)*|[A-Z](?:\.\d{1,3})+|[IVXLC]+|[A-Z])(?![\w])")
 LETTER_NUMBER = re.compile(r"^(?P<id>[A-Z]\d{1,3}(?:\.\d{1,3})+[a-z]?|\d{1,3}[a-z]?(?:\.\d{1,3})+[a-z]?)\.?\s+\S")
+# A heading that opens with the section sign: "§ 68.8 Definitions.", "§1767.10 Scope", "§§ 4.2-4.3 Forms". The sign is a
+# label word ("section"), the rest the number, which may be long ("1767.10") or lettered ("12a.3"); a space or the end
+# follows it, so that a cross-reference the tree kept as a heading ("§ 1767.10.) A corporate ...") is not one.
+SIGN_TITLE = re.compile(r"^(?P<word>§{1,2})\s*(?P<id>\d{1,5}(?:[A-Z]{1,3}|(?!(?:st|nd|rd|th)(?![a-z]))[a-z]{1,2})?"
+                        r"(?:[.\-–]\d{1,5}[a-z]?)*)(?=[.:]?(?:\s|$))")
+LEADING_LABEL = re.compile(r"^(?:[^\W\d_]{2,}\s+|§{1,2}\s*)")  # "Chapter 4" -> "4"; "§ 68.8" -> "68.8"
+# Appendix letters printed without a dot ("A Jeopardy Dataset Construction") and lettered numbers ("11A. Duties", "11B
+# Consequences of ..."): read only with support from the document (`_letter_runs`, `_lettered_titles`), so that "A
+# Study of ...", "5G: Networks" or "3D printing" stay titles.
+BARE_LETTER = re.compile(r"^(?P<id>[A-Z])\s+(?=[A-Z0-9])")
+LETTERED_TITLE = re.compile(r"^(?P<id>\d{1,3}[A-Za-z])[.:]?\s+(?=\S)")
 # A number printed at the start of a section's first body line, where some documents put the heading's number
 # after its title ("35.—(1) ...", "9. —(1) ...", "4. Every ..."). Accepted only when the siblings show the same
 # pattern as a run of increasing numbers, so that a body that starts with a numbered list ("1. The ...") is not one.
@@ -160,7 +183,10 @@ def _signature(number: str) -> str:
 
 
 def _label_word(number: str, title: str) -> str:
-    """The label word a heading prints with its number: "Chapter 4" -> "chapter"; "4.2 Storage" -> ""."""
+    """The label word a heading prints with its number: "Chapter 4" -> "chapter"; "§ 68.8" -> "section"; "4.2
+    Storage" -> ""."""
+    if number.strip().startswith("§"):
+        return "section"
     m = re.match(r"^([^\W\d_]{2,})\s+\S", number.strip())
     if m and m.group(1).lower() in GENERIC_DEPTH:
         return ALIASES.get(m.group(1).lower(), m.group(1).lower())
@@ -173,13 +199,14 @@ def _label_word(number: str, title: str) -> str:
 
 def _title_number(title: str) -> tuple[str, str]:
     """A number printed at the start of an unnumbered heading's title: "Chapter 4 Storage" -> ("Chapter 4",
-    "Storage"); "4.2 Storage" -> ("4.2", "Storage"); "3. Method" -> ("3", "Method"); else ("", title)."""
+    "Storage"); "4.2 Storage" or "4.2: Storage" -> ("4.2", "Storage"); "3. Method" -> ("3", "Method"); "Appendix
+    A.2. Forms" -> ("Appendix A.2", "Forms"); "§ 68.8 Definitions." -> ("§ 68.8", "Definitions."); else ("", title)."""
     t = title.strip()
-    m = TITLE_NUMBER.match(t) or PLAIN_NUMBER.match(t) or LETTER_NUMBER.match(t)
+    m = DOTTED_TITLE.match(t) or PLAIN_NUMBER.match(t) or LETTER_NUMBER.match(t)
     if m:
         return m.group("id"), t[m.end("id"):].lstrip(".:—–- ").strip()
-    m = TITLE_LABEL.match(t) or LABELLED_TITLE.match(t)
-    if m and m.group("word").lower() in GENERIC_DEPTH:
+    m = TITLE_LABEL.match(t) or LABELLED_TITLE.match(t) or SIGN_TITLE.match(t)
+    if m and (m.group("word").lower() in GENERIC_DEPTH or m.group("word").startswith("§")):
         return t[:m.end("id")], t[m.end("id"):].lstrip(".:—–- ").strip()
     return "", t
 
@@ -259,10 +286,10 @@ def mentions(text: str) -> list[Mention]:
     """Every labelled or bare number in `text`, in order."""
     out = []
     for m in MENTION.finditer(text):
-        label = (m.group("inner") or m.group("label") or m.group("label3") or "").rstrip(".").lower() or None
+        label = (m.group("inner") or m.group("label") or m.group("label3") or m.group("label4") or "").rstrip(".").lower() or None
         if label == "s" and m.group("label") and m.group("inner") and m.end("label") == m.start("inner"):
             label = m.group("label").rstrip(".").lower()  # "points (47)", "Articles 61": a plural, not the label "s"
-        num = m.group("num") or m.group("num2") or m.group("num3")
+        num = m.group("num") or m.group("num2") or m.group("num3") or m.group("num4")
         if m.group("label") and not m.group("inner") and len(m.group("label")) == 1 and m.group("label").isalpha() \
                 and m.end("label") == m.start("num") and m.group("num")[:1].isdigit() and "." in num:
             label, num = None, m.group("label") + num  # "S1.1(1)": a letter-prefixed number, not the label "s"; "s3" stays
@@ -274,16 +301,48 @@ def mentions(text: str) -> list[Mention]:
     return out
 
 
-def _inner_part(a: Mention, b: Mention) -> bool:
+def _inner_part(a: Mention, b: Mention, text: str = "") -> bool:
     """Whether `b`, written after `a`, reads as a part of it rather than as a second citation: its label word names a
-    deeper level ("section 2(1), item (26)") or it is a bare part in parentheses ("section 2(1), (26)"); "section
-    2.9, section 26" is two citations."""
+    deeper level ("section 2(1), item (26)"), it is a bare part in parentheses ("section 2(1), (26)"), or it is a
+    part-level word or bare number inside a bracket opened after `a` ("clause 1.2.3(2) (table item 1)", given the
+    instruction as `text`; not "(see section 14)"); "section 2.9, section 26" is two citations."""
+    if text and (b.label is None or GENERIC_DEPTH.get(ALIASES.get(b.label, b.label), 0) >= 2):
+        between = text[a.end:b.start]
+        opened = between.rfind("(")
+        if between.count("(") > between.count(")") and not re.search(r"\b(?:see|cf|compare|also)\b", between[opened:], re.I):
+            return True
     if b.label is None:
         return b.num.startswith("(")
     if a.label is None:
         return False
     depth = lambda w: GENERIC_DEPTH.get(ALIASES.get(w, w), 0)  # noqa: E731
     return depth(b.label) > depth(a.label)
+
+
+def _word(label: str | None) -> str:
+    """A label word in one form: "Sec." -> "section", "para" -> "paragraph", "annexure" -> "annex"; "" for none."""
+    if not label:
+        return ""
+    w = label.rstrip(".").lower()
+    w = ALIASES.get(w, w)
+    return BACK_WORDS.get(w, w)
+
+
+def _agree(cited: str | None, printed: str, words: set[str] | frozenset[str] = frozenset()) -> bool:
+    """Whether a citation's label word can name a heading that prints `printed`. When both carry a word and the
+    document's headings print the cited word (`words`), the words must agree: "Annex VII" is not "Chapter VII" in a
+    document with annexes. A word the headings never print is not matched by name ("clause 117" may be the heading
+    "Part 117"), and "section" is the generic word for any part of a document ("Section F" for "Appendix F")."""
+    c, p = _word(cited), _word(printed)
+    return not c or not p or c == p or c == "section" or c not in words
+
+
+def _unit_len(m: Mention) -> int:
+    """How many components of a mention's path its label word names: the number before its first bracket
+    ("Clause 18(2)" -> 1, "section 2.2.4(b)" -> 3); the whole path when there is no bracket."""
+    if "(" in m.num:
+        return len(number_path(m.num[:m.num.index("(")]))
+    return len(m.path)
 
 
 @dataclass
@@ -344,6 +403,8 @@ class SectionIndex:
                 number, title = _title_number(title)
             heads[i] = (number, title)
         self._body_numbers(secs, heads)
+        self._letter_runs(secs, heads)
+        self._lettered_titles(heads)
         for i, (number, title) in heads.items():
             s = secs[i]
             e = _Entry(i, number, title, _label_word(number, title), s.get("parent"), number_path(number),
@@ -355,7 +416,7 @@ class SectionIndex:
             self.entries[i] = e
             self.children.setdefault(e.parent, []).append(i)
             if number:
-                for key in {_exact_key(number), _exact_key(re.sub(r"^[^\W\d_]{2,}\s+", "", number))}:
+                for key in {_exact_key(number), _exact_key(LEADING_LABEL.sub("", number))}:
                     self.by_exact.setdefault(key, []).append(i)
             if e.full:
                 self.by_path.setdefault(e.full, []).append(i)
@@ -365,6 +426,7 @@ class SectionIndex:
                     d = self.label_depth.setdefault(e.label, {})
                     d[len(e.full)] = d.get(len(e.full), 0) + 1
         self.titles = [(i, e.title, fold(e.title)) for i, e in self.entries.items() if e.title]
+        self.words = {_word(e.label) for e in self.entries.values() if e.label}  # the label words the headings print
         self.title_words = {i: len(e.title.split()) for i, e in self.entries.items()}
         # back matter: the headings that open a part, each section's top-level ancestor, and which sections are in
         # back matter (they or an ancestor open a part; in a flat tree, after the first top-level heading that does)
@@ -406,6 +468,49 @@ class SectionIndex:
                     i, num, _key = found[k]
                     heads[i] = (num, heads[i][1])
 
+    @staticmethod
+    def _letter_runs(secs: Sequence[dict[str, Any]], heads: dict[int, tuple[str, str]]) -> None:
+        """Appendix letters printed without a dot ("A Jeopardy Dataset Construction", "B Human Evaluation Protocol"):
+        among siblings with no number, titles that open with a single capital letter and a space are numbered when
+        their letters run on from A (A, B, C ... in document order, three or more); of several runs the longest, the
+        last on a tie. "A Study of ..." and "B Vitamins" are titles, not numbers."""
+        groups: dict[Any, list[int]] = {}
+        for i, (number, _title) in heads.items():
+            if not number:
+                groups.setdefault(secs[i].get("parent"), []).append(i)
+        for members in groups.values():
+            runs: list[list[int]] = []
+            for i in members:
+                m = BARE_LETTER.match(heads[i][1])
+                if not m:
+                    continue
+                letter = m.group("id")
+                if letter == "A":
+                    runs.append([i])
+                elif runs and letter == chr(ord("A") + len(runs[-1])):
+                    runs[-1].append(i)
+            best = max(reversed(runs), key=len, default=[])
+            if len(best) >= 3:
+                for i in best:
+                    title = heads[i][1]
+                    heads[i] = (title[0], title[1:].strip())
+
+    @staticmethod
+    def _lettered_titles(heads: dict[int, tuple[str, str]]) -> None:
+        """A lettered number at the start of a title ("11A. Duties", "11B Consequences of ..."): read when the number
+        before it in its series is printed too ("11" for "11A", "11A" for "11B"), so that "3D printing" or "5G:
+        Networks" stay titles."""
+        have = {_exact_key(LEADING_LABEL.sub("", number)) for number, _title in heads.values() if number}
+        for i, (number, title) in heads.items():
+            m = LETTERED_TITLE.match(title) if not number else None
+            if not m:
+                continue
+            num = m.group("id")
+            before = num[:-1] + (chr(ord(num[-1]) - 1) if num[-1].lower() > "a" else "")
+            if _exact_key(before) in have:
+                heads[i] = (num, title[m.end("id"):].lstrip(".:—–- ").strip())
+                have.add(_exact_key(num))
+
     def number_of(self, i: int) -> str:
         """The number of section `i` as the lookup sees it: the stored number, or else the one recovered from
         its heading ("Section 7b Monitoring" -> "Section 7b"; a title-only heading whose body starts "35.—(1)"
@@ -427,16 +532,28 @@ class SectionIndex:
         return self.by_path.get(p, [])
 
     def parent_fallback(self, p: tuple[str, ...], keep: Callable[[int], bool] | None = None,
-                        ) -> tuple[list[int], tuple[str, ...]]:
+                        named: tuple[int, int, str | None] | None = None) -> tuple[list[int], tuple[str, ...]]:
         """The sections at the longest stored prefix of `p`, and the rest of `p`; only sections `keep` accepts,
-        when it is given."""
+        when it is given. `named` = (shortest, longest, label word): the prefixes of those lengths are the number the
+        citation's label word names ("Clause 11(2)" names 11), so a heading there must agree with the word
+        (`_agree`); a shorter prefix is a container ("1.2" holding rule 1.2.3) and any heading will do."""
         for k in range(len(p), 0, -1):
             ids = self.path(p[:k])
             if keep is not None:
                 ids = [i for i in ids if keep(i)]
+            if named is not None and named[0] <= k <= named[1]:
+                ids = [i for i in ids if self._agrees(i, named[2])]
             if ids:
                 return ids, p[k:]
         return [], p
+
+    def _agrees(self, i: int, label: str | None) -> bool:
+        return _agree(label, self.entries[i].label, self.words)
+
+    def _names(self, m: Mention) -> list[int]:
+        """The sections a mention names on its own: its printed number, else its path, with a label word that agrees."""
+        return ([i for i in self.exact(m.num) if self._agrees(i, m.label)]
+                or [i for i in self.path(m.path) if self._agrees(i, m.label)])
 
     def depth_of(self, label: str | None) -> int | None:
         """The depth (components in the full path) the document's headings give a label word; the generic
@@ -543,7 +660,11 @@ class SectionIndex:
             depth = self.depth_of(m.label)
             if len(ids) > 1 and depth is not None:
                 same = [i for i in ids if len(self.entries[i].full) == depth]
-                if 0 < len(same) < len(ids):
+                # the depth a word usually names is a hint only: it never moves a citation that names no back-matter
+                # part out of the main text ("Clause 2" when an annex nests its own Clause 2 at that depth)
+                into_back = (parts is not None and not parts.named and all(self.back[i] for i in same)
+                             and any(not self.back[i] for i in ids))
+                if 0 < len(same) < len(ids) and not into_back:
                     ids = same
         if len(ids) > 1 and ctx is not None:
             inside = [i for i in ids if self.under(i, ctx)]
@@ -570,7 +691,7 @@ class SectionIndex:
 
     def _unique(self, m: Mention) -> int | None:
         """The one section a mention names on its own, or None."""
-        c = self.exact(m.num) or self.path(m.path)
+        c = self._names(m)
         if len(c) > 1:
             c, _how = self._narrow(c, m, None)
         return c[0] if len(c) == 1 else None
@@ -596,7 +717,7 @@ class SectionIndex:
             k -= 1
             base = self._unique(ms[k])
             if base is None:
-                several = self.exact(ms[k].num) or self.path(ms[k].path)
+                several = self._names(ms[k])
                 if several:
                     # the outer end is carried by several sections: a unique inner link under one of them decides,
                     # otherwise the caller reports that ambiguity rather than falling back to a bare inner number
@@ -654,7 +775,7 @@ class SectionIndex:
                 at = next(k for k, m in enumerate(cands) if m is amb)
                 between = [cands[k] for k in range(at - 1, scoped[0] - 1, -1)]  # outer to inner
                 rem = tuple(c for m in between + chain for c in m.path)
-                return self._finish(self.exact(amb.num) or self.path(amb.path), "parent", rem, amb, all_ms,
+                return self._finish(self._names(amb), "parent", rem, amb, all_ms,
                                     {all_ms.index(m) for m in [amb, *between, *chain]}, parts)
         if scope is not None:
             # "paragraph 2 of section 2.1": the number is read under its scope first; "section 8 paragraph 2 of
@@ -678,36 +799,43 @@ class SectionIndex:
                 ids_j, rem_j = self.parent_fallback(both)
                 if ids_j and len(both) - len(rem_j) > len(a_path):
                     path = both
-                elif joined is None and not (self.parent_fallback(a_path)[0] if _inner_part(target, b) else self.path(a_path)) \
-                        and not self.exact(target.num) and (self.path(b.path) or self.exact(b.num)):
+                elif joined is None and not (self.parent_fallback(a_path)[0] if _inner_part(target, b, instr)
+                                             else self.path(a_path)) \
+                        and not self.exact(target.num) and self._names(b):
                     # "Since 2019, follow 3": the first number is no section; but "section 2(1), item (26)" stays in
-                    # section 2, the (26) being a part of 2(1) (the first number is in a stored section), not section 26
+                    # section 2, the (26) being a part of 2(1) (the first number is in a stored section), not section
+                    # 26; so does "clause 1.2.3(2) (table item 1)", whose "item 1" is no "Chapter 1"
                     path, target = b.path, b
                 else:
                     path = both  # a exists: the parent fallback lands on a with b as the remainder
             joined = b
             skip.add(all_ms.index(b))
+        from_context = False
         if joined is None and ctx_ms:
             # a context given separately ("In chapter 2") and a relative number in the instruction
             c = self._context(ctx_ms, set())
             if c is not None and not self.path(target.path) and not self.exact(target.num):
                 full = self.entries[c].full + target.path
                 if self.path(full):
-                    path = full
+                    path, from_context = full, True
         ids: list[int] = []
         rem: tuple[str, ...] = ()
         step = "exact"
+        # a heading the citation names by its number must not print another label word when the document's headings
+        # print the cited one ("Annex VII" is not "Chapter VII" in a document with annexes; `_agree`)
         if joined is None and len(cands) == 1:
-            ids = self.exact(target.num)  # the printed form first: "298C" is not "298(c)"
+            ids = [i for i in self.exact(target.num) if self._agrees(i, target.label)]  # the printed form first: "298C" is not "298(c)"
             if len(ids) == 1:
                 return self._finish(ids, "exact", (), target, all_ms, skip, parts)
         if not ids:
             ids = self.path(path)
+            if joined is None:
+                ids = [i for i in ids if self._agrees(i, target.label)]
             if ids and joined is None and _signature(target.num).endswith("(") and len(path) > 1 and self.path(path[:-1]) \
                     and all(_signature(self.entries[i].number).endswith("s") for i in ids):
                 # "298(c)" when the document has "298C" and "298": a part of 298, not the section 298C
                 ids, rem, step = self.path(path[:-1]), path[-1:], "parent"
-            alt = self._through_back(ids, path, path, parts) if ids and not rem else None
+            alt = self._through_back(ids, path, path, parts, self._named_span(target, joined, path)) if ids and not rem else None
             if alt is not None:
                 ids, rem = alt
                 step = "parent" if rem else "exact"
@@ -717,18 +845,15 @@ class SectionIndex:
                 return self._finish(series, "parent", (), target, all_ms, skip, parts,
                                     note="not stored: the section before it in its series")
         if not ids:
-            ids, rem = self.parent_fallback(path)
+            ids, rem = self.parent_fallback(path, named=self._named_span(target, joined, path))
             step = "parent" if ids else "none"
-            alt = self._through_back(ids, path[:len(path) - len(rem)], path, parts) if ids else None
+            alt = (self._through_back(ids, path[:len(path) - len(rem)], path, parts, self._named_span(target, joined, path))
+                   if ids else None)
             if alt is not None:
                 ids, rem = alt
             if ids and joined is not None and rem:
-                # "In part 2: item 3" when the stored child is numbered 3.3, not 2.3: the child of the context
-                # whose own number ends in the stated leaf
-                anchor = ids if len(ids) == 1 else []
-                leaf = joined.path[-1] if joined.path else None
-                kids = [k for a in anchor for k in self.descendants(a) if leaf and self.entries[k].own[-1:] == (leaf,)]
-                if len(kids) == 1:
+                kids = self._kid(ids, joined, rem)
+                if kids:
                     return self._finish(kids, "parent", (), target, all_ms, skip, parts)
                 if len(rem) >= len(joined.path) and parts.found:
                     # "First Schedule, Part 1, item 10(10)" when the tree keeps item 10 beside Part 1 rather than
@@ -741,16 +866,79 @@ class SectionIndex:
                         return self._finish(ids_b, "parent" if rem_b else "exact", rem_b, joined, all_ms, skip, parts)
         if not ids and joined is None and len(cands) >= 2:
             for m in cands[1:]:
-                ids2, rem2 = self.parent_fallback(m.path)
+                ids2, rem2 = self.parent_fallback(m.path, named=(_unit_len(m), len(m.path), m.label))
                 if ids2:
-                    ids, rem, step, target = ids2, rem2, ("parent" if rem2 else "exact"), m
+                    ids, rem, step, target, path = ids2, rem2, ("parent" if rem2 else "exact"), m, m.path
                     break
         if not ids:
             found = self._title(instr, quoted)
             if found.ids:
                 return found
             return _Found([], "none", note="no such number", extra=self._near(path), number=target.num)
+        unit = self._labelled_unit(target, joined, path, ids, rem) if not from_context else None
+        if unit is not None:
+            ids, rem = unit
+            step = "parent"
+            kids = self._kid(ids, joined, rem)
+            if kids:  # "Annex I, Clause 2": the unit's own Clause 2, as when nothing else carried the path
+                return self._finish(kids, "parent", (), target, all_ms, skip, parts)
         return self._finish(ids, step, rem, target, all_ms, skip, parts)
+
+    def _kid(self, ids: list[int], joined: Mention | None, rem: tuple[str, ...]) -> list[int]:
+        """"In part 2: item 3" when the stored child is numbered 3.3, not 2.3: the one descendant of the single anchor
+        whose own number ends in the stated number ("point 1(a)" ends in 1(a), not in "A"). Only when the anchor is
+        the whole first number and the rest is the joined part, so that "Clause 38(1), point (a)" never lands on a
+        "Clause 47a" the tree nests under Clause 38."""
+        if joined is None or len(ids) != 1 or not joined.path or rem != joined.path:
+            return []
+        n = len(joined.path)
+        kids = [k for k in self.descendants(ids[0]) if self.entries[k].own[-n:] == joined.path]
+        return kids if len(kids) == 1 else []
+
+    @staticmethod
+    def _named_span(target: Mention, joined: Mention | None, path: tuple[str, ...]) -> tuple[int, int, str | None] | None:
+        """Which prefixes of `path` the first mention's label word names, for `parent_fallback`: from the end of the
+        number before its first bracket to the end of the mention's own number ("Clause 11(2)": 11; "Clause 11.2": 11
+        and 11.2), placed where the mention's number sits in `path` (after a context's number, before a joined part)."""
+        if not target.label or not target.path:
+            return None
+        n = len(target.path)
+        start = len(path) - n if joined is None else 0
+        if start < 0 or path[start:start + n] != target.path:
+            return None
+        return start + _unit_len(target), start + n, target.label
+
+    def _labelled_unit(self, target: Mention, joined: Mention | None, path: tuple[str, ...], ids: list[int],
+                       rem: tuple[str, ...]) -> tuple[list[int], tuple[str, ...]] | None:
+        """"Clause 18(2)" or "Clause 2, point (2)" when the path lands on headings printed "18.2." or "2.2" that carry
+        no such label word and are not inside the "Clause 18" or "Clause 2" the document prints: that labelled unit,
+        with the rest of the path as its remainder. Only when the deeper part is a bracket in the number ("18(2)"), a
+        bracketed number after it ("2, point (2)") or a word that names a deeper level ("Part 2, item 3"); "Clause 18.2"
+        as written keeps a heading printed "18.2"."""
+        word = _word(target.label)
+        if not word or not ids or (target is joined):
+            return None
+        if "(" not in target.num and not (joined is not None and (joined.num.startswith("(") or _inner_part(target, joined))):
+            return None
+        unit = target.path[:_unit_len(target)]
+        matched = path[:len(path) - len(rem)]
+        if not unit or path[:len(unit)] != unit or len(matched) <= len(unit):
+            return None
+        if any(_word(self.entries[i].label) == word for i in ids):
+            return None
+        units = [u for u in self.path(unit) if _word(self.entries[u].label) == word]
+        if not units or any(self._within(i, u) for i in ids for u in units):
+            return None
+        return units, path[len(unit):]
+
+    def _within(self, i: int, u: int) -> bool:
+        """Whether section `i` lies inside unit `u`: under it, or, where the tree keeps them side by side, after it and
+        before the next heading that prints a label word or opens a back-matter part ("Part 2", "2.3", "Part 3")."""
+        if self.under(i, u):
+            return True
+        if i < u:
+            return False
+        return not any(j in self.entries and (self.entries[j].label or j in self.opens) for j in range(u + 1, i))
 
     @staticmethod
     def _joined(chain: list[Mention]) -> tuple[str, ...]:
@@ -775,13 +963,14 @@ class SectionIndex:
             return ids
         return [i for i in self.path(rel) if i != scope and self.under(i, scope)]
 
-    def _through_back(self, ids: list[int], matched: tuple[str, ...], p: tuple[str, ...],
-                      parts: _Parts) -> tuple[list[int], tuple[str, ...]] | None:
+    def _through_back(self, ids: list[int], matched: tuple[str, ...], p: tuple[str, ...], parts: _Parts,
+                      named: tuple[int, int, str | None] | None = None) -> tuple[list[int], tuple[str, ...]] | None:
         """`ids` carry `matched` only through a back-matter part's number ("6(1)" read as paragraph 1 of Schedule 6)
-        and the citation names no back-matter part: the main text's sections for the path `p`, if it has any."""
+        and the citation names no back-matter part: the main text's sections for the path `p`, if it has any (with
+        the label word checked as in `parent_fallback`)."""
         if parts.named or not all(self.back[i] and self.entries[i].own != matched for i in ids):
             return None
-        alt, rem = self.parent_fallback(p, keep=lambda i: not self.back[i])
+        alt, rem = self.parent_fallback(p, keep=lambda i: not self.back[i], named=named)
         return (alt, rem) if alt else None
 
     def _series(self, m: Mention, p: tuple[str, ...]) -> list[int]:
@@ -790,9 +979,13 @@ class SectionIndex:
         Empty when the number has no stored series (then the parent fallback answers, as for "52B" with only 52)."""
         if len(p) < 2 or not p[-1].isalpha() or not _signature(m.num).endswith("s") or not self.path(p[:-1]):
             return []
-        key = lambda s: (len(s), s)  # noqa: E731
         series = [i for i, e in self.entries.items() if len(e.own) == len(p) and e.own[:-1] == p[:-1]
                   and e.own[-1].isalpha() and _signature(e.number).endswith("s")]
+        # a series printed in upper case runs on after Z ("587Z", "587AA", "587BB"); one printed in lower case inserts
+        # in alphabetical order ("8a", "8aa", "8ab", "8b"), so "27da" follows 27d and "8b" follows 8ab
+        tails = [re.search(r"([A-Za-z]+)[^A-Za-z]*$", self.entries[i].number) for i in series]
+        inserted = any(t is not None and t.group(1).islower() for t in tails)
+        key = (lambda s: (0, s)) if inserted else (lambda s: (len(s), s))  # noqa: E731
         before = [i for i in series if key(self.entries[i].own[-1]) < key(p[-1])]
         if len(series) < 2:  # one lettered sibling ("2a" beside 2) is no series: "2b" may be a part of 2
             return []
@@ -997,9 +1190,19 @@ def lookup_section(sections: Sequence[dict[str, Any]], instruction: str, context
 
     When a section's `number` is empty but its heading carries one elsewhere, the lookup reads it from there
     (lookup side only; the tree is not changed): the start of the title ("Section 7b Monitoring" is 7b, "S1.3.1
-    Scope" is S1.3.1) or the start of the first body line when the siblings show the same run of numbers
-    ("35.—(1) ..."). The result's `section_number` and `section_title` report the found section as the lookup
-    sees it; `section_numbers` gives the same for every section.
+    Scope" is S1.3.1, "2.2.4: Calls" is 2.2.4, "Appendix A.2. Forms" is Appendix A.2, "§ 68.8 Definitions." is § 68.8,
+    with "§" read as the label word "section") or the start of the first body line when the siblings show the same
+    run of numbers ("35.—(1) ..."). Some forms are read only with the
+    document's support: a lettered number whose predecessor is printed ("11A. Duties" after "11", "11B Effects"
+    after "11A"), and appendix letters printed without a dot that run on from A, three or more ("A Dataset
+    Construction", "B Evaluation Protocol", "C Prompts"). The result's `section_number` and `section_title` report
+    the found section as the lookup sees it; `section_numbers` gives the same for every section.
+
+    Label words are not matched by name, with one limit: a word the document's headings print names only
+    headings that print it or none ("Annex VII" is not "Chapter VII" in a document with annexes, and is "none"
+    when no Annex VII is stored); "section" names any heading. A bracketed part of such a unit stays in the
+    heading that prints the word ("Clause 18(2)" is Clause 18 with the remainder (2), not a heading "18.2."
+    printed elsewhere), as does a number in brackets after the unit ("clause 1.2.3(2) (table item 1)").
 
     Back matter (schedules, annexes, appendices, exhibits, attachments, forms, enclosures) often repeats the main
     text's numbers. When several sections still carry the cited number, a citation that names such a part

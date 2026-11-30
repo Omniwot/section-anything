@@ -524,3 +524,166 @@ def test_review_cases_for_back_matter_and_sub_numbers():
     assert found([sec("2", "Terms", 1), sec("26", "Other", 1)], "section 2.9, section 26") == ([1], "exact")
     assert [(m.label, m.num) for m in mentions("points (47) to (50); items 3 and 4")] == [
         ("point", "(47)"), (None, "(50)"), ("item", "3"), (None, "4")]
+
+
+# --------------------------------------------------------------------------- label words and printed forms (F215, F225, F226)
+
+
+def standard_with_annex() -> list[dict]:
+    """A standard whose clauses print their word, and an annex of test methods numbered 2.1, 2.3, 3.2; the tree keeps
+    every heading at the top level."""
+    return [sec("Clause 1", "Scope", 1), sec("Clause 2", "Terms", 1, "(1) unit\n(3) batch"), sec("Clause 3", "Limits", 1),
+            sec("Annex A", "Test methods", 1), sec("2.1", "Sampling", 1), sec("2.3", "Ageing", 1), sec("3.2", "Reporting", 1)]
+
+
+def test_a_bracketed_part_stays_in_the_heading_that_prints_the_word():
+    """"Clause 2(3)" is part (3) of Clause 2, not a heading printed "2.3" outside it."""
+    secs = standard_with_annex()
+    r = lookup_section(secs, "Clause 2(3)")
+    assert (r["sections"], r["step"], r["remainder"]) == ([1], "parent", "(3)")
+    assert secs[1]["text"][r["remainder_start"]:r["remainder_end"]] == "(3)"
+    assert found(secs, "Clause 3(2), item (a)") == ([2], "parent")
+    assert found(secs, "Clause 2, point (3)") == ([1], "parent")  # a deeper word after a comma is read the same way
+    assert found(secs, "Clause 2.3") == ([5], "exact")  # the printed form "2.3" keeps its heading
+    assert found(secs, "See 2.3.") == ([5], "exact")
+    # a heading inside the unit still answers: here 2.3 is a sub-clause of Clause 2, nested or side by side
+    nested = [sec("Clause 1", "Scope", 1), sec("Clause 2", "Terms", 1), sec("2.3", "Batch", 2), sec("Clause 3", "Limits", 1)]
+    assert found(nested, "Clause 2(3)") == ([2], "exact")
+    flat = [sec("Part 1", "General", 1), sec("1.1", "Scope", 1), sec("Part 2", "Use", 1), sec("2.3", "Cleaning", 1),
+            sec("Part 3", "Care", 1)]
+    assert found(flat, "Part 2, item 3") == ([3], "exact")
+    # a number read under a separate context is left as it was
+    ctx = [sec("Chapter 1", "Basics", 1), sec("Clause 2", "Terms", 2), sec("Chapter 2", "Use", 1), sec("2.2", "Setup", 2),
+           sec("2.2.1", "Mounting", 3)]
+    assert found(ctx, "clause 2(1)", context="In chapter 2") == ([4], "exact")
+
+
+def test_label_words_must_agree_when_the_document_prints_the_cited_word():
+    """"Annex VII" is not "Chapter VII" in a document with annexes. A word its headings never print is still not
+    matched by name, and "section" names any heading."""
+    secs = [sec("Chapter VI", "Operation", 1), sec("Chapter VII", "Maintenance", 1), sec("Annex VI", "Wiring tables", 1),
+            sec("Appendix F", "Spare parts", 1)]
+    assert found(secs, "Annex VII") == ([], "none")
+    assert found(secs, "Annex VI") == ([2], "exact")
+    assert found(secs, "Chapter VII") == ([1], "exact")
+    assert found(secs, "VII") == ([1], "exact")
+    assert found(secs, "Section VII") == ([1], "exact")
+    assert found(secs, "Part VII") == ([1], "exact")  # no heading prints "Part"
+    assert found(secs, "Section F") == ([3], "exact")
+    assert found(secs, "Annex VII(2)") == ([], "none")  # nor is Chapter VII the parent of a part of Annex VII
+    chapters = [sec("Chapter 1:", "Introduction", 1), sec("Part 1.2", "Terms", 2), sec("1.2.3", "Meaning of device", 3),
+                sec("Chapter 2:", "Operation", 1)]
+    assert found(chapters, "item 1") == ([0], "exact")
+    r = lookup_section(chapters, "clause 1.2.3(2) (table item 1)")
+    assert (r["sections"], r["step"]) == ([2], "parent")  # the number in brackets is a part of 1.2.3
+
+
+def test_a_number_in_brackets_after_its_unit_stays_in_the_unit():
+    """"clause 1.2.3(2) (table item 2)" is in 1.2.3 even when a plain "2" is stored; "Since 2019, follow 2" still finds 2,
+    and a cross-reference in brackets is read as it is outside them."""
+    secs = [sec("1", "General", 1), sec("1.2", "Terms", 2), sec("1.2.3", "Limits", 3), sec("2", "Other", 1)]
+    assert found(secs, "clause 1.2.3(2) (table item 2)") == ([2], "parent")
+    assert found(secs, "Since 2019, follow 2.") == ([3], "exact")
+    assert found(secs, "clause 1.2.3(2) (see item 2)") == found(secs, "clause 1.2.3(2), see item 2")
+
+
+def test_the_child_rule_needs_the_whole_first_number():
+    """"Clause 38(1), point (a)" never lands on a "Clause 47a" that the tree nests under Clause 38."""
+    secs = [sec("Clause 38", "Penalties", 1), sec("Chapter X", "Closing notes", 2), sec("Clause 47", "Review", 3),
+            sec("Clause 47a", "Expiry", 3)]
+    r = lookup_section(secs, "Clause 38(1), point (a)")
+    assert (r["sections"], r["step"], r["remainder"]) == ([0], "parent", "(1)(a)")
+    assert found(secs, "Clause 47a") == ([3], "exact")
+
+
+def test_numbers_printed_in_titles_with_a_colon_a_two_letter_suffix_or_a_dotted_appendix():
+    secs = [sec("", "2.2.4: Process calls", 1), sec("", "Appendix A.2. Module listing", 1),
+            sec("", "Clause 8ab Data exchange", 1, "(14) the record:\n(c) its date"), sec("", "2nd edition notes", 1),
+            sec("", "Clause 4th review", 1), sec("", "5G: The next network", 1), sec("", "3D. Printing", 1)]
+    assert section_numbers(secs) == ["2.2.4", "Appendix A.2", "Clause 8ab", "", "", "", ""]
+    assert SectionIndex(secs).title_of(1) == "Module listing"
+    assert found(secs, "Section 2.2.4") == ([0], "exact")
+    assert found(secs, "Section A.2") == ([1], "exact")
+    assert found(secs, "Clause 8ab(14), point (c)") == ([2], "parent")
+
+
+def test_two_lower_case_letters_after_a_label_word_and_their_series():
+    assert [(m.label, m.num) for m in mentions("Clause 8ab(14), point (c); the 2nd and 4th steps; 5pm")] == [
+        ("clause", "8ab(14)"), ("point", "(c)")]
+    assert number_path("8ab(14)") == ("8", "ab", "14")
+    # an inserted unit that is not stored lands on the one it follows: "27da" after 27d, "27ia" after 27i
+    secs = [sec("Clause 27", "Scope", 1), sec("Clause 27a", "Forms", 1), sec("Clause 27d", "Fees", 1),
+            sec("Clause 27i", "Records", 1), sec("Clause 28", "Review", 1)]
+    r = lookup_section(secs, "Clause 27da")
+    assert (r["sections"], r["step"]) == ([2], "parent") and r["note"].startswith("not stored")
+    assert found(secs, "Clause 27ia") == ([3], "parent")
+    # the order is the stored series': upper-case doubled letters run on after Z, lower-case ones are alphabetical
+    secs = [sec("587", "Base", 1), sec("587Y", "Y", 1), sec("587Z", "Z", 1), sec("587AA", "AA", 1), sec("588", "Next", 1)]
+    assert found(secs, "item 587BB") == ([3], "parent")
+    assert found(secs[:3] + secs[4:], "section 587aa") == ([2], "parent")
+    secs = [sec("Clause 8", "Base", 1), sec("Clause 8a", "A", 1), sec("Clause 8aa", "AA", 1), sec("Clause 8ab", "AB", 1),
+            sec("Clause 9", "Next", 1)]
+    assert found(secs, "Clause 8b") == ([3], "parent")
+
+
+def test_lettered_numbers_in_titles_need_their_series():
+    secs = [sec("11", "Monitoring", 1), sec("", "11A. Conditions to meet", 1), sec("", "11B Effects of a missed condition", 1),
+            sec("", "3D printing", 1), sec("", "5G: Networks", 1), sec("12", "Reporting", 1)]
+    assert section_numbers(secs) == ["11", "11A", "11B", "", "", "12"]
+    assert found(secs, "Section 11A(1)") == ([1], "parent")
+    r = lookup_section(secs, "item 11B(1)")
+    assert (r["sections"], r["step"], r["section_number"], r["section_title"]) == ([2], "parent", "11B", "Effects of a missed condition")
+
+
+def test_appendix_letters_printed_without_a_dot_need_a_run():
+    secs = [sec("1", "Introduction", 1), sec("2", "Results", 1), sec("", "A Dataset Construction", 1),
+            sec("", "B Evaluation Protocol", 1), sec("", "C Prompt Templates", 1)]
+    assert section_numbers(secs) == ["1", "2", "A", "B", "C"]
+    assert SectionIndex(secs).title_of(3) == "Evaluation Protocol"
+    assert found(secs, "See Appendix B, paragraph 2.") == ([3], "parent")
+    # one or two such titles are titles, not numbers
+    assert section_numbers([sec("1", "Introduction", 1), sec("", "A Note on Terms", 1), sec("2", "Results", 1)]) == ["1", "", "2"]
+    assert section_numbers([sec("1", "Intro", 1), sec("", "A Study of Lenses", 1), sec("", "B Vitamins", 1)]) == ["1", "", ""]
+
+
+def test_lower_case_appendix_letters():
+    assert [(m.label, m.num) for m in mentions("see appendix b and appendix c.2")] == [("appendix", "b"), ("appendix", "c.2")]
+    assert [(m.label, m.num) for m in mentions("Please schedule a review of item 3.")] == [("item", "3")]
+    assert [(m.label, m.num) for m in mentions("Annex a copy of the notice to section 5.")] == [("section", "5")]
+    assert found(manual(), "appendix b") == ([11], "exact")
+
+
+def test_the_usual_depth_of_a_word_never_moves_a_citation_into_back_matter():
+    """The word "Clause" sits mostly at depth 3 here (under chapter and section) and so does the annex's own Clause 2;
+    "Clause 2, point (13)" names no annex, so it stays with the main text's Clause 2."""
+    secs = [sec("Chapter I", "Common rules", 1), sec("Clause 1", "Scope", 2), sec("Clause 2", "Terms", 2),
+            sec("Chapter II", "Specific rules", 1), sec("Section 1", "Small units", 2), sec("Clause 3", "Size", 3),
+            sec("Clause 4", "Weight", 3), sec("Clause 5", "Height", 3), sec("Part 8", "Annexes", 1),
+            sec("Annex I", "Unit definitions", 2), sec("Clause 2", "Unit sizes", 3)]
+    assert SectionIndex(secs).depth_of("clause") == 3
+    assert found(secs, "Clause 2, point (13)") == ([2], "parent")
+    assert found(secs, "Annex I, Clause 2")[0] == [10]
+
+
+def test_the_section_sign_is_a_label_word_in_citations_and_in_headings():
+    """A manual whose sections print "§ 4.2 Title." with an empty number field, after a contents list that the tree keeps
+    as sections numbered "4.1", "4.2" ...: "§ 4.2(b)" is § 4.2 with the remainder (b), not "Part 4" plus "(2)" and not
+    the contents line; a cross-reference the tree kept as a heading ("§ 4.2.) See ...") is no heading."""
+    secs = [sec("Part 4", "Maintenance", 1), sec("4.1", "Scope.", 2), sec("4.2", "Lubrication.", 2), sec("4.3", "Filters.", 2),
+            sec("", "§ 4.1 Scope.", 2, "This part covers the pumps."),
+            sec("", "§ 4.2 Lubrication.", 2, "(a) Grease monthly.\n(b) Oil yearly."),
+            sec("", "§ 4.2.) See the chart below for grades.", 3), sec("", "§ 4.3 Filters.", 2, "(a) Replace yearly.")]
+    assert section_numbers(secs) == ["Part 4", "4.1", "4.2", "4.3", "§ 4.1", "§ 4.2", "", "§ 4.3"]
+    assert SectionIndex(secs).title_of(5) == "Lubrication."
+    r = lookup_section(secs, "§ 4.2(b)")
+    assert (r["sections"], r["step"], r["remainder"], r["section_number"]) == ([5], "parent", "(b)", "§ 4.2")
+    assert secs[5]["text"][r["remainder_start"]:r["remainder_end"]] == "(b)"
+    assert found(secs, "§ 4.2") == ([5], "exact")
+    assert found(secs, "§4.3(a)") == ([7], "parent")
+    assert found(secs, "§§ 4.2 and 4.3") == ([5], "exact")
+    assert found(secs, "Section 4.1") == ([4], "exact")
+    # the same when the number field already holds the sign
+    stored = [dict(s) for s in secs]
+    stored[5] = sec("§ 4.2", "Lubrication.", 2, "(a) Grease monthly.\n(b) Oil yearly.")
+    assert found(stored, "§ 4.2(b)") == ([5], "parent")
+    assert found(stored, "§ 4.2") == ([5], "exact")
