@@ -536,7 +536,7 @@ On a benchmark you can rerun
 built from the sections that RFC errata name, the references are plain section numbers from a form field ("4.1",
 "Appendix A.2"), so it tests the tree and the number matching more than reading a written instruction. Held out for
 0.1.15 (pre-registered; 400 older RFCs rendered to PDF from their text, none used in its development, with 510 targets
-drawn and frozen before the 0.1.15 code existed): of the 456 targets whose printed heading and errata quote were
+drawn and frozen before the 0.1.15 release candidate existed): of the 456 targets whose printed heading and errata quote were
 checked, 0.1.15's trees give 440 a section of their own (96.5%; 0.1.14: 72.6%), and the lookup returns all 440 with
 their printed number and title (100%, 95% interval 99.1% to 100%), so 96.5% end to end (94.6% to 98.2%; 0.1.14:
 71.9%). On the same 440 targets, Claude Haiku 5.5 choosing from the full section list returned 434 (98.6%), and a

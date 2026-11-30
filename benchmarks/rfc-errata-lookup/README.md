@@ -27,7 +27,7 @@ Before 0.1.15rc1 was built, a second set of the same kind was drawn and frozen, 
 set (a random draw, fixed seed, from the 1,239 eligible RFCs), with 510 targets from their Verified or Held errata.
 The PDFs are rendered from the official text as in family 1b, and the answer key is made by this folder's `gold/`
 scripts (the hand step replaced by a rule, the longer text of two candidates, which no target needed). Labels and pass
-bars were fixed before the candidate code existed; the candidate arrived later as a hashed wheel. The target list and
+bars were fixed before the release candidate existed; it arrived later as a hashed wheel. The target list and
 outputs of this check are kept by the author, like the pre-registration files.
 
 Of the 510 targets, 456 have a printed heading and a checked errata quote; the scores below are on those.

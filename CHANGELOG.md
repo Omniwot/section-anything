@@ -8,8 +8,8 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 ### Changed
 
 - **Section lookup is no longer experimental.** `tree.lookup()`, `lookup_section()` and `SectionIndex` keep their
-  API, fields and step names. Held-out check, pre-registered, with targets drawn and frozen before the 0.1.15 code
-  existed: 400 older RFCs rendered to PDF from their text, none used in any earlier lookup test or in development,
+  API, fields and step names. Held-out check, pre-registered, with targets drawn and frozen before the 0.1.15 release
+  candidate existed: 400 older RFCs rendered to PDF from their text, none used in any earlier lookup test or in development,
   with 510 section references from their errata (bare numbers such as "4.1" or "Appendix A.2" from a form field, not
   written references). Of the 456 targets whose printed heading and errata quote were checked, the 0.1.15 trees
   give 440 a section of their own (0.965; 0.1.14: 0.726), and the lookup returns all 440 with their printed number
