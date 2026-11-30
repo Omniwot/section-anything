@@ -12,9 +12,11 @@ from collections import defaultdict
 
 from section_anything.docling_input import DoclingHints, hints_of
 from section_anything.extract import Extraction, Line
+from section_anything.markers import canon
 from section_anything.outline_check import LETTER_SPACED
 from section_anything.strategies.base import Context, RawSection, Strategy
-from section_anything.structure import NUMBER_ALONE, TOC_TITLE, furniture_of, listing_of, outline_backbone, split_number, toc_of
+from section_anything.structure import (NUMBER_ALONE, TOC_TITLE, Anchored, furniture_of, listing_of, outline_backbone,
+                                        split_number, toc_of)
 from section_anything.titles import run_in_end
 
 NUMBERING = re.compile(
@@ -1712,6 +1714,23 @@ def headings_at(ext: Extraction, starts: list[int]) -> dict[int, tuple[int, str,
     return out
 
 
+def _printed_beyond(ext: Extraction, a: Anchored, stop: set[int], side: set[int], body: float) -> str | None:
+    """The title printed at an outline entry's line, as Free shows a heading's title (`_finish_title`: a run-in cut, a
+    wrapped title completed), when it starts with the entry's own title and goes on beyond it: a contents entry cut
+    short or wrapped, or a heading that prints more than its entry ("Option Negotiation" listed, "Option Negotiation:
+    Reference Manual, pp. 2-3" printed). None otherwise: the entry's title stands."""
+    ln = ext.lines[a.line]
+    text = ln.text.strip()
+    m = NUMBERING.match(text)
+    title = text[m.end():].strip() if m else text
+    want = canon(a.title)
+    if not want or not title:
+        return None
+    shown = _finish_title(ext, ln, title, stop, side, body)
+    got = canon(shown)
+    return shown if got.startswith(want) and len(got) > len(want) else None
+
+
 class RulesStrategy(Strategy):
     # The id predates the outline sources; kept so saved runs stay readable.
     id = "rules"
@@ -1752,13 +1771,16 @@ class RulesStrategy(Strategy):
         level_of = _levels_from_outline(rule_styles, known)
 
         out = []
+        side = side_notes(ext)
+        stop = {r.start_line for r in rules} | set(by_line)
         for a in backbone:
             line, number, marker = a.line, a.number, lines[a.line].text
             if not number and a.line and split_number(ext, lines[a.line - 1]):
                 # A bookmark without the number names the title line; the number sits before it.
                 line, number = a.line - 1, lines[a.line - 1].text.strip()
                 marker = f"{number} {marker}"
-            out.append(RawSection(title=a.title, level=a.level, number=number, start_marker=marker[:160], start_line=line))
+            out.append(RawSection(title=a.title, level=a.level, number=number, start_marker=marker[:160], start_line=line,
+                                  shown_title=_printed_beyond(ext, a, stop, side, body)))
         covered = set(by_line) | {s.start_line for s in out}
         for r in rules:
             if r.start_line in covered or r.start_line + 1 in covered:

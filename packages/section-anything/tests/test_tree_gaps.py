@@ -4,9 +4,10 @@ headings carry only their numbers and the space around them."""
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
-from section_anything import section
+from section_anything import pipeline, section
 from section_anything.extract import Extraction, Line, Page
 from section_anything.structure import anchor_toc, toc_of
 
@@ -111,6 +112,17 @@ def test_the_first_heading_after_the_contents_list_is_not_an_entry():
     heading = next(ln.i for ln in ext.lines if ln.text == "1. Overview")
     assert heading not in toc_of(ext).lines
     assert anchor_toc(ext)[0].line == heading
+
+
+def test_an_outline_entry_takes_the_title_printed_beyond_it():
+    """A contents entry shorter than its printed heading ("Header Fields and Their Layout" listed, "... : pp. 2-3"
+    printed) names it: the section shows the printed title, not the entry's."""
+    rows = _contents([("1. Overview", 1), ("2. Report Format", 2), ("2.1. Header Fields and Their Layout", 2),
+                      ("3. Checksums", 3)])
+    rows += _body(1, "1. Overview") + _body(2, "2. Report Format", 1)
+    rows += _body(2, "2.1. Header Fields and Their Layout: pp. 2-3", 2) + _body(3, "3. Checksums", 3)
+    _raw, secs, _m = asyncio.run(pipeline.run(_ext(rows), "rules", "", 0.0))
+    assert ("2.1.", "Header Fields and Their Layout: pp. 2-3") in [(s["number"], s["title"]) for s in secs]
 
 
 def _plain_document() -> list[list[str]]:
