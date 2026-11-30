@@ -16,6 +16,7 @@ separate process with a time limit.
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 import re
@@ -32,7 +33,8 @@ T = TypeVar("T")
 
 # Bump when the canonical text or the saved geometry changes. Extractions saved by an older
 # version should be redone; runs record the version their character offsets refer to.
-EXTRACTOR_VERSION = 7  # 7: lines record italics; 6: text in page-sized forms and in fonts with an embedded CMap;
+EXTRACTOR_VERSION = 8  # 8: tagged PDFs record their artifact lines; 7: lines record italics;
+# 6: text in page-sized forms and in fonts with an embedded CMap;
 # 5: deterministic reading order for equidistant boxes; 4: LaTeX bold fonts count as bold
 # Oldest version whose canonical text is identical to the current one: offsets from that version
 # on still map onto the page. Raise it only when `Extraction.text` changes. 5: lines of tied boxes
@@ -114,6 +116,10 @@ class Extraction:
     text: str
     version: int = EXTRACTOR_VERSION
     outline: list[OutlineItem] = field(default_factory=list)
+    # Lines a tagged PDF marks as artifacts (running heads, page numbers): line index -> the artifact's
+    # /Type ("Pagination", "Layout", "Page", "Background"; "" when the mark names none). Empty for an
+    # untagged PDF and for extractions saved before version 8. See `_artifact_device`.
+    artifacts: dict[int, str] = field(default_factory=dict)
     # Values derived from this extraction (TOC, furniture, indexes), computed once and kept
     # with the object, so they are freed with it and never mixed up with another document's.
     _derived: dict[str, Any] = field(default_factory=dict, init=False, repr=False, compare=False)
@@ -134,17 +140,15 @@ class Extraction:
         return max(weights, key=weights.get) if weights else 10.0
 
     def save(self, path: Path) -> None:
-        path.write_text(
-            json.dumps(
-                {
-                    "version": self.version,
-                    "pages": [asdict(p) for p in self.pages],
-                    "lines": [asdict(ln) for ln in self.lines],
-                    "outline": [asdict(o) for o in self.outline],
-                },
-                separators=(",", ":"),
-            )
-        )
+        raw: dict[str, Any] = {
+            "version": self.version,
+            "pages": [asdict(p) for p in self.pages],
+            "lines": [asdict(ln) for ln in self.lines],
+            "outline": [asdict(o) for o in self.outline],
+        }
+        if self.artifacts:
+            raw["artifacts"] = sorted([i, kind] for i, kind in self.artifacts.items())
+        path.write_text(json.dumps(raw, separators=(",", ":")))
 
     @classmethod
     def load(cls, path: Path) -> Extraction:
@@ -153,6 +157,7 @@ class Extraction:
         return cls(
             [Page(**p) for p in raw["pages"]], lines, "\n".join(ln.text for ln in lines), raw.get("version", 1),
             [OutlineItem(**o) for o in raw.get("outline", [])],
+            {int(i): str(kind) for i, kind in raw.get("artifacts", [])},
         )
 
 
@@ -440,6 +445,89 @@ def _is_italic(fontname: str, by_descriptor: set[str]) -> bool:
     return fontname in by_descriptor or bool(ITALIC_FONT.search(fontname.split("+")[-1]))
 
 
+def _tagged(pdf) -> bool:
+    """The PDF says it is tagged: its catalog has /MarkInfo with /Marked true, or a structure tree
+    (/StructTreeRoot). Artifact marks are read only then (`_artifact_device`)."""
+    from pdfminer.pdftypes import resolve1
+
+    try:
+        catalog = pdf.doc.catalog
+        info = resolve1(catalog.get("MarkInfo"))
+        return (isinstance(info, dict) and resolve1(info.get("Marked")) is True) or catalog.get("StructTreeRoot") is not None
+    except Exception:  # noqa: BLE001 — a broken catalog reads as untagged
+        return False
+
+
+def _artifact_kind(props: Any) -> str:
+    """An artifact's /Type from its property list ("Pagination", "Layout", "Page", "Background"), or ""
+    when it has none or names its properties by resource name."""
+    from pdfminer.pdftypes import resolve1
+    from pdfminer.psparser import PSLiteral, literal_name
+
+    try:
+        props = resolve1(props)
+        kind = resolve1(props.get("Type")) if isinstance(props, dict) else None
+        return str(literal_name(kind)) if isinstance(kind, PSLiteral) else ""
+    except Exception:  # noqa: BLE001 — a malformed property list is an artifact of no stated type
+        return ""
+
+
+@functools.cache
+def _artifact_device() -> Any:
+    """pdfplumber's page device, also noting on each character, as `artifact`, the /Type of the
+    innermost artifact sequence it is drawn in ("/Artifact BMC" or "/Artifact <<...>> BDC" up to its
+    EMC, with any sequences nested in it), or None outside every artifact. pdfplumber keeps only the
+    innermost tag and loses it at a nested sequence's end, so the open sequences are kept on a stack."""
+    from pdfminer.psparser import literal_name
+    from pdfplumber.page import PDFPageAggregatorWithMarkedContent
+
+    class ArtifactDevice(PDFPageAggregatorWithMarkedContent):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self.open: list[str | None] = []  # per open sequence: the artifact its content is in, or None
+
+        def begin_tag(self, tag: Any, props: Any = None) -> None:
+            super().begin_tag(tag, props)
+            outer = self.open[-1] if self.open else None
+            self.open.append(_artifact_kind(props) if literal_name(tag) == "Artifact" else outer)
+
+        def end_tag(self) -> None:
+            super().end_tag()
+            if self.open:
+                self.open.pop()
+
+        def tag_cur_item(self) -> None:
+            super().tag_cur_item()
+            if self.cur_item._objs:
+                self.cur_item._objs[-1].artifact = self.open[-1] if self.open else None
+
+    return ArtifactDevice
+
+
+def _marked_layout(page) -> Any:
+    """`page.layout`, made as pdfplumber makes it but with `_artifact_device`."""
+    from pdfminer.pdfinterp import PDFPageInterpreter
+    from pdfplumber.utils.exceptions import PdfminerException
+
+    device = _artifact_device()(page.pdf.rsrcmgr, pageno=page.page_number, laparams=page.pdf.laparams)
+    try:
+        PDFPageInterpreter(page.pdf.rsrcmgr, device).process_page(page.page_obj)
+    except Exception as e:  # noqa: BLE001 — as pdfplumber's own `Page.layout`
+        raise PdfminerException(e) from e
+    page._layout = device.get_result()
+    return page._layout
+
+
+def _line_artifact(chars: list) -> str | None:
+    """The artifact /Type a line is drawn in: the type most of its visible characters carry, when every
+    one of them is inside an artifact; None when any is outside. (Of 42,724 lines with artifact text in
+    the test sets, 4 were only partly marked, none of them by a pagination artifact; F236.)"""
+    kinds = [getattr(c, "artifact", None) for c in chars if not c.get_text().isspace()]
+    if not kinds or None in kinds:
+        return None
+    return max(sorted(set(kinds)), key=kinds.count)
+
+
 def extract(
     path: Path,
     on_page: Callable[[int, int], None] | None = None,
@@ -458,6 +546,7 @@ def extract(
         count_chars(path, max_pages or 10**9, max_chars or 10**12)
     pages: list[Page] = []
     lines: list[Line] = []
+    artifacts: dict[int, str] = {}
     cursor = 0
     laparams = LAParams(**LAPARAMS)
     # pdfplumber gets no LAParams, so its pages come back unanalysed and `_analyze` runs the layout
@@ -465,13 +554,14 @@ def extract(
     with pdfplumber.open(path) as pdf:
         _read_embedded_cmaps(pdf.rsrcmgr)
         italic_fonts = _italic_by_descriptor(pdf.rsrcmgr)
+        tagged = _tagged(pdf)
         total = len(pdf.pages)
         if max_pages is not None and total > max_pages:
             raise too_many_pages(total, max_pages)
         for n, page in enumerate(pdf.pages, 1):
             mb = page.mediabox
             before = len(lines)
-            layout = page.layout
+            layout = _marked_layout(page) if tagged else page.layout
             _lift_page_forms(layout)
             _analyze(layout, laparams)
             for box in layout:
@@ -487,6 +577,9 @@ def extract(
                     size = round(statistics.median(c.size for c in chars), 1) if chars else 0.0
                     bold = bool(chars) and sum(bool(BOLD_FONT.search(c.fontname)) for c in chars) * 2 > len(chars)
                     italic = bool(chars) and sum(_is_italic(c.fontname, italic_fonts) for c in chars) * 2 > len(chars)
+                    kind = _line_artifact(chars) if tagged else None
+                    if kind is not None:
+                        artifacts[len(lines)] = kind
                     lines.append(
                         Line(
                             i=len(lines), page=n, text=text,
@@ -509,4 +602,4 @@ def extract(
             page.close()  # drop pdfplumber's per-page caches; matters at 500 pages
             if on_page:
                 on_page(n, total)
-    return Extraction(pages, lines, "\n".join(ln.text for ln in lines), outline=read_outline(path))
+    return Extraction(pages, lines, "\n".join(ln.text for ln in lines), outline=read_outline(path), artifacts=artifacts)
