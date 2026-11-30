@@ -1,0 +1,114 @@
+"""Free trees on layouts that the section-lookup tests found wanting (research finding F229): contents lists and
+outline entries, figures above headings, and documents set in one type (a plain-text file printed to PDF), whose
+headings carry only their numbers and the space around them."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from section_anything.extract import Extraction, Line, Page
+from section_anything.structure import anchor_toc
+
+BODY = [
+    "The widget protocol carries status reports between a controller and its sensors.",
+    "Each report holds a header, a list of readings and a checksum over both of them.",
+    "Receivers check the checksum first and drop any report whose checksum is wrong.",
+    "A controller polls each sensor in turn and keeps the last report from every one.",
+]
+
+
+def _ext(rows: list[tuple[int, str]], per_page_top: float = 690.0, pitch: float = 14.0) -> Extraction:
+    """An extraction from (page, text) rows in body type, one under another at `pitch`; "" leaves a blank line."""
+    lines, pos, y, page = [], 0, per_page_top, 1
+    for p, text in rows:
+        if p != page:
+            page, y = p, per_page_top
+        if text:
+            lines.append(Line(i=len(lines), page=p, text=text, x0=72, y0=y, x1=72 + 5.5 * len(text), y1=y + 10,
+                              size=10, bold=False, start=pos, end=pos + len(text)))
+            pos += len(text) + 1
+        y -= pitch
+    pages = [Page(n=n, width=612, height=792, origin_x=0, origin_y=0, rotation=0, has_text=True)
+             for n in range(1, max(p for p, _ in rows) + 1)]
+    return Extraction(pages, lines, "\n".join(ln.text for ln in lines))
+
+
+def _escape(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def write_text_pdf(path: Path, pages: list[list[str]]) -> Path:
+    """A plain-text file printed to PDF: every line drawn as it is, leading spaces included, in Courier 10 pt at 11 pt
+    from one baseline to the next; an empty line keeps its place."""
+    objects: list[bytes] = []
+
+    def add(obj: bytes) -> int:
+        objects.append(obj)
+        return len(objects)
+
+    catalog, pages_obj = add(b""), add(b"")
+    font = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>")
+    kids = []
+    for page in pages:
+        ops = [f"BT /F1 10 Tf 54 {750 - 11 * k} Td ({_escape(text)}) Tj ET" for k, text in enumerate(page) if text.strip()]
+        stream = "\n".join(ops).encode("latin-1")
+        content = add(b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream")
+        kids.append(add(b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 %d 0 R >> >>"
+                        b" /Contents %d 0 R >>" % (pages_obj, font, content)))
+    objects[catalog - 1] = b"<< /Type /Catalog /Pages %d 0 R >>" % pages_obj
+    objects[pages_obj - 1] = (b"<< /Type /Pages /Kids [" + b" ".join(b"%d 0 R" % k for k in kids)
+                              + b"] /Count %d >>" % len(kids))
+    out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = []
+    for n, obj in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % n + obj + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    for off in offsets:
+        out += b"%010d 00000 n \n" % off
+    out += b"trailer\n<< /Size %d /Root %d 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, catalog, xref)
+    path.write_bytes(bytes(out))
+    return path
+
+
+def _paragraph(k: int, indent: str = "   ") -> list[str]:
+    return [indent + BODY[(k + j) % len(BODY)] for j in range(3)]
+
+
+def _contents(entries: list[tuple[str, int]]) -> list[tuple[int, str]]:
+    lead = " " + "." * 40
+    return [(1, "Table of Contents")] + [(1, f"{t}{lead} {p}") for t, p in entries]
+
+
+def _body(page: int, heading: str, k: int = 0, lines: int = 3) -> list[tuple[int, str]]:
+    return [(page, ""), (page, heading), (page, "")] + [(page, BODY[(k + j) % len(BODY)]) for j in range(lines)]
+
+
+def test_a_figure_border_above_a_heading_names_no_heading():
+    """A line with no letters or digits (a figure's border) joined with the heading under it would name the heading; the
+    entry is anchored to the heading's own line."""
+    rows = _contents([("1. Overview", 2), ("2. Report Format", 2), ("2.1. Header Fields", 3), ("3. Checksums", 3)])
+    rows += _body(2, "1. Overview") + _body(2, "2. Report Format", 1)
+    rows += [(3, BODY[3]), (3, ""), (3, "+--------+--------+"), (3, "| header | body   |"), (3, "+--------+--------+"),
+             (3, "2.1. Header Fields")] + [(3, BODY[j]) for j in range(3)]
+    rows += _body(3, "3. Checksums", 2)
+    ext = _ext(rows)
+    heading = next(ln.i for ln in ext.lines if ln.text == "2.1. Header Fields")
+    assert [a.line for a in anchor_toc(ext) if a.title == "Header Fields"] == [heading]
+
+
+def _plain_document() -> list[list[str]]:
+    head = ["Widget Working Group                                          A. Writer",
+            "Specification: 4711                                          June 2026", "", "",
+            "                    The Widget Status Protocol", "", "Abstract", ""]
+    page1 = head + _paragraph(0) + ["", "1.  Introduction", ""] + _paragraph(1) + ["", *_paragraph(2)]
+    page1 += ["", "2.  Report Format", ""] + _paragraph(3) + ["", "2.1.  Header Fields", ""] + _paragraph(0)
+    page2 = ["Specification 4711           Widget Status Protocol           June 2026", "", "",
+             "3.  Processing of reports that arrive out of order from a remote", "    controller", ""] + _paragraph(1)
+    page2 += ["", "   The receiver takes these steps in turn:", "", "   1.  The receiver reads the header of the report.", "",
+              "   2.  The receiver checks the checksum of the report.", "", "4.  Checksums", ""] + _paragraph(2)
+    page2 += ["", *_paragraph(3), "", "5.  Security Considerations", ""] + _paragraph(0)
+    return [page1, page2]
+
+

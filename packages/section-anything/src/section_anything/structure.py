@@ -446,10 +446,14 @@ def _joined(ext: Extraction, i: int, k: int) -> str:
 
 def _names(ext: Extraction, i: int, want: str) -> bool:
     """Line i (alone or joined with the next one or two, for titles that wrap
-    or print "CHAPTER 17" above the title) is the heading `want`.
+    or print "CHAPTER 17" above the title) is the heading `want`. A line with no
+    letters or digits (a figure's border, a rule) names nothing: joined with the
+    lines under it, it would otherwise name the heading printed below the figure.
 
     Reference implementation; the anchoring functions use `NameIndex`, which
     gives the same answers without rescanning lines."""
+    if not canon(ext.lines[i].text):
+        return False
     for k in range(3):
         if i + k >= len(ext.lines) or (k and ext.lines[i + k].page != ext.lines[i].page):
             break
@@ -466,10 +470,11 @@ class NameIndex:
     lines on its page), sorted, so the lines naming a heading are found by
     binary search.
 
-    `_names(i, want)` holds exactly when line i's longest join starts with
-    `want` and, for the shortest join at least as long as `want`, `want` covers
-    at least 60% of it. (Canonical text of joined lines is the lines' canonical
-    texts joined by single spaces, so the joins are prefixes of each other.)"""
+    `_names(i, want)` holds exactly when line i has canonical text of its own, its
+    longest join starts with `want` and, for the shortest join at least as long as
+    `want`, `want` covers at least 60% of it. (Canonical text of joined lines is the
+    lines' canonical texts joined by single spaces, so the joins are prefixes of each
+    other.)"""
 
     WORK_LIMIT = 5_000_000  # candidate checks per document; bounds adversarial PDFs
 
@@ -512,6 +517,8 @@ class NameIndex:
             size = len(want)
             for idx in range(lo, hi):
                 i = self.order[idx]
+                if not self.lens[i][0]:  # no text of its own: a join that starts on the next line
+                    continue
                 k = next((n for n in self.lens[i] if n >= size), None)
                 if k is not None and size >= 0.6 * k:
                     out.append(i)
