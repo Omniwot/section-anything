@@ -1011,8 +1011,12 @@ class _Found:
 
 
 # The whole name, for telling this document's own from another's: "the Data Protection Act 2018", "the 1998 Act".
+# Its words are capitalised or bracketed, joined by lower-case words only: "OF", "AND", "FOR" and "THE" are read as
+# capitalised words ("CODE OF PRACTICE"), not also as joining words. Read both ways, each of them doubled the work on a
+# run of capitals with no name at its end (hours on a long table of upper-case control names). The matches are the
+# same: wherever a joining "OF" fits, the word "OF" fits too.
 INSTRUMENT_NAME = re.compile(
-    r"(?:(?:[A-Z][\w’'.-]*|\([^)\n]{1,30}\))(?:,?\s+(?:(?:of|and|for|the|on|in|to|at|etc\.?|&|OF|AND|FOR|THE)\s+)*))*"
+    r"(?:(?:[A-Z][\w’'.-]*|\([^)\n]{1,30}\))(?:,?\s+(?:(?:of|and|for|the|on|in|to|at|etc\.?|&)\s+)*))*"
     rf"{_NOUN}\s+(?:of\s+|OF\s+)?\(?(?:1[6-9]|20)\d\d\b"
     r"|\b(?:1[6-9]|20)\d\d\s+(?:Act|Order|Regulations|Rules|Code)\b"
     r"|\b(?:Regulation|Directive|Decision)\s+(?:\([A-Z]+\)\s+)?(?:No\.?\s*)?\d+/\d+")

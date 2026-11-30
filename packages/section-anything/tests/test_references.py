@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import signal
+import time
 
 import pytest
 
@@ -587,3 +589,35 @@ def test_pieces_join_hyphenated_words_and_keep_spans_sane():
     refs = find_references(secs, keep=[lines[1:], None, None])
     assert [(r["text"], r["targets"]) for r in refs] == [("Section 2", [1]), ("Appendix A", [2])]
     assert text[refs[0]["start"]:refs[0]["end"]] == "Sec-\ntion 2"
+
+
+def within(seconds: int, fn):
+    """`fn()` and its run time; stopped with an error after `seconds` where the platform has SIGALRM (main's pattern
+    would otherwise run for hours)."""
+    def late(*_):
+        raise TimeoutError(f"still running after {seconds} s")
+
+    alarm = hasattr(signal, "SIGALRM")
+    if alarm:
+        previous = signal.signal(signal.SIGALRM, late)
+        signal.alarm(seconds)
+    t = time.perf_counter()
+    try:
+        return fn(), time.perf_counter() - t
+    finally:
+        if alarm:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous)
+
+
+def test_capitals_joined_by_upper_case_words_and_no_name_after_them_are_read_quickly():
+    # "OF", "AND", "FOR" and "THE" were read both as words and as joining words of a name ("CODE OF PRACTICE"):
+    # on a run of capitals with no "... Act 2001" at its end, each one doubled the work (hours on a long table of
+    # upper-case control names). 1,000 words here, 500 of them such joining words.
+    words = ["Widget", "OF", "Gadget", "AND", "SPROCKET", "FOR", "Flange", "THE"]
+    run = " ".join(words[i % len(words)] for i in range(1000))
+    secs = contract(run + "\nSection 2 of the Gadget Act 2001 applies, as clause 3 of this Agreement says.")
+    refs, seconds = within(30, lambda: find_references(secs))
+    assert [(r["text"], r["status"], r["reason"]) for r in refs] == [
+        ("Section 2", "external", "named_document"), ("clause 3", "resolved", None)]
+    assert seconds < 1.0
