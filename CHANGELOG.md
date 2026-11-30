@@ -3,6 +3,23 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Changed
+
+- **Free (no model) reads the page furniture a tagged PDF marks itself (research finding F236).** Tagged PDFs mark
+  their running heads, page numbers and watermarks as pagination artifacts. Those lines now count as page furniture
+  next to the existing rules: never a heading, left out of section bodies and of the reference finder. Untagged PDFs
+  keep the rules alone. Guards: marks are read only in a PDF that says it is tagged; only pagination artifacts count
+  (other artifact kinds held body text, captions and headings in the test documents); marks are ignored on a page or
+  in a document where artifacts hold more than half of the text; and a line that a bookmark or a contents entry
+  names as its heading is never dropped. The extractor (version 8) records the artifact lines; the extracted text is
+  unchanged, so saved character offsets stay valid. On 2,909 test PDFs (100 tagged) the rules already caught 99.9%
+  of the pagination-marked lines; the marks add 41 lines (page numbers in roman numerals, appendix page numbers,
+  running heads) in 8 long documents. No heading moved: READoc, the multi-genre test split, the corpus set and the
+  section-lookup sets score the same, every other tree is byte-identical, and extraction time is unchanged. It helps
+  most in short tagged documents, where a running head on two pages escapes the repetition rules.
+
 ## 0.1.14 (2026-11-29)
 
 ### Added
