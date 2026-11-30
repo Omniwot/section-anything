@@ -529,6 +529,16 @@ one unit). Known misses in that test: about half are headings that `free` mode
 merges or misses; numbers inside table items; a cited "Annex VII" matched to a "CHAPTER VII"
 heading; and letter-suffixed numbers ("11A") whose number sits in the heading's title.
 
+On a pre-registered benchmark you can rerun
+([`benchmarks/rfc-errata-lookup`](https://github.com/Omniwot/section-anything/tree/main/benchmarks/rfc-errata-lookup)),
+built from the sections that 1,999 RFC errata name, 0.1.14's lookup returned the named section with
+its printed number and title for 98.8% of 335 targets in the publisher's PDFs (95% interval 97.5% to
+99.7%) and 97.3% of 1,176 targets in older RFCs rendered to PDF from their text (96.2% to 98.3%);
+Claude Haiku 5.5 choosing from the full section list scored 97.0% and 95.3% on the same targets. The
+targets are plain section numbers ("4.1", "Appendix A.2"), so this tests the tree and the number
+matching more than reading a written instruction, and on the rendered RFCs only 84.2% of the named
+sections are in the tree at all (1,176 of 1,396), so end to end the lookup finds 81.9% (79.1% to 84.7%).
+
 ### Use Docling's or Unstructured's chunkers
 
 To chunk with Docling's or Unstructured's own section-aware chunkers instead, export the tree to

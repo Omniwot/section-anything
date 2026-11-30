@@ -146,11 +146,18 @@ Docling: 48.7 against 51.1 (heading-tree TEDS; release 0.1.11, Docling 2.140 fro
 scanned pages with OCR; Section Anything needs a text layer. Better headings improved RAG retrieval in our
 [Qasper test](docs/rag-qasper.md) but not answer quality.
 
-Two smaller benchmarks come with their scripts and saved results, in Free mode at no cost
-([`benchmarks/`](benchmarks/)): on 20 public long documents, an outline plus one section is a median 18.4x
+Three smaller benchmarks come with their scripts and saved results, with Section Anything in Free mode at
+no cost ([`benchmarks/`](benchmarks/)): on 20 public long documents, an outline plus one section is a median 18.4x
 fewer tokens than the full text (token counts only, no accuracy test); on 40 documents in four families,
 Free's section tree scores section F1 0.792 against 0.686 for PageIndex Flash's model-free tree (not a
-held-out test for Section Anything: its rules were developed on these families).
+held-out test for Section Anything: its rules were developed on these families); and given the sections
+that 1,999 RFC errata name, the experimental
+[section lookup](packages/section-anything/README.md#looking-a-section-up-from-an-instruction-experimental)
+returns the named section with its printed number and title for 98.8% of 335 targets in the publisher's
+PDFs (95% CI 97.5 to 99.7) and 97.3% of 1,176 in older RFCs rendered from their text (95% CI 96.2 to 98.3),
+against 97.0% and 95.3% for Claude Haiku 5.5 choosing from the full section list (pre-registered; plain
+section numbers such as "4.1", not written instructions; on the rendered RFCs only 84.2% of the named
+sections are in the tree, 81.9% end to end).
 
 ## Settings and cost
 
