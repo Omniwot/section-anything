@@ -3,6 +3,22 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## 0.1.15 (unreleased)
+
+### Fixed
+
+- **The reference finder no longer runs for hours on a long run of capitalised words (research finding F238).**
+  `tree.references()`, and what calls it (`to_dict(references=True)`, the CLI's `--references`, the MCP server's
+  `read_sections`, `tree.chunks(expand_references=...)`), had not finished after 36 minutes on one 128-page public report
+  (about 3 hours by the measured growth): without the lines taken for page furniture, its table of security controls
+  was one run of 502 upper-case words. The pattern that tells another document's name ("the Data Protection Act 2018") read "OF",
+  "AND", "FOR" and "THE" both as words and as joining words, which doubled its work for each of them on a run with no
+  name at its end, and it read such a run again from every capital letter in it. Those words are now read one way, and
+  each position of a run once: the report takes 0.05 s, and 4,000 capitalised words 0.01 s. The references found are
+  the same: byte-identical on 876 documents (the F042 test split, the 26-document corpus and the section-lookup sets),
+  and the pattern's matches are identical on 160,661 section texts and 1.6 million random strings. Released in 0.1.12
+  to 0.1.14.
+
 ## 0.1.14 (2026-11-29)
 
 ### Added
