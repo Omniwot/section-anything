@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from section_anything import section
 from section_anything.extract import Extraction, Line, Page
 from section_anything.structure import anchor_toc, toc_of
 
@@ -126,3 +127,18 @@ def _plain_document() -> list[list[str]]:
     return [page1, page2]
 
 
+def test_a_document_in_one_type_keeps_its_top_level_numbered_headings(tmp_path):
+    """A plain-text file printed to PDF: single numbers that start a line at the margin, stand apart and run 1, 2, 3 are
+    headings; the indented numbered steps of a list are not."""
+    pdf = write_text_pdf(tmp_path / "plain.pdf", _plain_document())
+    found = [(s["number"], s["title"]) for s in section(pdf, mode="free").sections if s["number"]]
+    assert found[:2] == [("1.", "Introduction"), ("2.", "Report Format")]
+    assert ("2.1.", "Header Fields") in found and ("4.", "Checksums") in found and ("5.", "Security Considerations") in found
+    assert not any(n in ("1.", "2.") and t.startswith("The receiver") for n, t in found)
+
+
+def test_a_document_in_one_type_keeps_a_wrapped_title_whole(tmp_path):
+    """The title's second line, set right under it and followed by a blank line, belongs to the title."""
+    pdf = write_text_pdf(tmp_path / "plain.pdf", _plain_document())
+    titles = {s["number"]: s["title"] for s in section(pdf, mode="free").sections if s["number"]}
+    assert titles["3."] == "Processing of reports that arrive out of order from a remote controller"

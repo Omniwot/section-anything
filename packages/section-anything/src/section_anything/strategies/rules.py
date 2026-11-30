@@ -542,6 +542,177 @@ def _numbered_paragraph(ext: Extraction, ln: Line, words: int) -> bool:
             and 0 < ln.y0 - n.y0 <= 2 * max(ln.size, 1.0))
 
 
+# A document set in one type: at most this share of its lines with letters (furniture aside) is bold, italic or set
+# 0.8 pt or more off the body size. A text file printed to PDF, a typescript.
+PLAIN_MAX_STYLED = 0.01
+PLAIN_MIN_LINES = 20
+# Space above and below a line that stands as a paragraph of its own, in line pitches (a blank line is 2).
+SET_APART = 1.25
+# A single section number at a heading's start ("3.", "12").
+TOP_NUMBER = re.compile(r"\d{1,3}\.?")
+# A title's first word has a capital letter ("Introduction", "iCalendar", "<Commit> Element", "_Underscored").
+PLAIN_TITLE = re.compile(r"[\W_]*[^\W\d_]*[A-Z]")
+
+
+def _plain_type(ext: Extraction) -> bool:
+    """The document is set in one type (`PLAIN_MAX_STYLED`): its headings carry no typographic signal, only their
+    numbers and the space around them."""
+
+    def make(ext: Extraction) -> bool:
+        body = ext.body_size()
+        furniture = furniture_of(ext)
+        lines = [ln for ln in ext.lines if ln.i not in furniture and re.search(r"[^\W\d_]", ln.text)]
+        if len(lines) < PLAIN_MIN_LINES:
+            return False
+        styled = sum(1 for ln in lines if ln.bold or ln.italic or abs(ln.size - body) >= 0.8)
+        return styled <= PLAIN_MAX_STYLED * len(lines)
+
+    return ext.derived("plain_type", make)
+
+
+def _ink_x0(ln: Line) -> float:
+    """Where the line's first word starts. A line drawn with its leading spaces (text set from a plain-text file) has its
+    box start at the margin; its first word shows the indent."""
+    return ln.words[2] if len(ln.words) >= 4 else ln.x0
+
+
+def _line_pitch(ext: Extraction) -> float:
+    """The most common distance from one baseline to the next between lines of body text on a page."""
+
+    def make(ext: Extraction) -> float:
+        body = ext.body_size()
+        counts: dict[float, int] = defaultdict(int)
+        for a, b in zip(ext.lines, ext.lines[1:], strict=False):
+            if a.page == b.page and abs(a.size - body) <= 0.5 and abs(b.size - body) <= 0.5 and 0 < a.y0 - b.y0 <= 3 * body:
+                counts[round(a.y0 - b.y0, 1)] += 1
+        return max(counts, key=lambda k: (counts[k], -k)) if counts else 1.2 * body
+
+    return ext.derived("line_pitch", make)
+
+
+def _measure(ext: Extraction) -> float:
+    """The text's measure: the width of its longer lines (the 90th percentile, from the first word's start)."""
+
+    def make(ext: Extraction) -> float:
+        furniture = furniture_of(ext)
+        widths = sorted(ln.x1 - _ink_x0(ln) for ln in ext.lines if ln.i not in furniture)
+        return widths[int(0.9 * (len(widths) - 1))] if widths else 0.0
+
+    return ext.derived("measure", make)
+
+
+def _next_body(ext: Extraction, i: int, step: int, skip: set[int]) -> Line | None:
+    """The nearest line before (`step` -1) or after (+1) line `i` on its page, furniture (`skip`) aside."""
+    page = ext.lines[i].page
+    j = i + step
+    while 0 <= j < len(ext.lines) and ext.lines[j].page == page:
+        if j not in skip:
+            return ext.lines[j]
+        j += step
+    return None
+
+
+def _set_apart(ext: Extraction, first: Line, last: Line, skip: set[int]) -> bool:
+    """The lines `first` to `last` stand as a paragraph of their own: more space than `SET_APART` line pitches above the
+    first and below the last, or a page's edge."""
+    pitch = _line_pitch(ext)
+    above, below = _next_body(ext, first.i, -1, skip), _next_body(ext, last.i, 1, skip)
+    return ((above is None or above.y0 - first.y0 >= SET_APART * pitch)
+            and (below is None or last.y0 - below.y0 >= SET_APART * pitch))
+
+
+def _plain_continuation(ext: Extraction, last: Line, skip: set[int], stop: set[int], room: int) -> list[Line]:
+    """In a document set in one type (`_plain_type`), the lines a heading's title wraps onto, after its line `last`: at
+    most `room` lines set right under it (at the line pitch), starting no further left than it, wordy, not numbered and
+    not opening a heading (`stop`), not ending like a sentence, after which the block stands apart (`_set_apart`). The
+    heading's line must run most of the text's measure (a short title does not wrap). [] when there are none."""
+    pitch, measure = _line_pitch(ext), _measure(ext)
+    if room <= 0 or measure <= 0 or last.x1 - _ink_x0(last) < 0.6 * measure:
+        return []
+    out: list[Line] = []
+    cur = last
+    while len(out) < room:
+        nx = _next_body(ext, cur.i, 1, skip)
+        if nx is None or nx.i in stop or not 0 < cur.y0 - nx.y0 <= 1.15 * pitch or _ink_x0(nx) < _ink_x0(last) - 0.5 * nx.size:
+            break
+        text = nx.text.strip()
+        if (not _wordy(text) or NUMBERING.match(text) or CAPTION.match(text) or len(text.split()) > 12
+                or SENTENCE_END.search(text) and not text.endswith(")")):
+            break
+        out.append(nx)
+        cur = nx
+        if _set_apart(ext, last, cur, skip):
+            return out
+    return []
+
+
+def _plain_wrapped(ext: Extraction, ln: Line) -> bool:
+    """In a document set in one type, `ln` opens a title that wraps onto lines of its own (`_plain_continuation`), the
+    block standing apart: a heading, though its second line starts in lower case like a numbered paragraph's."""
+    if not _plain_type(ext):
+        return False
+    skip = furniture_of(ext) | toc_of(ext).lines
+    wrap = _plain_continuation(ext, ln, skip, set(), WRAPPED_MAX - 1)
+    return bool(wrap) and _set_apart(ext, ln, wrap[-1], skip)
+
+
+def _plain_numbered(ext: Extraction) -> set[int]:
+    """In a document set in one type (`_plain_type`), the lines of its top-level numbered headings ("3.  Timestamp
+    Format"): a single number at the start of a line that begins at the page's left margin, its title starting with a
+    capital, at most 14 words, not ending like a sentence, the line (with the lines its title wraps onto,
+    `_plain_continuation`) standing apart (`_set_apart`), and its number part of the document's running numbers: the
+    longest chain of such lines in reading order whose numbers go up by one or two, three lines at least. Numbered list
+    items are indented, run on, end like sentences or restart their numbers."""
+
+    def make(ext: Extraction) -> set[int]:
+        if not _plain_type(ext):
+            return set()
+        skip = furniture_of(ext) | toc_of(ext).lines
+        left: dict[int, float] = {}
+        for ln in ext.lines:
+            if ln.i not in skip:
+                left[ln.page] = min(left.get(ln.page, ln.x0 + 1e9), _ink_x0(ln))
+        found: dict[tuple[bool, bool], list[tuple[int, int]]] = defaultdict(list)  # by the number's form
+        for ln in ext.lines:
+            text = ln.text.strip()
+            m = NUMBERING.match(text)
+            if ln.i in skip or m is None or not TOP_NUMBER.fullmatch(m.group("num").strip()):
+                continue
+            title = text[m.end():]
+            dash = title[:1] in "-–—"
+            title = title.lstrip("-–— ")
+            if (not PLAIN_TITLE.match(title) or len(text.split()) > 14 or SENTENCE_END.search(text) and not text.endswith(")")
+                    or _ink_x0(ln) > left[ln.page] + 0.5 * ln.size):
+                continue
+            nxt = _next_body(ext, ln.i, 1, skip)
+            if nxt is not None and (n := NUMBERING.match(nxt.text.strip())) and TOP_NUMBER.fullmatch(n.group("num").strip()):
+                continue  # an item of a list of numbered lines, one under another
+            wrap = _plain_continuation(ext, ln, skip, set(), WRAPPED_MAX - 1)
+            if not _set_apart(ext, ln, wrap[-1] if wrap else ln, skip):
+                continue
+            num = m.group("num").strip()
+            found[(num.endswith("."), dash)].append((ln.i, int(num.rstrip("."))))
+        best_chain: list[int] = []
+        for form in sorted(found):
+            rows = found[form]
+            best: list[int] = [1] * len(rows)
+            back: list[int | None] = [None] * len(rows)
+            for k, (_i, n) in enumerate(rows):
+                for j in range(k):
+                    if 1 <= n - rows[j][1] <= 2 and best[j] + 1 > best[k]:
+                        best[k], back[k] = best[j] + 1, j
+            k: int | None = max(range(len(rows)), key=lambda x: (best[x], -x))
+            chain = []
+            while k is not None:
+                chain.append(rows[k][0])
+                k = back[k]
+            if len(chain) > len(best_chain) or (len(chain) == len(best_chain) and chain and chain[0] - chain[-1] > best_chain[0] - best_chain[-1]):
+                best_chain = chain
+        return set(best_chain) if len(best_chain) >= 3 else set()
+
+    return ext.derived("plain_numbered", make)
+
+
 def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
     """Lines that look like headings, with their numbering prefix ("" if none).
     `loose` widens recall for an LLM to filter afterwards; TOC lines are
@@ -577,6 +748,7 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
     furniture = furniture_of(ext)
     toc = toc_of(ext).lines
     labels = set() if loose else _labels(ext, body)
+    plain = set() if loose else _plain_numbered(ext)  # a plain-type document's top-level numbered headings
     hints = hints_of(ext)
     bump = 0.4 if loose else 0.8
     out: list[tuple[Line, str]] = []
@@ -670,8 +842,9 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
                 # on in lower case: "section 4 (soliciting murder)" in a list of offences and "Part 7 of the
                 # Sentencing Code" wrapped from a sentence are references.
                 label = bool(re.match(r"[A-Z][A-Za-z]{2,}", num)) and not text[m.end():].lstrip()[:1].islower()
-                numbered = bool(re.match(r"\d+\.\d+", num) or label)
-                numbered = numbered and not text.rstrip().endswith((".", "?", ":")) and not _numbered_paragraph(ext, ln, words)
+                numbered = bool(re.match(r"\d+\.\d+", num) or label or ln.i in plain)
+                numbered = numbered and not text.rstrip().endswith((".", "?", ":")) and (
+                    not _numbered_paragraph(ext, ln, words) or _plain_wrapped(ext, ln))
             if styled and not numbered and ln.size < body + bump and ln.i not in titles and _runs_on(ext, ln):
                 continue
         if styled or numbered:
@@ -1414,6 +1587,10 @@ def _finish_title(ext: Extraction, last: Line, title: str, stop: set[int], side:
     def wider(b: Line) -> bool:  # a title's next line is no wider than its line before ("Abstract" over a paragraph)
         return (b.x1 - b.x0) > 1.3 * (last.x1 - last.x0) + last.size
 
+    if _plain_type(ext):
+        # A document in one type: the title's wrapped lines are told from the paragraph by the space after them.
+        more = _plain_continuation(ext, last, furniture_of(ext) | side, stop, WRAPPED_MAX - height)
+        return " ".join([title.rstrip(), *(ln.text.strip() for ln in more)]) if more else title
     if body_type(last):
         return title
     def own_line(ln: Line) -> bool:  # a line that is not part of a title before it
