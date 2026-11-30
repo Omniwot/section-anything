@@ -423,3 +423,10 @@ def test_a_heading_after_the_section_sign_has_its_number():
     assert found["§ 4.30"] == "Checks of the sensors listed in § 4.13 (b) and (c)."
     assert found["§ 4.13"] == "Reference sensors and their storage."
 
+
+def test_a_list_of_sections_without_page_numbers_is_not_a_set_of_headings():
+    """A part's own list of its sections (small type, no page numbers, no known title) is found by its entries, which the
+    body prints again as headings: its lines are not a second copy of each section."""
+    _raw, secs, _m = asyncio.run(pipeline.run(_sign_manual(True), "rules", "", 0.0))
+    numbered = [s["number"] for s in secs if "4.12" in s["number"] or "4.13" in s["number"]]
+    assert numbered == ["§ 4.12", "§ 4.13"], [(s["number"], s["title"]) for s in secs]

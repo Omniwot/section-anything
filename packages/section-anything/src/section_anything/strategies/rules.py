@@ -817,7 +817,9 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
     read_first = {j: block[0] for lab, block in _titles_read_first(ext).items() if lab in labelled for j in block[1:]}
     titles = set(labelled.values()) | set(read_first)
     cells = set() if loose else _table_cells(ext, furniture | toc | side)
-    listing = listing_of(ext) if any(ln.italic for ln in ext.lines) else set()
+    # Contents lists that `toc_of` misses (no page numbers, no known title: a part's list of its sections) are found by
+    # their entries, printed again later as the headings (`listing_of`); strict mode leaves their lines out.
+    listing = listing_of(ext) if not loose or any(ln.italic for ln in ext.lines) else set()
     skip = furniture | toc | side | cells
     split_titles: set[int] = set()
     act_title = set() if loose else _act_title(ext)
@@ -828,7 +830,7 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
         text = ln.text
         if ln.i in furniture or ln.i in toc or ln.i in side or ln.i in cells or CAPTION.match(text):
             continue
-        if not loose and (ln.i in act_title or ln.i in entries):
+        if not loose and (ln.i in act_title or ln.i in entries or ln.i in listing):
             continue
         if not loose and abs(ln.size - body) <= 0.6 and DEFINITION_LEAD.search(text.strip()):
             defined.add(ln.i)
