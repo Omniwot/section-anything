@@ -12,9 +12,11 @@ from collections import defaultdict
 
 from section_anything.docling_input import DoclingHints, hints_of
 from section_anything.extract import Extraction, Line
+from section_anything.markers import canon
 from section_anything.outline_check import LETTER_SPACED
 from section_anything.strategies.base import Context, RawSection, Strategy
-from section_anything.structure import NUMBER_ALONE, TOC_TITLE, furniture_of, listing_of, outline_backbone, split_number, toc_of
+from section_anything.structure import (NUMBER_ALONE, TOC_TITLE, Anchored, furniture_of, listing_of, outline_backbone,
+                                        split_number, toc_of)
 from section_anything.titles import run_in_end
 
 NUMBERING = re.compile(
@@ -24,6 +26,25 @@ NUMBERING = re.compile(
     r"|[A-Z]\.)\s+(?=\S)",
     re.I,
 )
+# In a document set in one type (`_plain_type`), where numbers are a heading's only mark, Free also reads a lettered
+# section number ("A.1", "C.2.4"), a label with a dotted number ("Appendix B.3") and a multi-level number closed by a
+# colon ("2.1.4:"). Other documents set such headings in their own type; Quick check's candidates keep `NUMBERING`.
+NUMBERING_STRICT = re.compile(
+    r"^(?P<num>(?:chapter|part|section|appendix|article|annex|unit|lesson)\s+[\dA-Z]+(?:\.\d+)*[.:]?"
+    r"|\d+(?:\.\d+)+:"
+    r"|\d+(?:\.\d+)*\.?"
+    r"|[A-Z](?:\.(?:0|[1-9]\d?))+\.?"
+    r"|[IVXLC]+\."
+    r"|[A-Z]\.)\s+(?=\S)",
+    re.I,
+)
+# A heading's number after the section sign, the way "Section 4.12" is a label and its number: "§ 4.12", or a range
+# "§§ 4.12–4.14" (a heading that covers several sections).
+SECTION_SIGN = re.compile(
+    r"(?P<num>§+\s*\d+[A-Za-z]{0,3}(?:\.\d+[A-Za-z]{0,3})*(?:\s*[–-]\s*\d+[A-Za-z]{0,3}(?:\.\d+[A-Za-z]{0,3})*)?\.?)"
+    r"(?:\s+|$)")
+# A lettered section number: an appendix's ("B.3", "C.2.4."); its parts are small, unlike a standard's name ("Q.931").
+LETTERED = re.compile(r"[A-Z](?:\.(?:0|[1-9]\d?))+\.?")
 CAPTION = re.compile(r"^(fig(ure)?|table|chart|exhibit|source|note)s?\b[\s.:]*\d", re.I)
 # Run-in labels of maths environments ("Definition II.1.", "Lemma 3", "Proof."), set in bold
 # like headings but never sections.
@@ -107,13 +128,15 @@ SECTION_NUMBER = re.compile(r"[1-9]\d{0,2}(?:\.(?:0|[1-9]\d{0,2}))+")
 def _few_letters(text: str, m: re.Match | None) -> bool:
     """Fewer letters than other characters: bold maths ("A, B", "ad∗"), figures, codes. A multi-level
     section number does not count against a capitalised title: "13.3.11 Hint" and "10.3 AVCs – JPS
-    2015" are headings whose number is longer than their title. A plain number does ("31 March 2024
-    £ million", "4 GeV2"), and so does a decimal ("0.040 Gyr", a figure's label) or a lower-case title
-    ("2.5 µm, giving ...")."""
+    2015" are headings whose number is longer than their title, and so is a number after the section sign
+    ("§§ 4.21–4.22 [Reserved]"). A plain number does ("31 March 2024 £ million", "4 GeV2"), and so does a
+    decimal ("0.040 Gyr", a figure's label) or a lower-case title ("2.5 µm, giving ...")."""
     if m is not None and SECTION_NUMBER.fullmatch(m.group("num").rstrip(".")):
         title = text[m.end():].strip()
         if title[:1].isupper():
             text = title
+    elif m is None and (sign := SECTION_SIGN.match(text.strip())):
+        text = text.strip()[sign.end():]
     return sum(c.isalpha() for c in text) < 0.5 * len(text.replace(" ", ""))
 
 
@@ -542,6 +565,218 @@ def _numbered_paragraph(ext: Extraction, ln: Line, words: int) -> bool:
             and 0 < ln.y0 - n.y0 <= 2 * max(ln.size, 1.0))
 
 
+# A document set in one type: at most this share of its lines with letters (furniture aside) is bold, italic or set
+# 0.8 pt or more off the body size. A text file printed to PDF, a typescript.
+PLAIN_MAX_STYLED = 0.01
+PLAIN_MIN_LINES = 20
+# Space above and below a line that stands as a paragraph of its own, in line pitches (a blank line is 2).
+SET_APART = 1.25
+# A single section number at a heading's start ("3.", "12").
+TOP_NUMBER = re.compile(r"\d{1,3}\.?")
+# A title's first word has a capital letter ("Introduction", "iCalendar", "<Commit> Element", "_Underscored").
+PLAIN_TITLE = re.compile(r"[\W_]*[^\W\d_]*[A-Z]")
+
+
+def _plain_type(ext: Extraction) -> bool:
+    """The document is set in one type (`PLAIN_MAX_STYLED`): its headings carry no typographic signal, only their
+    numbers and the space around them."""
+
+    def make(ext: Extraction) -> bool:
+        body = ext.body_size()
+        furniture = furniture_of(ext)
+        lines = [ln for ln in ext.lines if ln.i not in furniture and re.search(r"[^\W\d_]", ln.text)]
+        if len(lines) < PLAIN_MIN_LINES:
+            return False
+        styled = sum(1 for ln in lines if ln.bold or ln.italic or abs(ln.size - body) >= 0.8)
+        return styled <= PLAIN_MAX_STYLED * len(lines)
+
+    return ext.derived("plain_type", make)
+
+
+def _ink_x0(ln: Line) -> float:
+    """Where the line's first word starts. A line drawn with its leading spaces (text set from a plain-text file) has its
+    box start at the margin; its first word shows the indent."""
+    return ln.words[2] if len(ln.words) >= 4 else ln.x0
+
+
+def _line_pitch(ext: Extraction) -> float:
+    """The most common distance from one baseline to the next between lines of body text on a page."""
+
+    def make(ext: Extraction) -> float:
+        body = ext.body_size()
+        counts: dict[float, int] = defaultdict(int)
+        for a, b in zip(ext.lines, ext.lines[1:], strict=False):
+            if a.page == b.page and abs(a.size - body) <= 0.5 and abs(b.size - body) <= 0.5 and 0 < a.y0 - b.y0 <= 3 * body:
+                counts[round(a.y0 - b.y0, 1)] += 1
+        return max(counts, key=lambda k: (counts[k], -k)) if counts else 1.2 * body
+
+    return ext.derived("line_pitch", make)
+
+
+def _measure(ext: Extraction) -> float:
+    """The text's measure: the width of its longer lines (the 90th percentile, from the first word's start)."""
+
+    def make(ext: Extraction) -> float:
+        furniture = furniture_of(ext)
+        widths = sorted(ln.x1 - _ink_x0(ln) for ln in ext.lines if ln.i not in furniture)
+        return widths[int(0.9 * (len(widths) - 1))] if widths else 0.0
+
+    return ext.derived("measure", make)
+
+
+def _next_body(ext: Extraction, i: int, step: int, skip: set[int]) -> Line | None:
+    """The nearest line before (`step` -1) or after (+1) line `i` on its page, furniture (`skip`) aside."""
+    page = ext.lines[i].page
+    j = i + step
+    while 0 <= j < len(ext.lines) and ext.lines[j].page == page:
+        if j not in skip:
+            return ext.lines[j]
+        j += step
+    return None
+
+
+def _set_apart(ext: Extraction, first: Line, last: Line, skip: set[int]) -> bool:
+    """The lines `first` to `last` stand as a paragraph of their own: more space than `SET_APART` line pitches above the
+    first and below the last, or a page's edge."""
+    pitch = _line_pitch(ext)
+    above, below = _next_body(ext, first.i, -1, skip), _next_body(ext, last.i, 1, skip)
+    return ((above is None or above.y0 - first.y0 >= SET_APART * pitch)
+            and (below is None or last.y0 - below.y0 >= SET_APART * pitch))
+
+
+def _plain_continuation(ext: Extraction, last: Line, skip: set[int], stop: set[int], room: int) -> list[Line]:
+    """In a document set in one type (`_plain_type`), the lines a heading's title wraps onto, after its line `last`: at
+    most `room` lines set right under it (at the line pitch), starting no further left than it, wordy, not numbered and
+    not opening a heading (`stop`), not ending like a sentence, after which the block stands apart (`_set_apart`). The
+    heading's line must run most of the text's measure (a short title does not wrap). [] when there are none."""
+    pitch, measure = _line_pitch(ext), _measure(ext)
+    if room <= 0 or measure <= 0 or last.x1 - _ink_x0(last) < 0.6 * measure:
+        return []
+    out: list[Line] = []
+    cur = last
+    while len(out) < room:
+        nx = _next_body(ext, cur.i, 1, skip)
+        if nx is None or nx.i in stop or not 0 < cur.y0 - nx.y0 <= 1.15 * pitch or _ink_x0(nx) < _ink_x0(last) - 0.5 * nx.size:
+            break
+        text = nx.text.strip()
+        if (not _wordy(text) or NUMBERING.match(text) or CAPTION.match(text) or len(text.split()) > 12
+                or SENTENCE_END.search(text) and not text.endswith(")")):
+            break
+        out.append(nx)
+        cur = nx
+        if _set_apart(ext, last, cur, skip):
+            return out
+    return []
+
+
+def _plain_wrapped(ext: Extraction, ln: Line) -> bool:
+    """In a document set in one type, `ln` opens a title that wraps onto lines of its own (`_plain_continuation`), the
+    block standing apart: a heading, though its second line starts in lower case like a numbered paragraph's."""
+    if not _plain_type(ext):
+        return False
+    skip = furniture_of(ext) | toc_of(ext).lines
+    wrap = _plain_continuation(ext, ln, skip, set(), WRAPPED_MAX - 1)
+    return bool(wrap) and _set_apart(ext, ln, wrap[-1], skip)
+
+
+def _plain_apart(ext: Extraction, ln: Line) -> bool:
+    """`ln`, with the lines its title wraps onto (`_plain_continuation`), stands apart (`_set_apart`)."""
+    skip = furniture_of(ext) | toc_of(ext).lines
+    wrap = _plain_continuation(ext, ln, skip, set(), WRAPPED_MAX - 1)
+    return _set_apart(ext, ln, wrap[-1] if wrap else ln, skip)
+
+
+def _continues_row(ext: Extraction, ln: Line, furniture: set[int]) -> bool:
+    """`ln` goes on with the sentence of the text row right above it: a row of its paragraph (same page, size, weight and
+    slant, one line pitch above, overlapping it across) that does not end like a sentence and is full, its last word
+    ending so close to the column's right edge that `ln`'s first word would not have fitted after it. A wrapped line
+    that happens to start with a number or a reference ("Section 4 of the guide ...", "2.1 for the ..."), not a
+    heading: a heading has its row to itself, under a row that ends a sentence, a short row or space."""
+    lines = ext.lines
+    if len(ln.words) < 4:
+        return False
+    row = [o for o in lines[max(0, ln.i - 8): ln.i] if o.page == ln.page and o.i not in furniture
+           and abs(o.size - ln.size) <= 0.3 and o.bold == ln.bold and o.italic == ln.italic
+           and 0.5 * ln.size < o.y0 - ln.y0 <= 1.6 * max(ln.size, 1.0)]
+    if not row:
+        return False
+    top = max(o.y0 for o in row)  # the nearest row: its pieces share a baseline
+    row = sorted((o for o in row if abs(o.y0 - top) <= 0.3 * ln.size), key=lambda o: o.x0)
+    if min(o.x0 for o in row) > ln.x1 or max(o.x1 for o in row) < _ink_x0(ln):
+        return False
+    if SENTENCE_END.search(row[-1].text.rstrip()) and not row[-1].text.rstrip().endswith(","):
+        return False
+    near = [o for o in lines[max(0, ln.i - 8): ln.i + 9] if o.page == ln.page and o.i not in furniture
+            and abs(o.size - ln.size) <= 0.3 and min(o.x1, ln.x1) > max(o.x0, ln.x0)]
+    right = max(o.x1 for o in near)
+    first_word = ln.words[3] - ln.words[2]
+    return row[-1].x1 + 0.25 * ln.size + first_word > right
+
+
+def _plain_numbered(ext: Extraction) -> set[int]:
+    """In a document set in one type (`_plain_type`), the lines of its top-level numbered headings ("3.  Timestamp
+    Format"): a single number at the start of a line that begins at the page's left margin, its title starting with a
+    capital, at most 14 words, not ending like a sentence, the line (with the lines its title wraps onto,
+    `_plain_continuation`) standing apart (`_set_apart`), and its number part of the document's running numbers: the
+    longest chain of such lines in reading order whose numbers go up by one or two, three lines at least. Numbered list
+    items are indented, run on, end like sentences or restart their numbers."""
+
+    def make(ext: Extraction) -> set[int]:
+        if not _plain_type(ext):
+            return set()
+        skip = furniture_of(ext) | toc_of(ext).lines
+        left: dict[int, float] = {}
+        for ln in ext.lines:
+            if ln.i not in skip:
+                left[ln.page] = min(left.get(ln.page, ln.x0 + 1e9), _ink_x0(ln))
+        found: dict[tuple[bool, bool], list[tuple[int, int]]] = defaultdict(list)  # by the number's form
+        for ln in ext.lines:
+            text = ln.text.strip()
+            m = NUMBERING.match(text)
+            if ln.i in skip or m is None or not TOP_NUMBER.fullmatch(m.group("num").strip()):
+                continue
+            title = text[m.end():]
+            dash = title[:1] in "-–—"
+            title = title.lstrip("-–— ")
+            if (not PLAIN_TITLE.match(title) or len(text.split()) > 14 or SENTENCE_END.search(text) and not text.endswith(")")
+                    or _ink_x0(ln) > left[ln.page] + 0.5 * ln.size):
+                continue
+            nxt = _next_body(ext, ln.i, 1, skip)
+            if nxt is not None and (n := NUMBERING.match(nxt.text.strip())) and TOP_NUMBER.fullmatch(n.group("num").strip()):
+                continue  # an item of a list of numbered lines, one under another
+            wrap = _plain_continuation(ext, ln, skip, set(), WRAPPED_MAX - 1)
+            if not _set_apart(ext, ln, wrap[-1] if wrap else ln, skip):
+                continue
+            num = m.group("num").strip()
+            found[(num.endswith("."), dash)].append((ln.i, int(num.rstrip("."))))
+        best_chain: list[int] = []
+        for form in sorted(found):
+            rows = found[form]
+            best: list[int] = [1] * len(rows)
+            back: list[int | None] = [None] * len(rows)
+            for k, (_i, n) in enumerate(rows):
+                for j in range(k):
+                    if 1 <= n - rows[j][1] <= 2 and best[j] + 1 > best[k]:
+                        best[k], back[k] = best[j] + 1, j
+            k: int | None = max(range(len(rows)), key=lambda x: (best[x], -x))
+            chain = []
+            while k is not None:
+                chain.append(rows[k][0])
+                k = back[k]
+            if len(chain) > len(best_chain) or (len(chain) == len(best_chain) and chain and chain[0] - chain[-1] > best_chain[0] - best_chain[-1]):
+                best_chain = chain
+        return set(best_chain) if len(best_chain) >= 3 else set()
+
+    return ext.derived("plain_numbered", make)
+
+
+def _number_key(text: str) -> str:
+    """The multi-level section number that opens `text` ("4.12", "4.12.", "§ 4.12 Calibration ..."), without the
+    section sign and the closing dot, or "" when there is none."""
+    m = re.match(r"(?:§+\s*)?(\d+(?:\.\d+)+[A-Za-z]{0,3})\.?(?:\s|$)", text.strip())
+    return m.group(1) if m else ""
+
+
 def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
     """Lines that look like headings, with their numbering prefix ("" if none).
     `loose` widens recall for an LLM to filter afterwards; TOC lines are
@@ -577,6 +812,8 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
     furniture = furniture_of(ext)
     toc = toc_of(ext).lines
     labels = set() if loose else _labels(ext, body)
+    plain = set() if loose else _plain_numbered(ext)  # a plain-type document's top-level numbered headings
+    plain_doc = not loose and _plain_type(ext)
     hints = hints_of(ext)
     bump = 0.4 if loose else 0.8
     out: list[tuple[Line, str]] = []
@@ -587,18 +824,21 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
     read_first = {j: block[0] for lab, block in _titles_read_first(ext).items() if lab in labelled for j in block[1:]}
     titles = set(labelled.values()) | set(read_first)
     cells = set() if loose else _table_cells(ext, furniture | toc | side)
-    listing = listing_of(ext) if any(ln.italic for ln in ext.lines) else set()
+    # Contents lists that `toc_of` misses (no page numbers, no known title: a part's list of its sections) are found by
+    # their entries, printed again later as the headings (`listing_of`); strict mode leaves their lines out.
+    listing = listing_of(ext) if not loose or any(ln.italic for ln in ext.lines) else set()
     skip = furniture | toc | side | cells
     split_titles: set[int] = set()
     act_title = set() if loose else _act_title(ext)
     entries = set() if loose else _reference_entries(ext) | _term_entries(ext, body) | _cover_lines(ext)
     defined: set[int] = set()  # defined terms' lines left out (their wrapped lines go with them)
+    by_number: set[int] = set()  # strict mode: lines taken for their number alone, in body type
     quote: Line | None = None  # the last line of an open quotation (`_quoted`) left out
     for ln in ext.lines:
         text = ln.text
         if ln.i in furniture or ln.i in toc or ln.i in side or ln.i in cells or CAPTION.match(text):
             continue
-        if not loose and (ln.i in act_title or ln.i in entries):
+        if not loose and (ln.i in act_title or ln.i in entries or ln.i in listing):
             continue
         if not loose and abs(ln.size - body) <= 0.6 and DEFINITION_LEAD.search(text.strip()):
             defined.add(ln.i)
@@ -652,7 +892,7 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
         if len(text.strip()) <= 2 and _vertical(ext, ln):
             continue
         index_letter = bool(re.fullmatch(r"[A-Z]", text.strip())) and ln.bold and ln.size >= body + 1.0
-        m = NUMBERING.match(text)
+        m = (NUMBERING_STRICT if plain_doc else NUMBERING).match(text)
         if not index_letter and not bare_label and (
             letters < (2 if loose else 3) or (not loose and _few_letters(text, m))
         ):
@@ -670,12 +910,28 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
                 # on in lower case: "section 4 (soliciting murder)" in a list of offences and "Part 7 of the
                 # Sentencing Code" wrapped from a sentence are references.
                 label = bool(re.match(r"[A-Z][A-Za-z]{2,}", num)) and not text[m.end():].lstrip()[:1].islower()
-                numbered = bool(re.match(r"\d+\.\d+", num) or label)
-                numbered = numbered and not text.rstrip().endswith((".", "?", ":")) and not _numbered_paragraph(ext, ln, words)
+                numbered = bool(re.match(r"\d+\.\d+|[A-Z]\.\d", num) or label or ln.i in plain)
+                numbered = numbered and not text.rstrip().endswith((".", "?", ":")) and (
+                    not _numbered_paragraph(ext, ln, words) or _plain_wrapped(ext, ln))
+                # In a document set in one type a heading stands apart; a numbered line packed between others is a
+                # list's or a table's row, or a sentence wrapped onto a number.
+                numbered = numbered and (ln.i in plain or not _plain_type(ext) or _plain_apart(ext, ln))
+            if m is not None and _continues_row(ext, ln, furniture):
+                continue  # a sentence wrapped onto a line that starts with a number or a reference ("Section 4 of ...")
             if styled and not numbered and ln.size < body + bump and ln.i not in titles and _runs_on(ext, ln):
                 continue
         if styled or numbered:
             out.append((ln, m.group("num").strip() if m else ""))
+            if not loose and numbered and not styled:
+                by_number.add(ln.i)
+    if by_number:
+        # A line taken for its number alone, whose number a heading in heading type prints later ("4.12" in a list of
+        # sections, "§ 4.12" bold further on), is an entry of a contents list, not the section.
+        later: dict[str, int] = {}
+        for ln, num in out:
+            if ln.i not in by_number and (key := _number_key(num or ln.text)):
+                later[key] = ln.i
+        out = [(ln, num) for ln, num in out if not (ln.i in by_number and later.get(_number_key(num), -1) > ln.i)]
     # A split-off number, or (strict mode) a bare label, counts only when its title line is a
     # candidate too.
     kept = {ln.i for ln, _ in out if ln.i not in split}
@@ -880,6 +1136,15 @@ def _printed(ext: Extraction, first: Line, text: str, side: set[int]) -> str:
     return " ".join(parts)
 
 
+def _opens_section(text: str) -> bool:
+    """`text` opens with a number after the section sign and then a title, or nothing ("§ 4.13 Spare sensors.",
+    "§ 12"), not with a reference to a section's paragraph in running text ("§ 4.13 (b) and (c); and")."""
+    text = text.strip()
+    m = SECTION_SIGN.match(text)
+    rest = text[m.end():] if m else ""
+    return m is not None and not (rest[:1] == "(" or rest[:1].islower())
+
+
 def _merge_wrapped(cands: list[tuple[Line, str]], hints: DoclingHints | None = None,
                    side: set[int] = frozenset(), ext: Extraction | None = None) -> list[tuple[Line, str, str]]:
     """Join a heading that wraps onto a second line with the same style, and a
@@ -888,12 +1153,17 @@ def _merge_wrapped(cands: list[tuple[Line, str]], hints: DoclingHints | None = N
     heading items stay two headings, except a bare label and its title: Docling often
     gives each its own item ("Article 3" / "Objet"), which as two headings matches
     neither ("Article 3 Objet"). A bare label never takes another bare label as its title, nor continues
-    an italic heading before it ("Other" / "SCHEDULE 5"). Given the extraction, a label read just after its title (`_titles_read_first`) joins it too."""
+    an italic heading before it ("Other" / "SCHEDULE 5"). Given the extraction, a label read just after its title (`_titles_read_first`) joins it too,
+    and that title is not taken as the wrapped line of the heading read before it."""
     # The title's last line -> (its label, its first line).
     read_first = {t[-1]: (lab, t[0]) for lab, t in _titles_read_first(ext).items()} if ext is not None else {}
+    starts = {first for _lab, first in read_first.values()}  # a label's title read before it starts a heading of its own
     merged: list[tuple[Line, str, str]] = []
     last: Line | None = None  # the last line joined into merged[-1]
     for ln, num in cands:
+        # A line that opens with its number after the section sign ("§ 4.13 Spare sensors.") starts a heading of its
+        # own, as a numbered line does: it is not a wrapped line of the heading above it ("§§ 4.11–4.12 [Reserved]").
+        own = bool(num) or _opens_section(ln.text)
         if merged and last is not None:
             prev, pnum, ptext = merged[-1]
             if read_first.get(last.i) == (ln.i, prev.i) and not num:
@@ -901,13 +1171,13 @@ def _merge_wrapped(cands: list[tuple[Line, str]], hints: DoclingHints | None = N
                 last = None  # label and title make the whole heading
                 continue
             next_line = ln.i > last.i and all(j in side for j in range(last.i + 1, ln.i)) and ln.page == prev.page
-            if next_line and not num and ln.size == last.size and ln.bold == last.bold and (
+            if next_line and not own and ln.i not in starts and ln.size == last.size and ln.bold == last.bold and (
                     hints is None or hints.same_item(last.i, ln.i)) and not (
                     last.italic != ln.italic and LABEL_ONLY.match(_label_text(ln.text))):
                 merged[-1] = (prev, pnum, ptext + "\n" + ln.text)
                 last = ln
                 continue
-            if (next_line and not num and "\n" not in ptext and LABEL_ONLY.match(_label_text(ptext))
+            if (next_line and not own and "\n" not in ptext and LABEL_ONLY.match(_label_text(ptext))
                     and not LABEL_ONLY.match(_label_text(ln.text))):
                 merged[-1] = (prev, _label_text(ptext), ptext + "\n" + ln.text)
                 last = ln
@@ -1184,6 +1454,24 @@ def _known_depths(heads: list[tuple[Line, str]], body: float,
 _ROMAN = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100}
 
 
+# Lettered numbers ("B.3") take places after every plain number: letter A is LETTER_BASE.
+LETTER_BASE = 10_000
+APPENDIX_LETTER = re.compile(r"(?:appendix|annex)\s+([A-Z])\.?:?$", re.I)
+
+
+def _number_path(num: str) -> tuple[int, ...] | None:
+    """A heading's place in the running numbers from its numbering alone: (3, 2) for "3.2", (LETTER_BASE + 1, 3) for
+    the lettered "B.3" (an appendix's numbers, after the body's), None for any other numbering. A colon closing the number
+    ("2.1.4:") is read past."""
+    num = num.rstrip(":")
+    if SECTION_NUMBER_ONLY.fullmatch(num):
+        return tuple(int(x) for x in num.rstrip(".").split("."))
+    if LETTERED.fullmatch(num):
+        head, *rest = num.rstrip(".").split(".")
+        return (LETTER_BASE + ord(head.upper()) - ord("A"), *(int(x) for x in rest))
+    return None
+
+
 def _label_number(num: str) -> tuple[str, int] | None:
     """("chapter", 3) for a heading numbered "Chapter 3" or "CHAPTER III"; None for any other numbering and for
     annexes, schedules and appendices, which stand outside a document's running section numbers."""
@@ -1223,10 +1511,11 @@ def _numbering_spine(nums: list[str], sizes: list[float] | None = None) -> list[
     next section read out of order (two columns), where a list item is set smaller. A labeled heading ("Chapter 3") takes the place (3,)
     when the multi-level numbers under it start with its number ("3.1"), provided the document's headings of
     that kind do so twice or more and at least half of the times a multi-level number follows them: the label
-    is then the numbering's top level."""
+    is then the numbering's top level. A lettered number ("B.3", an appendix's) has its place after the plain ones
+    (`_number_path`), and "Appendix B" takes the place of its letter on the same terms as a labeled heading."""
     paths: list[tuple[int, ...] | None] = []
     for num in nums:
-        paths.append(tuple(int(x) for x in num.rstrip(".").split(".")) if SECTION_NUMBER_ONLY.fullmatch(num) else None)
+        paths.append(_number_path(num))
     deep = [i for i, p in enumerate(paths) if p is not None and len(p) >= 2]
     labels = {i: lab for i, num in enumerate(nums) if paths[i] is None and (lab := _label_number(num))}
     checked: dict[str, list[tuple[int, bool]]] = defaultdict(list)
@@ -1242,6 +1531,19 @@ def _numbering_spine(nums: list[str], sizes: list[float] | None = None) -> list[
         if len(good) >= 2 and 2 * len(good) >= len(seen):
             for i in good:
                 paths[i] = (labels[i][1],)
+    # Likewise "Appendix B" takes the place (LETTER_BASE + 1,) when the lettered numbers under it start with its letter.
+    letters = {i: LETTER_BASE + ord(m.group(1).upper()) - ord("A") for i, num in enumerate(nums)
+               if paths[i] is None and (m := APPENDIX_LETTER.match(num.strip()))}
+    seen_letters: list[tuple[int, bool]] = []
+    for i, code in letters.items():
+        nxt = next((j for j in range(i + 1, len(nums)) if j in letters or (paths[j] is not None and len(paths[j]) >= 2)),
+                   None)
+        if nxt is not None and nxt not in letters:
+            seen_letters.append((i, paths[nxt][0] == code))
+    good = [i for i, ok in seen_letters if ok]
+    if len(good) >= 2 and 2 * len(good) >= len(seen_letters):
+        for i in good:
+            paths[i] = (letters[i],)
     out = list(paths)
     for i, p in enumerate(paths):
         if p is None or len(p) != 1:
@@ -1349,6 +1651,50 @@ def _last_of(ext: Extraction, first: Line, text: str, side: set[int]) -> Line:
     return ln
 
 
+def _word_forms(ext: Extraction) -> tuple[dict[str, int], dict[str, int]]:
+    """How often each word (lower case) and each hyphenated compound printed within a line ("self-contained") occurs in the
+    document's text."""
+
+    def make(ext: Extraction) -> tuple[dict[str, int], dict[str, int]]:
+        words: dict[str, int] = defaultdict(int)
+        compounds: dict[str, int] = defaultdict(int)
+        for ln in ext.lines:
+            for w in re.findall(r"[^\W\d_]+", ln.text):
+                words[w.lower()] += 1
+            for c in re.findall(r"[^\W\d_]+-[^\W\d_]+", ln.text):
+                compounds[c.lower()] += 1
+        return words, compounds
+
+    return ext.derived("word_forms", make)
+
+
+def _join_lines(ext: Extraction, parts: list[str]) -> str:
+    """The lines of a title joined with spaces, except across a word broken at the end of a line: "Administra-" / "tive"
+    becomes "Administrative", and a soft hyphen always goes. A hyphen that belongs to a compound ("self-" / "contained")
+    stays, joined without a space. Which one a hyphen is, the document says: the form it prints more often within its
+    lines ("self-contained" or "selfcontained"); when it prints neither, a hyphen before a lower-case word is a break."""
+    out = ""
+    for part in parts:
+        part = part.strip()
+        if not out or not part:
+            out = f"{out} {part}".strip()
+            continue
+        if out.endswith("\u00ad"):
+            out = out[:-1] + part
+            continue
+        a = re.search(r"([^\W\d_]+)-$", out)
+        b = re.match(r"[^\W\d_]+", part)
+        if a is None or b is None:
+            out = f"{out} {part}"
+            continue
+        words, compounds = _word_forms(ext)
+        joined = words.get((a.group(1) + b.group(0)).lower(), 0)
+        compound = compounds.get(f"{a.group(1)}-{b.group(0)}".lower(), 0)
+        broken = joined > compound or (joined == compound == 0 and b.group(0)[:1].islower())
+        out = (out[:-1] if broken else out) + part
+    return out
+
+
 def _goes_on(a: Line, b: Line) -> bool:
     """`b` is the next line of `a`'s text block: same page, about `a`'s size, set right under it."""
     return b.page == a.page and abs(b.size - a.size) <= 0.5 and 0.5 * a.size < a.y0 - b.y0 <= WRAP_LEADING * max(a.size, 1.0)
@@ -1414,6 +1760,10 @@ def _finish_title(ext: Extraction, last: Line, title: str, stop: set[int], side:
     def wider(b: Line) -> bool:  # a title's next line is no wider than its line before ("Abstract" over a paragraph)
         return (b.x1 - b.x0) > 1.3 * (last.x1 - last.x0) + last.size
 
+    if _plain_type(ext):
+        # A document in one type: the title's wrapped lines are told from the paragraph by the space after them.
+        more = _plain_continuation(ext, last, furniture_of(ext) | side, stop, WRAPPED_MAX - height)
+        return _join_lines(ext, [title, *(ln.text for ln in more)]) if more else title
     if body_type(last):
         return title
     def own_line(ln: Line) -> bool:  # a line that is not part of a title before it
@@ -1431,25 +1781,29 @@ def _finish_title(ext: Extraction, last: Line, title: str, stop: set[int], side:
             break
     if not taken:
         return title
-    return " ".join([title.rstrip(), *(ln.text.strip() for ln in taken)])
+    return _join_lines(ext, [title, *(ln.text for ln in taken)])
 
 
 def _heading_parts(ext: Extraction, ln: Line, num: str, text: str, side: set[int], body: float) -> tuple[str, str, str]:
     """A merged heading (`_merge_wrapped`: first line `ln`, numbering `num`, its lines joined by "\\n") as Free
     reports it: (number, title without the number, the heading as printed for the start marker)."""
-    title = text.replace("\n", " ")
+    title = _join_lines(ext, text.split("\n"))
     marker = _printed(ext, ln, text, side)
     first, _, rest = text.partition("\n")
     if num and rest and _label_text(first) == num:
-        title = rest.replace("\n", " ")  # "T e i l 1" / "Gemeinsame Bestimmungen"
+        title = _join_lines(ext, rest.split("\n"))  # "T e i l 1" / "Gemeinsame Bestimmungen"
     elif num and title.startswith(num):
         title = title[len(num):].strip()
     if ABSTRACT_RUNIN.match(title):
         title = re.match(r"\W*(\w+)", title).group(1)  # "Abstract", as printed
+    if not num and (m := SECTION_SIGN.match(title)):
+        num, title = m.group("num"), title[m.end():].strip()  # "§ 4.12 Calibration intervals."
     last = ext.lines[ln.i + text.count("\n")]
-    if not num and _style(ln, body) == (0.0, False) and _style(last, body) == (0.0, False):
+    if (not num and _style(ln, body) == (0.0, False) and _style(last, body) == (0.0, False)
+            and not LABEL_ONLY.match(_label_text(title))):
         # A schedule paragraph's own title takes the paragraph's number, printed at the margin
-        # under it; the levels above were set without it.
+        # under it; the levels above were set without it. A heading that is a label with its own
+        # number ("Section 12") does not: the number under it is its first paragraph's.
         num = _paragraph_number(ext, last, _neighbours(ext, last)[2]) or ""
         title = AMENDMENT_MARK.sub("", title)  # "[F64Human Trafficking ..." as the reader sees it
     return num, title, marker
@@ -1457,10 +1811,14 @@ def _heading_parts(ext: Extraction, ln: Line, num: str, text: str, side: set[int
 
 def _shown_title(ext: Extraction, ln: Line, text: str, title: str, stop: set[int], side: set[int], body: float) -> str:
     """The title of a merged heading (first line `ln`, its lines `text` joined by "\\n", its title as
-    `_heading_parts` reads it) as the result shows it (`_finish_title`; `stop`: the lines that open headings)."""
+    `_heading_parts` reads it) as the result shows it (`_finish_title`; `stop`: the lines that open headings). A bare
+    label on a line of its own above the title ("APPENDIX B" over a title of three lines) is not one of the title's
+    lines."""
     if not title:
         return title
-    return _finish_title(ext, _last_of(ext, ln, text, side), title, stop, side, body, text.count("\n") + 1)
+    first, _, rest = text.partition("\n")
+    height = text.count("\n") + (0 if rest and LABEL_ONLY.match(_label_text(first)) else 1)
+    return _finish_title(ext, _last_of(ext, ln, text, side), title, stop, side, body, height)
 
 
 def headings_at(ext: Extraction, starts: list[int]) -> dict[int, tuple[int, str, str, str, str]]:
@@ -1535,6 +1893,33 @@ def headings_at(ext: Extraction, starts: list[int]) -> dict[int, tuple[int, str,
     return out
 
 
+def _printed_beyond(ext: Extraction, a: Anchored, stop: set[int], side: set[int], body: float) -> str | None:
+    """The title printed at an outline entry's line, as Free shows a heading's title (`_finish_title`: a run-in cut, a
+    wrapped title completed), when it starts with the entry's own title and goes on beyond it: a contents entry cut
+    short or wrapped, or a heading that prints more than its entry ("Option Negotiation" listed, "Option Negotiation:
+    Reference Manual, pp. 2-3" printed). None otherwise: the entry's title stands."""
+    ln = ext.lines[a.line]
+    text = ln.text.strip()
+    m = NUMBERING.match(text)
+    title = text[m.end():].strip() if m else text
+    want = canon(a.title)
+    if not want or not title:
+        return None
+    shown = _finish_title(ext, ln, title, stop, side, body)
+    got = canon(shown)
+    return shown if got.startswith(want) and len(got) > len(want) else None
+
+
+def _read_first_label(ext: Extraction, ln: Line, text: str) -> Line | None:
+    """The label line of a heading joined from a title read before its label (`_merge_wrapped`: the label's text
+    first, the title's lines after it, first line `ln` the title's), or None for any other heading."""
+    first = text.partition("\n")[0]
+    j = ln.i + text.count("\n")
+    if first == ln.text or j >= len(ext.lines) or ext.lines[j].text != first or not LABEL_ONLY.match(_label_text(first)):
+        return None
+    return ext.lines[j]
+
+
 class RulesStrategy(Strategy):
     # The id predates the outline sources; kept so saved runs stay readable.
     id = "rules"
@@ -1575,18 +1960,24 @@ class RulesStrategy(Strategy):
         level_of = _levels_from_outline(rule_styles, known)
 
         out = []
+        side = side_notes(ext)
+        stop = {r.start_line for r in rules} | set(by_line)
         for a in backbone:
             line, number, marker = a.line, a.number, lines[a.line].text
             if not number and a.line and split_number(ext, lines[a.line - 1]):
                 # A bookmark without the number names the title line; the number sits before it.
                 line, number = a.line - 1, lines[a.line - 1].text.strip()
                 marker = f"{number} {marker}"
-            out.append(RawSection(title=a.title, level=a.level, number=number, start_marker=marker[:160], start_line=line))
+            out.append(RawSection(title=a.title, level=a.level, number=number, start_marker=marker[:160], start_line=line,
+                                  shown_title=_printed_beyond(ext, a, stop, side, body)))
         covered = set(by_line) | {s.start_line for s in out}
+        # A title read before its label: the label's type ranks the heading (`_read_first_label`).
+        label_of = {block[0]: lab for lab, block in _titles_read_first(ext).items()}
         for r in rules:
             if r.start_line in covered or r.start_line + 1 in covered:
                 continue
-            ln = lines[r.start_line]
+            lab = label_of.get(r.start_line)
+            ln = lines[lab] if lab is not None and r.number == _label_text(lines[lab].text) else lines[r.start_line]
             dotted = re.fullmatch(r"\d+(?:\.\d+)*\.?", r.number)
             if r.start_line not in abstract:
                 r.level = r.number.rstrip(".").count(".") + 1 if dotted else level_of[_style(ln, body)]
@@ -1611,18 +2002,21 @@ class RulesStrategy(Strategy):
         # The document's title stands outside the hierarchy (`pipeline.mark_doc_title`): set before a document's
         # first label, it would otherwise rank above the top kind and push every Part one level down.
         title = _title_line(cands)
+        # A label read after its title (`_titles_read_first`) heads the joined heading: the label's type, not the
+        # title's, ranks it among the headings.
+        typed = [(_read_first_label(ext, ln, text) or ln, num, text) for ln, num, text in cands]
         by_label = _label_levels([t for k, t in enumerate(texts) if k != title], numbers_count=False, min_share=0.3,
-                                 styles=[_style(ln, body) for k, (ln, _, _) in enumerate(cands) if k != title])
+                                 styles=[_style(ln, body) for k, (ln, _, _) in enumerate(typed) if k != title])
         if by_label is not None and title is not None:
             by_label.insert(title, min(by_label, default=1))
         # Without clear labels (a short UK Act with no Parts or Chapters), italic cross-headings would rank
         # below every other style, under the sections they head: they go just above those sections.
-        cross = set() if by_label else _cross_headings(ext, cands, body, furniture_of(ext) | side)
+        cross = set() if by_label else _cross_headings(ext, typed, body, furniture_of(ext) | side)
         if by_label:
             levels = list(by_label)
             _keep_sections_open(levels, _numbering_spine([num for _, num, _ in cands]), set())
         else:
-            levels = _running_levels(cands, body, {k for k, (ln, _, _) in enumerate(cands) if ln.i in abstract})
+            levels = _running_levels(typed, body, {k for k, (ln, _, _) in enumerate(cands) if ln.i in abstract})
         out = []
         for k, (ln, num, text) in enumerate(cands):
             level = 1 if ln.i in abstract else levels[k]  # the abstract's is set by _abstract_levels below

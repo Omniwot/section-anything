@@ -45,9 +45,13 @@ TOC_TITLE = re.compile(
 )
 # "Title .... 12", "Title . . . 12", "Title … 12", "Title   12"
 PAGE_REF = re.compile(r"^(?P<body>.*?\S)\s*(?P<lead>(?:\.\s?){2,}|…+|·{2,}|_{2,})?\s*(?P<page>\d{1,4}|[ivxlc]{1,7})$", re.I)
+# The number that opens a contents entry or a bookmark: a label with its number, dotted or not ("Appendix B.3"), the
+# section sign with its number or range ("§ 4.12", "§§ 4.12–4.14"), a multi-level number, closed by a colon or not
+# ("2.1.4:"), a Roman numeral or a letter.
 NUMBER = re.compile(
-    r"^(?P<num>(?:chapter|part|section|appendix|annex|unit|lesson|module)\s+[\dA-Z]+[.:]?"
-    r"|\d+(?:\.\d+)*\.?|[IVXLC]+\.|[A-Z]\.)\s+(?=\S)",
+    r"^(?P<num>(?:chapter|part|section|appendix|annex|unit|lesson|module)\s+[\dA-Z]+(?:\.\d+)*[.:]?"
+    r"|§+\s*\d+[A-Za-z]{0,3}(?:\.\d+[A-Za-z]{0,3})*(?:\s*[–-]\s*\d+[A-Za-z]{0,3}(?:\.\d+[A-Za-z]{0,3})*)?\.?"
+    r"|\d+(?:\.\d+)+:|\d+(?:\.\d+)*\.?|[IVXLC]+\.|[A-Z]\.)\s+(?=\S)",
     re.I,
 )
 # A section number alone on its extracted line: "1", "4.2", "1.", "A", "A.1", "IV.".
@@ -247,6 +251,11 @@ def _entry_key(text: str) -> str:
     return canon(rest if rest.strip() else t).replace(" ", "")
 
 
+def _paged(text: str) -> bool:
+    """A contents entry's line that ends with its page number, after leaders or a space ("Scope ..... 4", "Scope 4")."""
+    return bool(LEADERS.search(text) or re.search(r"\s\d{1,4}$", text.strip()))
+
+
 def _prose_lines(lines: list[Line]) -> int:
     """Lines of running text: more than 12 words, without leaders."""
     return sum(1 for y in lines if len(_despaced(y.text).split()) > 12 and not LEADERS.search(y.text))
@@ -268,8 +277,8 @@ def _open_runs(ext: Extraction, taken: set[int]) -> set[int]:
     """Contents pages that the run rules miss because their entries change style: a label on a line of its own above
     its title ("PART 1" / "ENERGY EFFICIENCY"), titles split from their dot leaders and page numbers, letter-spaced
     labels ("K a p i t e l 4"), page numbers in a column of their own. After a contents title (`OPEN_TITLE`) every
-    line is an entry until the body begins: a line that repeats an earlier entry in a bigger or bolder type (the
-    body's first heading), a paragraph (and the repeated entries right before it, the body's first heading set like
+    line is an entry until the body begins: a line that repeats an earlier entry in a bigger or bolder type, or without
+    the page number the entry ends with (the body's first heading), a paragraph (and the repeated entries right before it, the body's first heading set like
     the entries) (a line of more than 16 words, or two lines in a row of running text), or a page on which fewer than
     four in five lines read as entries or more than two lines are running text. The list counts when it has
     `OPEN_RUN_MIN_ENTRIES` entries and the body prints
@@ -278,36 +287,48 @@ def _open_runs(ext: Extraction, taken: set[int]) -> set[int]:
     lines = ext.lines
     furniture = furniture_of(ext)
     out: set[int] = set()
+    last_page: dict[str, int] = {}  # an entry key -> the last page that prints it (furniture aside)
     for ln in lines:
         if ln.i in out or ln.i in furniture or not OPEN_TITLE.match(_despaced(ln.text)):
             continue
+        if not last_page:
+            for y in lines:
+                if y.i not in furniture and len(key := _entry_key(y.text)) >= 4:
+                    last_page[key] = y.page
         run: list[int] = []
-        keys: dict[str, tuple[int, float, bool]] = {}  # entry -> (page, size, bold) of its first line in the list
+        keys: dict[str, tuple[int, float, bool, bool]] = {}  # entry -> (page, size, bold, paged) of its first line in the list
         repeats: set[int] = set()  # lines that repeat an earlier entry
-        page, prev_text, k = ln.page, False, ln.i + 1
+        page, prev_text, k, tail = ln.page, False, ln.i + 1, False
         while k < len(lines):
             x = lines[k]
             if x.page != page:
                 # The list goes on over the next page only while that page reads as entries: most of its lines, and
-                # no more than two lines of running text.
+                # no more than two lines of running text. Or it ends at the top of that page, above the body: then
+                # only the lines that the body prints again on a later page (the entries' headings) go on with it.
                 rest = [y for y in lines[k:k + 300] if y.page == x.page and y.i not in furniture]
                 entries = sum(1 for y in rest if not _sentence_like(y.text)[0])
                 if (x.page != page + 1 or not rest or entries < OPEN_RUN_ENTRY_SHARE * len(rest)
                         or _prose_lines(rest) > 2):
-                    break
+                    if x.page != page + 1 or not rest or last_page.get(_entry_key(rest[0].text), 0) <= rest[0].page:
+                        break
+                    tail = True
                 page = x.page
             if x.i in furniture:
                 k += 1
                 continue
+            if tail and last_page.get(_entry_key(x.text), 0) <= x.page:
+                break
             if LIST_TITLE.match(_despaced(x.text)) or OPEN_TITLE.match(_despaced(x.text)):
                 k += 1  # "List of figures" after the contents: a title of its own, not an entry
                 continue
             key = _entry_key(x.text)
             repeat = len(key) >= 4 and key in keys
             if repeat:
-                _page0, size0, bold0 = keys[key]
+                _page0, size0, bold0, paged0 = keys[key]
                 if x.size > size0 + 0.5 or (x.bold and not bold0):
                     break  # the body's first heading repeats an entry in a bigger or bolder type
+                if paged0 and not _paged(x.text):
+                    break  # the body's first heading repeats, without its page number, an entry that has one
                 # (a schedule's own "PART 1", a second "Simplified outline of this Part", or "Division 1—Preliminary"
                 # under "Part 1—Preliminary" is an entry)
             nxt = lines[k + 1] if k + 1 < len(lines) and lines[k + 1].page == x.page else None
@@ -322,7 +343,7 @@ def _open_runs(ext: Extraction, taken: set[int]) -> set[int]:
                 repeats.add(x.i)
             prev_text = running
             if len(key) >= 4:
-                keys.setdefault(key, (x.page, x.size, x.bold))
+                keys.setdefault(key, (x.page, x.size, x.bold, _paged(x.text)))
             run.append(x.i)
             k += 1
         if len(run) < OPEN_RUN_MIN_ENTRIES or set(run) <= taken:
@@ -358,7 +379,9 @@ def _zone_heads(ext: Extraction, body: float, heights: dict[int, tuple[float, fl
     Preliminary", "Section 16A", "CHAPTER 4. OPTIMIZATION OF ..."): the same words, section numbers masked, in the top
     or bottom margin zone of three or more pages, in a line no more than 1 pt over the body size and not bold at body
     size or larger (a heading's style). A bare label ("Section 16A") must come back on three in ten pages: an article
-    that happens to open a few pages ("Artikel 4") is a heading. A line in the zone that repeats a heading of the
+    that happens to open a few pages ("Artikel 4") is a heading. Nor is a bare label a running head when it heads its
+    own title (a line in bold, larger type or capitals right under it) and no other page's zone repeats its text: a
+    heading set at the top of a page, below the running head. A line in the zone that repeats a heading of the
     document in a plainer style is a running head on as few as two pages; in italics, only when the heading is set
     1 pt larger (a heading set in italics at the top of a page is the heading itself)."""
     zone: dict[str, set[int]] = {}
@@ -388,7 +411,24 @@ def _zone_heads(ext: Extraction, body: float, heights: dict[int, tuple[float, fl
         return (size is not None and (not ln.italic or size >= ln.size + 1.0)
                 and len(zone[_zone_key(ln.text)]) >= 2)  # a running head comes back; a list's first entry does not
 
-    return {i for i, k in found if k in ok or (not BARE_HEAD.match(k) and copy(i))}
+    # A bare label in the zone that heads its own title is a heading at the top of a page ("Section 3" over the bold
+    # "Scope and purpose"), not a running head: its text is on no other page's zone, and the line right under it (within
+    # two and a half of its sizes) is a title set in bold, larger or capitals, not a number or another label.
+    seen: dict[str, set[int]] = {}
+    for i, _k in found:
+        seen.setdefault(" ".join(ext.lines[i].text.split()).lower(), set()).add(ext.lines[i].page)
+
+    def titled(i: int) -> bool:
+        ln = ext.lines[i]
+        nxt = ext.lines[i + 1] if i + 1 < len(ext.lines) else None
+        if nxt is None or nxt.page != ln.page or len(seen[" ".join(ln.text.split()).lower()]) > 1:
+            return False
+        t = nxt.text.strip()
+        return (0 <= ln.y0 - nxt.y1 <= 2.5 * ln.size and min(nxt.x1, ln.x1) > max(nxt.x0, ln.x0)
+                and (nxt.bold or nxt.size >= body + 0.8 or (t.isupper() and not t.endswith((".", ","))))
+                and sum(c.isalpha() for c in t) >= 3 and not NUMBER.match(t) and not BARE_HEAD.match(_zone_key(t)))
+
+    return {i for i, k in found if (k in ok and not (BARE_HEAD.match(k) and titled(i))) or (not BARE_HEAD.match(k) and copy(i))}
 
 
 def _furniture(ext: Extraction) -> set[int]:
@@ -446,10 +486,14 @@ def _joined(ext: Extraction, i: int, k: int) -> str:
 
 def _names(ext: Extraction, i: int, want: str) -> bool:
     """Line i (alone or joined with the next one or two, for titles that wrap
-    or print "CHAPTER 17" above the title) is the heading `want`.
+    or print "CHAPTER 17" above the title) is the heading `want`. A line with no
+    letters or digits (a figure's border, a rule) names nothing: joined with the
+    lines under it, it would otherwise name the heading printed below the figure.
 
     Reference implementation; the anchoring functions use `NameIndex`, which
     gives the same answers without rescanning lines."""
+    if not canon(ext.lines[i].text):
+        return False
     for k in range(3):
         if i + k >= len(ext.lines) or (k and ext.lines[i + k].page != ext.lines[i].page):
             break
@@ -466,10 +510,11 @@ class NameIndex:
     lines on its page), sorted, so the lines naming a heading are found by
     binary search.
 
-    `_names(i, want)` holds exactly when line i's longest join starts with
-    `want` and, for the shortest join at least as long as `want`, `want` covers
-    at least 60% of it. (Canonical text of joined lines is the lines' canonical
-    texts joined by single spaces, so the joins are prefixes of each other.)"""
+    `_names(i, want)` holds exactly when line i has canonical text of its own, its
+    longest join starts with `want` and, for the shortest join at least as long as
+    `want`, `want` covers at least 60% of it. (Canonical text of joined lines is the
+    lines' canonical texts joined by single spaces, so the joins are prefixes of each
+    other.)"""
 
     WORK_LIMIT = 5_000_000  # candidate checks per document; bounds adversarial PDFs
 
@@ -512,6 +557,8 @@ class NameIndex:
             size = len(want)
             for idx in range(lo, hi):
                 i = self.order[idx]
+                if not self.lens[i][0]:  # no text of its own: a join that starts on the next line
+                    continue
                 k = next((n for n in self.lens[i] if n >= size), None)
                 if k is not None and size >= 0.6 * k:
                     out.append(i)

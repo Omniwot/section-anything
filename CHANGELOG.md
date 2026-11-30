@@ -3,10 +3,42 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## Unreleased
+## 0.1.15 (unreleased)
 
 ### Changed
 
+- **Free (no model) builds better trees for documents set in one type, for headings after the section sign, for
+  contents lists and for label headings (research finding F229).** Gaps that the section-lookup tests found, fixed as
+  general rules:
+  - A document set in one type (a plain-text file printed to PDF, where numbers are a heading's only mark) keeps its
+    single-number headings ("3.  Message Format") when they start at the margin, stand apart and run on from the
+    numbers before them; a title that wraps keeps its next lines; lettered ("A.1.") and colon-closed ("2.1.4:")
+    numbers count there too, an appendix's lettered sections nest under it, and a numbered line packed between
+    others (a list's or a table's row) is not a heading.
+  - A heading printed after the section sign ("§ 4.12 Calibration intervals.", "§§ 4.27–4.28 [Reserved]") has its
+    number, read the way "Section 4.12" is, in contents entries and bookmarks too; such a line starts a heading of its
+    own instead of wrapping the title above it.
+  - A title that wraps inside a word ("calibra-" / "tion bench") is joined without the hyphen; a compound's hyphen
+    ("self-" / "contained") is kept, by the form the document prints more often.
+  - A line that goes on with the sentence of the full row above it is not a heading, even when it starts with a
+    number or a reference ("Section 4 (2), the ...", "2.1. One identifier is ...").
+  - A line with no letters or digits (a figure's border) no longer anchors a contents entry or a bookmark, which gave
+    the heading a second, empty section with the same number.
+  - Contents lists: the body's first heading ends an open list; a list without page numbers that runs onto the top
+    of the next page stays one list; a part's own list of its sections (no page numbers, no contents title), or a
+    short one in body type whose numbers headings print again further on, is no longer a second copy of each
+    section; entries numbered "Appendix B.1." or "2.1.4:" keep their number; an entry shorter than its printed
+    heading shows the printed title.
+  - Label headings: a label at the top of a page with its own title under it is no longer taken for a running head;
+    an italic label heading keeps its own number over a numbered paragraph; a title read before its label stays with
+    it and the label's type ranks it; a label line is not counted among its title's wrapped lines.
+  On RFCs printed from their text files (398 documents), 0.981 of 1,396 checked headings now have a section of their
+  own (0.842 before). Held-out checks in Free mode: READoc arXiv papers 61.86 -> 62.41 (+0.55, 95% CI +0.38 to
+  +0.75; 905 papers); READMEs 81.38 -> 81.60 (+0.22, +0.03 to +0.47; 1,124); F1 on the multi-genre test split
+  0.795 -> 0.810 with bookmarks (+0.014, +0.006 to +0.026) and 0.768 -> 0.774 without (+0.006, +0.003 to +0.008; 97
+  documents). Quick check and Standard: their model input changes where the shared contents-list and running-head
+  detection changes (Quick's candidate rows) and where Free's headings feed keep-strong questions and Standard's
+  coverage re-reads; they were not re-measured.
 - **Lookup (experimental): fixes for the misses found on the later lookup test sets (research findings F215,
   F225, F226).** Developed on those sets, which were already seen, so no score is claimed here; a fresh held-out
   check comes with the release. The `Lookup` fields and step names are unchanged.
