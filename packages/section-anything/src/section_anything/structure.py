@@ -45,9 +45,11 @@ TOC_TITLE = re.compile(
 )
 # "Title .... 12", "Title . . . 12", "Title … 12", "Title   12"
 PAGE_REF = re.compile(r"^(?P<body>.*?\S)\s*(?P<lead>(?:\.\s?){2,}|…+|·{2,}|_{2,})?\s*(?P<page>\d{1,4}|[ivxlc]{1,7})$", re.I)
+# The number that opens a contents entry or a bookmark: a label with its number, dotted or not ("Appendix B.3"), a
+# multi-level number, closed by a colon or not ("2.1.4:"), a Roman numeral or a letter.
 NUMBER = re.compile(
-    r"^(?P<num>(?:chapter|part|section|appendix|annex|unit|lesson|module)\s+[\dA-Z]+[.:]?"
-    r"|\d+(?:\.\d+)*\.?|[IVXLC]+\.|[A-Z]\.)\s+(?=\S)",
+    r"^(?P<num>(?:chapter|part|section|appendix|annex|unit|lesson|module)\s+[\dA-Z]+(?:\.\d+)*[.:]?"
+    r"|\d+(?:\.\d+)+:|\d+(?:\.\d+)*\.?|[IVXLC]+\.|[A-Z]\.)\s+(?=\S)",
     re.I,
 )
 # A section number alone on its extracted line: "1", "4.2", "1.", "A", "A.1", "IV.".

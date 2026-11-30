@@ -292,3 +292,12 @@ def test_a_contents_list_that_ends_at_the_top_of_the_next_page():
     _raw, secs, _m = asyncio.run(pipeline.run(ext, "rules", "", 0.0))
     found = [f"{s['number']} {s['title']}" for s in secs if "front_matter" not in s["flags"]]
     assert found.count("4.2. Polling Limits") == 1 and found.count("5.1. Log Records") == 1, found
+
+
+def test_contents_entries_with_dotted_appendix_and_colon_numbers():
+    """A contents entry's number may be a label with a dotted number ("Appendix B.1.") or a multi-level number closed by
+    a colon ("2.1.4:"): both are the entry's number, not part of its title."""
+    ext = _ext(_contents([("1. Overview", 2), ("2.1.4: Status Call", 3), ("Appendix B. Samples", 4),
+                          ("Appendix B.1. Short Report", 4)]) + _body(2, "1. Overview"))
+    assert [(e.number, e.title) for e in toc_of(ext).entries][:4] == [
+        ("1.", "Overview"), ("2.1.4:", "Status Call"), ("Appendix B.", "Samples"), ("Appendix B.1.", "Short Report")]
