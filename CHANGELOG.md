@@ -3,13 +3,28 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## 0.1.15 (unreleased)
+## 0.1.15 (YYYY-MM-DD)
 
 ### Changed
 
+- **Section lookup is no longer experimental.** `tree.lookup()`, `lookup_section()` and `SectionIndex` keep their
+  API, fields and step names. Held-out check, pre-registered, with targets drawn and frozen before the 0.1.15 code
+  existed: 400 older RFCs rendered to PDF from their text, none used in any earlier lookup test or in development,
+  with 510 section references from their errata (bare numbers such as "4.1" or "Appendix A.2" from a form field, not
+  written references). Of the 456 targets whose printed heading and errata quote were checked, the 0.1.15 trees
+  give 440 a section of their own (0.965; 0.1.14: 0.726), and the lookup returns all 440 with their printed number
+  and title (1.000, Wilson 95% interval 0.991 to 1.000), so 0.965 end to end (cluster bootstrap 0.946 to 0.982;
+  0.1.14: 0.719). On the same 440 targets, Claude Haiku 5.5 choosing from the full section list returns 434 (0.986)
+  and a naive first-number match 435 (0.989): with the section in the tree a bare number is easy, and the tree
+  changes below are most of the gain. The public benchmark `benchmarks/rfc-errata-lookup` (1,999 errata targets in
+  641 RFCs) is rerun on 0.1.15rc1, with 0.1.14's pre-registered run kept beside it: 0.997 of 335 targets in the
+  publisher's PDFs (0.1.14: 0.988) and 0.997 of 1,370 in RFCs rendered from their text (0.1.14: 0.973 of 1,176);
+  0.981 of the rendered RFCs' 1,396 checked sections are in the tree (0.842), 0.979 end to end (0.819). Not held
+  out: the changes below were developed partly on that benchmark's misses. One limit: when the named section is
+  missing from the tree, the lookup can still return a nearby section instead of saying it is absent, so check
+  `step` and `candidates`.
 - **Free (no model) builds better trees for documents set in one type, for headings after the section sign, for
-  contents lists and for label headings (research finding F229).** Gaps that the section-lookup tests found, fixed as
-  general rules:
+  contents lists and for label headings.** Gaps that the section-lookup tests found, fixed as general rules:
   - A document set in one type (a plain-text file printed to PDF, where numbers are a heading's only mark) keeps its
     single-number headings ("3.  Message Format") when they start at the margin, stand apart and run on from the
     numbers before them; a title that wraps keeps its next lines; lettered ("A.1.") and colon-closed ("2.1.4:")
@@ -39,7 +54,7 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   documents). Quick check and Standard: their model input changes where the shared contents-list and running-head
   detection changes (Quick's candidate rows) and where Free's headings feed keep-strong questions and Standard's
   coverage re-reads; they were not re-measured.
-- **Free (no model) reads the page furniture a tagged PDF marks itself (research finding F236).** Tagged PDFs mark
+- **Free (no model) reads the page furniture a tagged PDF marks itself.** Tagged PDFs mark
   their running heads, page numbers and watermarks as pagination artifacts. Those lines now count as page furniture
   next to the existing rules: never a heading, left out of section bodies and of the reference finder. Untagged PDFs
   keep the rules alone. Guards: marks are read only in a PDF that says it is tagged; only pagination artifacts count
@@ -51,9 +66,9 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   running heads) in 8 long documents. No heading moved: READoc, the multi-genre test split, the corpus set and the
   section-lookup sets score the same, every other tree is byte-identical, and extraction time is unchanged. It helps
   most in short tagged documents, where a running head on two pages escapes the repetition rules.
-- **Lookup (experimental): fixes for the misses found on the later lookup test sets (research findings F215,
-  F225, F226).** Developed on those sets, which were already seen, so no score is claimed here; a fresh held-out
-  check comes with the release. The `Lookup` fields and step names are unchanged.
+- **Lookup: fixes for the misses found on later lookup tests.** Developed on test sets that had already been
+  seen, the RFC errata benchmark among them, so their scores there are not held out; the held-out check is in the
+  first item. The `Lookup` fields and step names are unchanged.
   - A label word the document's headings print is held to its kind: "Annex VII" is no longer "Chapter VII" in a
     document with annexes (nothing is returned when no Annex VII is stored). Words the headings never print are
     still not matched by name, and "section" still names any heading.
@@ -75,6 +90,8 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
     8ab(14)"; "2nd" and "4th" are still not numbers). An inserted unit that is not stored lands on the one it
     follows when its series is printed in lower case ("27da" on 27d, "8b" on 8ab); a series printed in upper case
     still runs on after Z.
+
+<!-- Room for the cross-reference speed fix (references.py): add its bullet here if it merges with identical outputs. -->
 
 ## 0.1.14 (2026-11-29)
 

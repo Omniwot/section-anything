@@ -3,112 +3,67 @@
 
 == family 1a, headline set (gold): n=335 targets on 215 RFCs ==
 arm     (a)           Wilson     cluster boot    (b)           Wilson     cluster boot answered
-L     0.988 [0.970, 0.995] [0.975, 0.997]  0.988 [0.970, 0.995] [0.975, 0.997]    0.991
-N0    0.896 [0.858, 0.924] [0.851, 0.934]  0.896 [0.858, 0.924] [0.851, 0.934]    0.904
-B0    0.970 [0.946, 0.984] [0.951, 0.987]  0.970 [0.946, 0.984] [0.951, 0.987]    1.000
-S9    0.988 [0.970, 0.995] [0.972, 1.000]  0.988 [0.970, 0.995] [0.972, 1.000]    1.000
-S9g   0.994 [0.978, 0.998] [0.985, 1.000]  0.994 [0.978, 0.998] [0.985, 1.000]    1.000
-L - B0 on (a): +0.018  cluster 95% [+0.000, +0.037]  rows L right/B0 wrong 8, reverse 2
-L - B0 on (b): +0.018  cluster 95% [+0.000, +0.037]  rows L right/B0 wrong 8, reverse 2
-L - S9g on (a): -0.006  cluster 95% [-0.015, +0.000]  rows L right/S9g wrong 0, reverse 2
-L - S9g on (b): -0.006  cluster 95% [-0.015, +0.000]  rows L right/S9g wrong 0, reverse 2
+L     0.997 [0.983, 0.999] [0.991, 1.000]  0.997 [0.983, 0.999] [0.991, 1.000]    1.000
+N0    0.904 [0.868, 0.932] [0.861, 0.942]  0.904 [0.868, 0.932] [0.861, 0.942]    0.904
 L - N0 on (a): +0.093  cluster 95% [+0.055, +0.136]  rows L right/N0 wrong 32, reverse 1
 L - N0 on (b): +0.093  cluster 95% [+0.055, +0.136]  rows L right/N0 wrong 32, reverse 1
-L - S9 on (a): +0.000  cluster 95% [-0.015, +0.018]  rows L right/S9 wrong 3, reverse 3
-L - S9 on (b): +0.000  cluster 95% [-0.015, +0.018]  rows L right/S9 wrong 3, reverse 3
-B0 - N0 on (a): +0.075  cluster 95% [+0.031, +0.123]  rows B0 right/N0 wrong 33, reverse 8
-B0 - N0 on (b): +0.075  cluster 95% [+0.031, +0.123]  rows B0 right/N0 wrong 33, reverse 8
-PASS check: L (b)=0.988 (>=0.90? True); cluster lower=0.975 (>=0.85? True); Wilson lower=0.970; L-B0 (b) cluster lower=+0.000 (>-0.03? True) => PASS
-ICC of L (b) between RFCs: -0.352; mean targets per RFC 1.56; design effect 0.80; effective n 417
+ICC of L (b) between RFCs: -1.102; mean targets per RFC 1.56; design effect 0.38; effective n 870
 
 == family 1a, secondary set (gold + gold_unverified): n=395 targets on 243 RFCs ==
 arm     (a)           Wilson     cluster boot    (b)           Wilson     cluster boot answered
-L     0.975 [0.954, 0.986] [0.957, 0.990]  0.975 [0.954, 0.986] [0.957, 0.990]    0.980
-N0    0.886 [0.851, 0.914] [0.843, 0.925]  0.886 [0.851, 0.914] [0.843, 0.925]    0.904
-B0    0.962 [0.938, 0.977] [0.943, 0.979]  0.962 [0.938, 0.977] [0.943, 0.979]    1.000
-S9    0.982 [0.964, 0.991] [0.965, 0.995]  0.982 [0.964, 0.991] [0.965, 0.995]    1.000
-S9g   0.985 [0.967, 0.993] [0.969, 0.997]  0.985 [0.967, 0.993] [0.969, 0.997]    1.000
-L - B0 on (a): +0.013  cluster 95% [-0.008, +0.033]  rows L right/B0 wrong 10, reverse 5
-L - B0 on (b): +0.013  cluster 95% [-0.008, +0.033]  rows L right/B0 wrong 10, reverse 5
-L - S9g on (a): -0.010  cluster 95% [-0.021, -0.002]  rows L right/S9g wrong 0, reverse 4
-L - S9g on (b): -0.010  cluster 95% [-0.021, -0.002]  rows L right/S9g wrong 0, reverse 4
+L     0.992 [0.978, 0.997] [0.980, 1.000]  0.992 [0.978, 0.997] [0.980, 1.000]    0.997
+N0    0.904 [0.871, 0.929] [0.862, 0.941]  0.904 [0.871, 0.929] [0.862, 0.941]    0.904
 L - N0 on (a): +0.089  cluster 95% [+0.051, +0.130]  rows L right/N0 wrong 38, reverse 3
 L - N0 on (b): +0.089  cluster 95% [+0.051, +0.130]  rows L right/N0 wrong 38, reverse 3
-L - S9 on (a): -0.008  cluster 95% [-0.025, +0.010]  rows L right/S9 wrong 3, reverse 6
-L - S9 on (b): -0.008  cluster 95% [-0.025, +0.010]  rows L right/S9 wrong 3, reverse 6
-B0 - N0 on (a): +0.076  cluster 95% [+0.034, +0.122]  rows B0 right/N0 wrong 40, reverse 10
-B0 - N0 on (b): +0.076  cluster 95% [+0.034, +0.122]  rows B0 right/N0 wrong 40, reverse 10
-ICC of L (b) between RFCs: -0.251; mean targets per RFC 1.63; design effect 0.84; effective n 469
+ICC of L (b) between RFCs: -0.483; mean targets per RFC 1.63; design effect 0.70; effective n 566
 tree coverage (verified): 335/335 = 1.000, Wilson [0.989, 1.000]; with unverifiable: 395/395 = 1.000
-end to end, L (b) over gold + missingtree: 331/335 = 0.988, Wilson [0.970, 0.995], cluster [0.975, 0.997]
+end to end, L (b) over gold + missingtree: 334/335 = 0.997, Wilson [0.983, 0.999], cluster [0.991, 1.000]
 gold sections whose reported number + tree title are as printed: 335/335
 by target form and depth (headline set): L (a), L (b), B0 (b), N0 (b)
-  appendix depth 1  n=  12  L(a)=0.833  L(b)=0.833  B0(b)=0.833  N0(b)=0.833
-  appendix depth 2  n=  23  L(a)=1.000  L(b)=1.000  B0(b)=1.000  N0(b)=0.000
-  appendix depth 3  n=   9  L(a)=1.000  L(b)=1.000  B0(b)=1.000  N0(b)=0.000
-  number   depth 1  n=  78  L(a)=1.000  L(b)=1.000  B0(b)=0.987  N0(b)=1.000
-  number   depth 2  n= 120  L(a)=0.992  L(b)=0.992  B0(b)=0.950  N0(b)=0.992
-  number   depth 3  n=  79  L(a)=0.987  L(b)=0.987  B0(b)=0.987  N0(b)=1.000
-  number   depth 4+ n=  14  L(a)=1.000  L(b)=1.000  B0(b)=1.000  N0(b)=1.000
-L steps on the headline set: {'exact': '332 (1.00 right on (b))', 'ambiguous': '3 (0.00 right on (b))'}
-answer rate on all 397 selected targets, L: 0.980
+  appendix depth 1  n=  12  L(a)=1.000  L(b)=1.000  N0(b)=1.000
+  appendix depth 2  n=  23  L(a)=1.000  L(b)=1.000  N0(b)=0.000
+  appendix depth 3  n=   9  L(a)=1.000  L(b)=1.000  N0(b)=0.000
+  number   depth 1  n=  78  L(a)=1.000  L(b)=1.000  N0(b)=1.000
+  number   depth 2  n= 120  L(a)=1.000  L(b)=1.000  N0(b)=1.000
+  number   depth 3  n=  79  L(a)=0.987  L(b)=0.987  N0(b)=1.000
+  number   depth 4+ n=  14  L(a)=1.000  L(b)=1.000  N0(b)=1.000
+L steps on the headline set: {'exact': '335 (1.00 right on (b))'}
+answer rate on all 397 selected targets, L: 0.997
 answer rate on all 397 selected targets, N0: 0.904
 
-######## family 1b: 1602 selected targets; labels {'gold': 1176, 'gold_unverified': 152, 'missingtree': 220, 'missingtree_unverified': 31, 'noheading': 17, 'failed': 6}
+######## family 1b: 1602 selected targets; labels {'gold': 1370, 'gold_unverified': 179, 'missingtree': 26, 'missingtree_unverified': 4, 'noheading': 17, 'failed': 6}
 
-== family 1b, headline set (gold): n=1176 targets on 375 RFCs ==
+== family 1b, headline set (gold): n=1370 targets on 395 RFCs ==
 arm     (a)           Wilson     cluster boot    (b)           Wilson     cluster boot answered
-L     0.986 [0.977, 0.991] [0.977, 0.993]  0.973 [0.962, 0.981] [0.962, 0.983]    0.986
-N0    0.967 [0.955, 0.976] [0.954, 0.979]  0.955 [0.942, 0.965] [0.941, 0.968]    0.971
-B0    0.968 [0.956, 0.976] [0.957, 0.977]  0.953 [0.940, 0.964] [0.941, 0.965]    0.999
-S9    0.992 [0.986, 0.996] [0.986, 0.997]  0.978 [0.968, 0.985] [0.969, 0.987]    0.999
-S9g   0.993 [0.987, 0.997] [0.987, 0.998]  0.979 [0.969, 0.986] [0.969, 0.987]    0.999
-L - B0 on (a): +0.018  cluster 95% [+0.006, +0.030]  rows L right/B0 wrong 33, reverse 12
-L - B0 on (b): +0.020  cluster 95% [+0.008, +0.031]  rows L right/B0 wrong 33, reverse 10
-L - S9g on (a): -0.008  cluster 95% [-0.013, -0.003]  rows L right/S9g wrong 0, reverse 9
-L - S9g on (b): -0.006  cluster 95% [-0.011, -0.002]  rows L right/S9g wrong 0, reverse 7
-L - N0 on (a): +0.019  cluster 95% [+0.006, +0.032]  rows L right/N0 wrong 31, reverse 9
-L - N0 on (b): +0.018  cluster 95% [+0.005, +0.031]  rows L right/N0 wrong 30, reverse 9
-L - S9 on (a): -0.007  cluster 95% [-0.012, -0.002]  rows L right/S9 wrong 1, reverse 9
-L - S9 on (b): -0.005  cluster 95% [-0.010, -0.001]  rows L right/S9 wrong 1, reverse 7
-B0 - N0 on (a): +0.001  cluster 95% [-0.014, +0.016]  rows B0 right/N0 wrong 34, reverse 33
-B0 - N0 on (b): -0.002  cluster 95% [-0.016, +0.013]  rows B0 right/N0 wrong 31, reverse 33
-PASS check: L (b)=0.973 (>=0.90? True); cluster lower=0.962 (>=0.85? True); Wilson lower=0.962; L-B0 (b) cluster lower=+0.008 (>-0.03? True) => PASS
-ICC of L (b) between RFCs: 0.118; mean targets per RFC 3.14; design effect 1.25; effective n 939
+L     0.998 [0.994, 0.999] [0.993, 1.000]  0.997 [0.993, 0.999] [0.992, 1.000]    0.998
+N0    0.974 [0.965, 0.982] [0.963, 0.984]  0.974 [0.964, 0.981] [0.963, 0.984]    0.974
+L - N0 on (a): +0.023  cluster 95% [+0.012, +0.035]  rows L right/N0 wrong 35, reverse 3
+L - N0 on (b): +0.023  cluster 95% [+0.012, +0.035]  rows L right/N0 wrong 35, reverse 3
+ICC of L (b) between RFCs: 0.296; mean targets per RFC 3.47; design effect 1.73; effective n 791
 
-== family 1b, secondary set (gold + gold_unverified): n=1328 targets on 383 RFCs ==
+== family 1b, secondary set (gold + gold_unverified): n=1549 targets on 398 RFCs ==
 arm     (a)           Wilson     cluster boot    (b)           Wilson     cluster boot answered
-L     0.986 [0.978, 0.991] [0.977, 0.993]  0.974 [0.964, 0.981] [0.963, 0.983]    0.986
-N0    0.962 [0.951, 0.971] [0.947, 0.976]  0.951 [0.938, 0.961] [0.935, 0.966]    0.967
-B0    0.967 [0.956, 0.975] [0.957, 0.976]  0.953 [0.941, 0.963] [0.941, 0.965]    0.999
-S9    0.992 [0.985, 0.995] [0.986, 0.997]  0.978 [0.969, 0.985] [0.969, 0.986]    0.999
-S9g   0.993 [0.987, 0.996] [0.987, 0.998]  0.980 [0.971, 0.986] [0.971, 0.988]    0.999
-L - B0 on (a): +0.019  cluster 95% [+0.008, +0.030]  rows L right/B0 wrong 37, reverse 12
-L - B0 on (b): +0.020  cluster 95% [+0.010, +0.031]  rows L right/B0 wrong 37, reverse 10
-L - S9g on (a): -0.008  cluster 95% [-0.013, -0.003]  rows L right/S9g wrong 0, reverse 10
-L - S9g on (b): -0.006  cluster 95% [-0.011, -0.002]  rows L right/S9g wrong 0, reverse 8
-L - N0 on (a): +0.023  cluster 95% [+0.010, +0.038]  rows L right/N0 wrong 41, reverse 10
-L - N0 on (b): +0.023  cluster 95% [+0.009, +0.038]  rows L right/N0 wrong 40, reverse 10
-L - S9 on (a): -0.006  cluster 95% [-0.011, -0.001]  rows L right/S9 wrong 2, reverse 10
-L - S9 on (b): -0.005  cluster 95% [-0.009, +0.000]  rows L right/S9 wrong 2, reverse 8
-B0 - N0 on (a): +0.005  cluster 95% [-0.011, +0.021]  rows B0 right/N0 wrong 44, reverse 38
-B0 - N0 on (b): +0.002  cluster 95% [-0.013, +0.019]  rows B0 right/N0 wrong 41, reverse 38
-ICC of L (b) between RFCs: 0.140; mean targets per RFC 3.47; design effect 1.35; effective n 986
-tree coverage (verified): 1176/1396 = 0.842, Wilson [0.822, 0.861]; with unverifiable: 1328/1579 = 0.841
-end to end, L (b) over gold + missingtree: 1144/1396 = 0.819, Wilson [0.798, 0.839], cluster [0.791, 0.847]
-gold sections whose reported number + tree title are as printed: 1159/1176
+L     0.998 [0.994, 0.999] [0.994, 1.000]  0.997 [0.993, 0.999] [0.993, 1.000]    0.998
+N0    0.971 [0.961, 0.978] [0.958, 0.982]  0.970 [0.961, 0.978] [0.957, 0.982]    0.971
+L - N0 on (a): +0.027  cluster 95% [+0.015, +0.041]  rows L right/N0 wrong 45, reverse 3
+L - N0 on (b): +0.027  cluster 95% [+0.015, +0.041]  rows L right/N0 wrong 45, reverse 3
+ICC of L (b) between RFCs: 0.326; mean targets per RFC 3.89; design effect 1.94; effective n 797
+tree coverage (verified): 1370/1396 = 0.981, Wilson [0.973, 0.987]; with unverifiable: 1549/1579 = 0.981
+end to end, L (b) over gold + missingtree: 1366/1396 = 0.979, Wilson [0.969, 0.985], cluster [0.969, 0.988]
+gold sections whose reported number + tree title are as printed: 1369/1370
 by target form and depth (headline set): L (a), L (b), B0 (b), N0 (b)
-  appendix depth 1  n=  42  L(a)=0.952  L(b)=0.905  B0(b)=0.929  N0(b)=0.762
-  appendix depth 2  n=  19  L(a)=0.947  L(b)=0.895  B0(b)=0.895  N0(b)=0.000
-  appendix depth 3  n=   7  L(a)=1.000  L(b)=1.000  B0(b)=1.000  N0(b)=0.000
-  number   depth 1  n= 119  L(a)=1.000  L(b)=0.992  B0(b)=0.950  N0(b)=0.992
-  number   depth 2  n= 544  L(a)=0.989  L(b)=0.982  B0(b)=0.960  N0(b)=0.993
-  number   depth 3  n= 354  L(a)=0.986  L(b)=0.969  B0(b)=0.946  N0(b)=0.972
-  number   depth 4+ n=  91  L(a)=0.967  L(b)=0.956  B0(b)=0.967  N0(b)=0.978
-L steps on the headline set: {'exact': '1159 (0.99 right on (b))', 'none': '2 (0.00 right on (b))', 'ambiguous': '15 (0.00 right on (b))'}
-answer rate on all 1602 selected targets, L: 0.857
-answer rate on all 1602 selected targets, N0: 0.805
+  appendix depth 1  n=  42  L(a)=1.000  L(b)=0.976  N0(b)=0.810
+  appendix depth 2  n=  40  L(a)=1.000  L(b)=1.000  N0(b)=0.550
+  appendix depth 3  n=  23  L(a)=1.000  L(b)=1.000  N0(b)=0.696
+  appendix depth 4+ n=   2  L(a)=1.000  L(b)=1.000  N0(b)=1.000
+  number   depth 1  n= 272  L(a)=1.000  L(b)=1.000  N0(b)=1.000
+  number   depth 2  n= 544  L(a)=0.996  L(b)=0.996  N0(b)=1.000
+  number   depth 3  n= 356  L(a)=0.997  L(b)=0.997  N0(b)=0.992
+  number   depth 4+ n=  91  L(a)=1.000  L(b)=1.000  N0(b)=1.000
+L steps on the headline set: {'exact': '1367 (1.00 right on (b))', 'ambiguous': '3 (0.00 right on (b))'}
+answer rate on all 1602 selected targets, L: 0.986
+answer rate on all 1602 selected targets, N0: 0.942
 
-overall, unweighted mean of the families' L (b): 0.980 (no bar; rows never pooled)
+overall, unweighted mean of the families' L (b): 0.997 (no bar; rows never pooled)
 
 quote check, errata by status: {('1a', 'inside'): 356, ('1a', 'multi'): 36, ('1a', 'noquote'): 21, ('1a', 'notfound'): 6, ('1a', 'outside'): 2, ('1b', 'inside'): 1698, ('1b', 'multi'): 125, ('1b', 'noquote'): 90, ('1b', 'notfound'): 62, ('1b', 'outside'): 15}

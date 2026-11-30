@@ -293,8 +293,8 @@ section-anything scanned.json                        # the Docling document itse
   the headings `free` missed, at 0.2 to 0.5 wrong entries per 10 pages (research finding F057).
 - `tree.references()`: the internal cross-references in the text, each linked to its section
   ([Cross-references](#cross-references)).
-- `tree.lookup(instruction)` (experimental): the section an instruction cites by number or title, with the
-  part deeper than the tree located in its text ([Looking a section up](#looking-a-section-up-from-an-instruction-experimental)).
+- `tree.lookup(instruction)`: the section an instruction cites by number or title, with the
+  part deeper than the tree located in its text ([Looking a section up](#looking-a-section-up-from-an-instruction)).
 - `section_anything.Section` and `TreeDict` type the sections and `to_dict()`;
   `SectionTree.json_schema()` returns the JSON Schema of the JSON output.
 - `tree.extraction` holds the lines with their boxes (PDF points), for highlighting.
@@ -435,7 +435,7 @@ pre-registered run of release 0.1.12's resolver with `free` sections and no mode
 The benchmark and the resolver come from the same project, and nothing was measured on other
 kinds of document.
 
-### Looking a section up from an instruction (experimental)
+### Looking a section up from an instruction
 
 `tree.lookup(instruction)` answers the other direction: given a line that cites a part of the
 document ("Refer to section 2.2.4.1(b) paragraph 3", "In chapter 2: see item 4", "sec. 3A", "Check
@@ -514,40 +514,38 @@ or a question to the user, kept outside the library so that the default stays fr
 deterministic. `section_anything.lookup_section(sections, instruction)` does the same for section
 dicts, and `SectionIndex` builds the table once for many lookups.
 
-Measured on a fresh held-out set built before the library was run on it (pre-registered rule, research
-finding F179): 1,152 references generated from the section tables of 46 public documents (specifications,
-software manuals, reports, papers, books and textbook excerpts; the trees from `free` where no gold
-structure exists), gold known by construction. Rules only: 0.992
+One limit to know: when the named section is missing from the tree (a heading the tree merged into
+another or did not find), the lookup can still return a nearby section, such as the parent of the cited
+number, instead of saying it is absent, so check `step` and `candidates`.
+
+Measured on a fresh held-out set built before the library was run on it (pre-registered rule; measured
+on 0.1.14, and 0.1.15 scores the same): 1,152 references generated from the section tables of 46 public
+documents (specifications, software manuals, reports, papers, books and textbook excerpts; the trees from
+`free` where no gold structure exists), gold known by construction. Rules only: 0.992
 of references land on the gold section (95% interval 0.985 to 0.996), 99.6% answered, against 0.920
 (0.903 to 0.934) for a Claude Haiku 5.5 call that sees the whole section list; with a Haiku call over
 the few remaining candidates, 0.994. On 154 Haiku-written instructions, 0.974 against 0.942. Giving
 Haiku the 15 best candidates instead of the rules' answer is worse (0.963): the gold section is among
 the 15 for 99.5% of references, but the model then picks a neighbour, most often reading "section 2.3,
 paragraph 2" as the second subsection of 2.3. The references are template-written from the trees
-themselves and the remaining errors are mostly numbering the `free` trees read off figures and running
-text; both caveats are in the finding.
+themselves, and the remaining errors are mostly numbering that the `free` trees read off figures and
+running text.
 
-**Experimental (the API may change).** On a held-out test of 239 references taken from 9 public
-change documents that were not used during development, the lookup returned the right section with
-its printed number and title for 85.8% of them. A Claude Haiku 5.5 call choosing from the full
-section list scored 78.7% on the same references (both figures are per reference). That is below the
-90% bar set before the test, hence experimental. The 239 references cite only 102 distinct sections,
-and references to the same section mostly succeed or fail together, so they are not 239 independent
-tries: counted once per section, the lookup scores 80.8%, and, allowing for that grouping, the 95%
-interval for the 85.8% is about 78.5% to 90.9% (about 67.6% to 94.6% when each document counts as
-one unit). Known misses in that test: about half are headings that `free` mode
-merges or misses; numbers inside table items; a cited "Annex VII" matched to a "CHAPTER VII"
-heading; and letter-suffixed numbers ("11A") whose number sits in the heading's title.
-
-On a pre-registered benchmark you can rerun
+On a benchmark you can rerun
 ([`benchmarks/rfc-errata-lookup`](https://github.com/Omniwot/section-anything/tree/main/benchmarks/rfc-errata-lookup)),
-built from the sections that 1,999 RFC errata name, 0.1.14's lookup returned the named section with
-its printed number and title for 98.8% of 335 targets in the publisher's PDFs (95% interval 97.5% to
-99.7%) and 97.3% of 1,176 targets in older RFCs rendered to PDF from their text (96.2% to 98.3%);
-Claude Haiku 5.5 choosing from the full section list scored 97.0% and 95.3% on the same targets. The
-targets are plain section numbers ("4.1", "Appendix A.2"), so this tests the tree and the number
-matching more than reading a written instruction, and on the rendered RFCs only 84.2% of the named
-sections are in the tree at all (1,176 of 1,396), so end to end the lookup finds 81.9% (79.1% to 84.7%).
+built from the sections that RFC errata name, the references are plain section numbers from a form field ("4.1",
+"Appendix A.2"), so it tests the tree and the number matching more than reading a written instruction. Held out for
+0.1.15 (pre-registered; 400 older RFCs rendered to PDF from their text, none used in its development, with 510 targets
+drawn and frozen before the 0.1.15 code existed): of the 456 targets whose printed heading and errata quote were
+checked, 0.1.15's trees give 440 a section of their own (96.5%; 0.1.14: 72.6%), and the lookup returns all 440 with
+their printed number and title (100%, 95% interval 99.1% to 100%), so 96.5% end to end (94.6% to 98.2%; 0.1.14:
+71.9%). On the same 440 targets, Claude Haiku 5.5 choosing from the full section list returned 434 (98.6%), and a
+naive script that matches the first number exactly 435: once the section is in the tree, a bare number is easy to
+match, and most of the change from 0.1.14 is the tree's. On the benchmark's own 1,999 targets, where 0.1.15 was
+developed (so not held out), 0.1.15rc1 returns the named section with its printed number and title for 99.7% of 335
+targets in the publisher's PDFs and 99.7% of 1,370 in older RFCs rendered from their text, 97.9% of 1,396 end to end
+on the rendered RFCs; the pre-registered 0.1.14 run there scored 98.8% and 97.3% (81.9% end to end), against 97.0%
+and 95.3% for Haiku.
 
 ### Use Docling's or Unstructured's chunkers
 

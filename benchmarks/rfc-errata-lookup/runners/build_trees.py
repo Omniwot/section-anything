@@ -1,6 +1,6 @@
 """Build Section Anything Free-mode trees (with text) for every RFC in documents.tsv.
 
-    pip install section-anything==0.1.14          # requirements/section-anything.txt
+    pip install section-anything==0.1.15rc1       # requirements/section-anything.txt (0.1.14 for runs/0.1.14/)
     python runners/build_trees.py RFC_DIR TREE_DIR
 
 RFC_DIR is fetch.py's folder (pdf/ for family 1a, render/ for family 1b). Settings as in the published run:

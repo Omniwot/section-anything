@@ -151,13 +151,14 @@ no cost ([`benchmarks/`](benchmarks/)): on 20 public long documents, an outline 
 fewer tokens than the full text (token counts only, no accuracy test); on 40 documents in four families,
 Free's section tree scores section F1 0.792 against 0.686 for PageIndex Flash's model-free tree (not a
 held-out test for Section Anything: its rules were developed on these families); and given the sections
-that 1,999 RFC errata name, the experimental
-[section lookup](packages/section-anything/README.md#looking-a-section-up-from-an-instruction-experimental)
-returns the named section with its printed number and title for 98.8% of 335 targets in the publisher's
-PDFs (95% CI 97.5 to 99.7) and 97.3% of 1,176 in older RFCs rendered from their text (95% CI 96.2 to 98.3),
-against 97.0% and 95.3% for Claude Haiku 5.5 choosing from the full section list (pre-registered; plain
-section numbers such as "4.1", not written instructions; on the rendered RFCs only 84.2% of the named
-sections are in the tree, 81.9% end to end).
+that RFC errata name (plain section numbers such as "4.1", not written instructions), the
+[section lookup](packages/section-anything/README.md#looking-a-section-up-from-an-instruction)
+in 0.1.15 returns the named section with its printed number and title for all 440 held-out targets whose
+section is in the tree, in 400 older RFCs rendered from their text (pre-registered; 95% CI 99.1 to 100),
+against 434 for Claude Haiku 5.5 choosing from the full section list; the tree holds 96.5% of the 456
+checked targets (0.1.14: 72.6%), so 96.5% end to end (0.1.14: 71.9%). On the benchmark's own 1,999
+errata targets, which 0.1.15 was developed on, it scores 99.7% in the publisher's PDFs (335 targets) and
+97.9% end to end in the rendered RFCs (1,396), against 98.8% and 81.9% for the pre-registered 0.1.14 run.
 
 ## Settings and cost
 

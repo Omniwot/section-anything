@@ -3,12 +3,13 @@
     python score.py                 # tables to stdout, results/tables.txt and results/results.json
     python score.py --misses        # also list L's misses on the headline set
 
-Inputs (this folder): targets.jsonl (labels; for each gold section the number Section Anything 0.1.14 reports for it
-and its tree title) and outputs/<arm>.jsonl for L, N0, B0, S9 and S9g.
+Inputs (this folder): targets.jsonl (labels; for each gold section the number Section Anything reports for it and its
+tree title, from the version that built the trees: 0.1.15rc1 here, 0.1.14 in runs/0.1.14/) and outputs/<arm>.jsonl
+for whichever of L, N0, B0, S9 and S9g are present.
 (a) right section: exactly one section returned and it is the gold one. (b) HEADLINE: (a) and the section's number and
-title as printed (the number 0.1.14 reports for the gold section, the same for every arm). Per family: Wilson 95% on
-targets; cluster bootstrap over RFCs (primary): 10,000 draws, seed 7, percentile 95%; paired differences on the same
-draws. Same rules as the pre-registered scorer of the published run (README.md, Answer key)."""
+title as printed (the number Section Anything reports for the gold section, the same for every arm). Per family: Wilson
+95% on targets; cluster bootstrap over RFCs (primary): 10,000 draws, seed 7, percentile 95%; paired differences on the
+same draws. Same rules as the pre-registered scorer of the published run (README.md, Answer key)."""
 import collections
 import json
 import math
