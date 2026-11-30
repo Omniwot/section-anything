@@ -334,3 +334,30 @@ def test_a_title_read_before_its_label_stays_with_it():
     assert "Part 2 Device setup and first start" in found and "Section 6 Unpacking the device" in found, found
     assert found["Section 6 Unpacking the device"] == found["Section 7 Calibrating the sensor heads"] == found[
         "Section 8 Storing the readings"] > found["Part 2 Device setup and first start"], found
+
+
+def test_a_title_of_three_lines_under_its_label_is_kept_whole():
+    """A bare label over a title that wraps onto three lines ("Section 9" over a long bold title whose last line is a
+    reference code): the label is not one of the title's lines, so all three are kept."""
+    lines, pos = [], 0
+
+    def add(text: str, y: float, bold: bool = False, x0: float = 110) -> None:
+        nonlocal pos
+        lines.append(Line(i=len(lines), page=1, text=text, x0=x0, y0=y, x1=x0 + 5.0 * len(text), y1=y + 9.5, size=9.5,
+                          bold=bold, start=pos, end=pos + len(text)))
+        pos += len(text) + 1
+
+    title = ["Additional checks after a power failure of the controller", "for the sensors listed in table 4 of the service bulletin",
+             "(SB) No 47/2026"]
+    for k, head in ((8, ["Storing the readings"]), (9, title), (10, ["Sending the reports"])):
+        top = 700 - 160 * (k - 8)
+        add(f"Section {k}", top, x0=270)
+        for j, t in enumerate(head):
+            add(t, top - 18 - 11 * j, bold=True)
+        for j in range(4):
+            add(BODY[j], top - 30 - 11 * len(head) - 11 * j, x0=72)
+    pages = [Page(n=1, width=595, height=842, origin_x=0, origin_y=0, rotation=0, has_text=True)]
+    ext = Extraction(pages, lines, "\n".join(ln.text for ln in lines))
+    _raw, secs, _m = asyncio.run(pipeline.run(ext, "rules", "", 0.0))
+    found = {s["number"]: s["title"] for s in secs}
+    assert found["Section 9"] == " ".join(title), found

@@ -1726,10 +1726,14 @@ def _heading_parts(ext: Extraction, ln: Line, num: str, text: str, side: set[int
 
 def _shown_title(ext: Extraction, ln: Line, text: str, title: str, stop: set[int], side: set[int], body: float) -> str:
     """The title of a merged heading (first line `ln`, its lines `text` joined by "\\n", its title as
-    `_heading_parts` reads it) as the result shows it (`_finish_title`; `stop`: the lines that open headings)."""
+    `_heading_parts` reads it) as the result shows it (`_finish_title`; `stop`: the lines that open headings). A bare
+    label on a line of its own above the title ("APPENDIX B" over a title of three lines) is not one of the title's
+    lines."""
     if not title:
         return title
-    return _finish_title(ext, _last_of(ext, ln, text, side), title, stop, side, body, text.count("\n") + 1)
+    first, _, rest = text.partition("\n")
+    height = text.count("\n") + (0 if rest and LABEL_ONLY.match(_label_text(first)) else 1)
+    return _finish_title(ext, _last_of(ext, ln, text, side), title, stop, side, body, height)
 
 
 def headings_at(ext: Extraction, starts: list[int]) -> dict[int, tuple[int, str, str, str, str]]:
