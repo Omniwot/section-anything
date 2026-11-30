@@ -283,27 +283,37 @@ def _open_runs(ext: Extraction, taken: set[int]) -> set[int]:
     lines = ext.lines
     furniture = furniture_of(ext)
     out: set[int] = set()
+    last_page: dict[str, int] = {}  # an entry key -> the last page that prints it (furniture aside)
     for ln in lines:
         if ln.i in out or ln.i in furniture or not OPEN_TITLE.match(_despaced(ln.text)):
             continue
+        if not last_page:
+            for y in lines:
+                if y.i not in furniture and len(key := _entry_key(y.text)) >= 4:
+                    last_page[key] = y.page
         run: list[int] = []
         keys: dict[str, tuple[int, float, bool, bool]] = {}  # entry -> (page, size, bold, paged) of its first line in the list
         repeats: set[int] = set()  # lines that repeat an earlier entry
-        page, prev_text, k = ln.page, False, ln.i + 1
+        page, prev_text, k, tail = ln.page, False, ln.i + 1, False
         while k < len(lines):
             x = lines[k]
             if x.page != page:
                 # The list goes on over the next page only while that page reads as entries: most of its lines, and
-                # no more than two lines of running text.
+                # no more than two lines of running text. Or it ends at the top of that page, above the body: then
+                # only the lines that the body prints again on a later page (the entries' headings) go on with it.
                 rest = [y for y in lines[k:k + 300] if y.page == x.page and y.i not in furniture]
                 entries = sum(1 for y in rest if not _sentence_like(y.text)[0])
                 if (x.page != page + 1 or not rest or entries < OPEN_RUN_ENTRY_SHARE * len(rest)
                         or _prose_lines(rest) > 2):
-                    break
+                    if x.page != page + 1 or not rest or last_page.get(_entry_key(rest[0].text), 0) <= rest[0].page:
+                        break
+                    tail = True
                 page = x.page
             if x.i in furniture:
                 k += 1
                 continue
+            if tail and last_page.get(_entry_key(x.text), 0) <= x.page:
+                break
             if LIST_TITLE.match(_despaced(x.text)) or OPEN_TITLE.match(_despaced(x.text)):
                 k += 1  # "List of figures" after the contents: a title of its own, not an entry
                 continue

@@ -258,3 +258,37 @@ def test_a_document_in_one_type_reads_lettered_and_colon_numbers(tmp_path):
     assert [secs[n]["title"] for n in ("A.1.", "A.2.", "B.1.", "B.2.")] == [
         "Short Report", "Long Report", "Reading Codes", "Alarm Codes"]
     assert secs["A.1."]["level"] > secs["Appendix A."]["level"] and secs["B.2."]["level"] > secs["Appendix B."]["level"]
+
+
+def test_a_contents_list_that_ends_at_the_top_of_the_next_page():
+    """A contents list without page numbers runs onto the top of the next page, above the body's first heading: the
+    entries there are contents lines, not a second copy of each section."""
+    lines, pos = [], 0
+
+    def add(page: int, text: str, y: float, size: float = 10, bold: bool = False) -> None:
+        nonlocal pos
+        lines.append(Line(i=len(lines), page=page, text=text, x0=72, y0=y, x1=72 + 0.55 * size * len(text), y1=y + size,
+                          size=size, bold=bold, start=pos, end=pos + len(text)))
+        pos += len(text) + 1
+
+    heads = ["1. Overview", "2. Report Format", "2.1. Header Fields", "2.2. Reading List", "3. Checksums",
+             "3.1. Checksum Range", "3.2. Checksum Errors", "4. Polling", "4.1. Polling Order", "4.2. Polling Limits",
+             "5. Logging", "5.1. Log Records"]
+    add(1, "Contents", 700, 14, True)
+    for k, h in enumerate(heads[:9]):
+        add(1, h, 670 - 20 * k)
+    for k, h in enumerate(heads[9:]):
+        add(2, h, 700 - 20 * k)
+    y, page = 600.0, 2
+    for h in heads:
+        if y < 200:
+            page, y = page + 1, 700.0
+        add(page, h, y, 14 if h.count(".") == 1 else 12, True)
+        for j in range(4):
+            add(page, BODY[j], y - 24 - 14 * j)
+        y -= 100
+    pages = [Page(n=n, width=612, height=792, origin_x=0, origin_y=0, rotation=0, has_text=True) for n in range(1, page + 1)]
+    ext = Extraction(pages, lines, "\n".join(ln.text for ln in lines))
+    _raw, secs, _m = asyncio.run(pipeline.run(ext, "rules", "", 0.0))
+    found = [f"{s['number']} {s['title']}" for s in secs if "front_matter" not in s["flags"]]
+    assert found.count("4.2. Polling Limits") == 1 and found.count("5.1. Log Records") == 1, found
