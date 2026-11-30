@@ -1,0 +1,1 @@
+{"rfc9909|A": {"gold": 22, "why": "two tree sections 'Appendix A. ASN.1 Module': 21 is a 3-character stub flagged start_marker_not_found (a bookmark whose start was not found in the text); 22 holds the appendix text (its body is extracted in another line order, so the body-text check could not settle it)"}}
