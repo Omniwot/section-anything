@@ -7,7 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from section_anything.extract import Extraction, Line, Page
-from section_anything.structure import anchor_toc
+from section_anything.structure import anchor_toc, toc_of
 
 BODY = [
     "The widget protocol carries status reports between a controller and its sensors.",
@@ -96,6 +96,20 @@ def test_a_figure_border_above_a_heading_names_no_heading():
     ext = _ext(rows)
     heading = next(ln.i for ln in ext.lines if ln.text == "2.1. Header Fields")
     assert [a.line for a in anchor_toc(ext) if a.title == "Header Fields"] == [heading]
+
+
+def test_the_first_heading_after_the_contents_list_is_not_an_entry():
+    """The body's first heading repeats an entry without the entry's page number: the list ends before it, even when the
+    paragraph under it starts with a short line."""
+    rows = [(1, "The Widget Status Protocol"), (1, "")]
+    rows += _contents([("1. Overview", 1), ("2. Report Format", 2), ("3. Checksums", 2), ("4. Polling", 3)])
+    rows += [(1, ""), (1, "1. Overview"), (1, ""), (1, "The widget protocol carries status reports between sensors"),
+             (1, BODY[1]), (1, BODY[2])]
+    rows += _body(2, "2. Report Format", 1) + _body(2, "3. Checksums", 2) + _body(3, "4. Polling", 3)
+    ext = _ext(rows)
+    heading = next(ln.i for ln in ext.lines if ln.text == "1. Overview")
+    assert heading not in toc_of(ext).lines
+    assert anchor_toc(ext)[0].line == heading
 
 
 def _plain_document() -> list[list[str]]:

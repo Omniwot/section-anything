@@ -247,6 +247,11 @@ def _entry_key(text: str) -> str:
     return canon(rest if rest.strip() else t).replace(" ", "")
 
 
+def _paged(text: str) -> bool:
+    """A contents entry's line that ends with its page number, after leaders or a space ("Scope ..... 4", "Scope 4")."""
+    return bool(LEADERS.search(text) or re.search(r"\s\d{1,4}$", text.strip()))
+
+
 def _prose_lines(lines: list[Line]) -> int:
     """Lines of running text: more than 12 words, without leaders."""
     return sum(1 for y in lines if len(_despaced(y.text).split()) > 12 and not LEADERS.search(y.text))
@@ -268,8 +273,8 @@ def _open_runs(ext: Extraction, taken: set[int]) -> set[int]:
     """Contents pages that the run rules miss because their entries change style: a label on a line of its own above
     its title ("PART 1" / "ENERGY EFFICIENCY"), titles split from their dot leaders and page numbers, letter-spaced
     labels ("K a p i t e l 4"), page numbers in a column of their own. After a contents title (`OPEN_TITLE`) every
-    line is an entry until the body begins: a line that repeats an earlier entry in a bigger or bolder type (the
-    body's first heading), a paragraph (and the repeated entries right before it, the body's first heading set like
+    line is an entry until the body begins: a line that repeats an earlier entry in a bigger or bolder type, or without
+    the page number the entry ends with (the body's first heading), a paragraph (and the repeated entries right before it, the body's first heading set like
     the entries) (a line of more than 16 words, or two lines in a row of running text), or a page on which fewer than
     four in five lines read as entries or more than two lines are running text. The list counts when it has
     `OPEN_RUN_MIN_ENTRIES` entries and the body prints
@@ -282,7 +287,7 @@ def _open_runs(ext: Extraction, taken: set[int]) -> set[int]:
         if ln.i in out or ln.i in furniture or not OPEN_TITLE.match(_despaced(ln.text)):
             continue
         run: list[int] = []
-        keys: dict[str, tuple[int, float, bool]] = {}  # entry -> (page, size, bold) of its first line in the list
+        keys: dict[str, tuple[int, float, bool, bool]] = {}  # entry -> (page, size, bold, paged) of its first line in the list
         repeats: set[int] = set()  # lines that repeat an earlier entry
         page, prev_text, k = ln.page, False, ln.i + 1
         while k < len(lines):
@@ -305,9 +310,11 @@ def _open_runs(ext: Extraction, taken: set[int]) -> set[int]:
             key = _entry_key(x.text)
             repeat = len(key) >= 4 and key in keys
             if repeat:
-                _page0, size0, bold0 = keys[key]
+                _page0, size0, bold0, paged0 = keys[key]
                 if x.size > size0 + 0.5 or (x.bold and not bold0):
                     break  # the body's first heading repeats an entry in a bigger or bolder type
+                if paged0 and not _paged(x.text):
+                    break  # the body's first heading repeats, without its page number, an entry that has one
                 # (a schedule's own "PART 1", a second "Simplified outline of this Part", or "Division 1—Preliminary"
                 # under "Part 1—Preliminary" is an entry)
             nxt = lines[k + 1] if k + 1 < len(lines) and lines[k + 1].page == x.page else None
@@ -322,7 +329,7 @@ def _open_runs(ext: Extraction, taken: set[int]) -> set[int]:
                 repeats.add(x.i)
             prev_text = running
             if len(key) >= 4:
-                keys.setdefault(key, (x.page, x.size, x.bold))
+                keys.setdefault(key, (x.page, x.size, x.bold, _paged(x.text)))
             run.append(x.i)
             k += 1
         if len(run) < OPEN_RUN_MIN_ENTRIES or set(run) <= taken:
