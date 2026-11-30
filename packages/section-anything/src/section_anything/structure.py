@@ -427,7 +427,49 @@ def _furniture(ext: Extraction) -> set[int]:
     # when its title line is.
     out = {i for i in out if i + 1 in out or not split_number(ext, ext.lines[i])}
     hints = ext._derived.get("docling")  # Docling's page headers and footers (docling_input)
-    return out | hints.furniture if hints is not None else out
+    out = out | hints.furniture if hints is not None else out
+    return out | _marked_furniture(ext, out)
+
+
+# A tagged PDF's own marks (F236): the artifact types read as furniture, and the share of a page's or the document's
+# characters above which artifact marks are not trusted there. Only pagination artifacts (running heads, folios,
+# watermarks): in the test sets, /Layout artifacts and artifacts of no stated type held body text, footnotes, pull
+# quotes, chart labels and divider-page headings. Some producers mark nearly all their text as artifacts (86% and 97%
+# of two documents' characters); real running heads and folios held at most 23% of a document's.
+MARKED_TYPES = frozenset({"Pagination"})
+MARKED_MAX_PAGE_SHARE = 0.5
+MARKED_MAX_DOC_SHARE = 0.5
+
+
+def _marked_furniture(ext: Extraction, furniture: set[int]) -> set[int]:
+    """Lines a tagged PDF marks as artifacts of a type in `MARKED_TYPES` (running heads, page numbers, watermarks;
+    `Extraction.artifacts`). Not on a page whose artifact lines hold more than `MARKED_MAX_PAGE_SHARE` of its
+    characters, nor anywhere when they hold more than `MARKED_MAX_DOC_SHARE` of the document's, and never a line that
+    a bookmark or a contents entry names as its heading when only the `furniture` already found counts."""
+    marks = getattr(ext, "artifacts", None)
+    if not marks:
+        return set()
+    lines = ext.lines
+    size = [len(ln.text) - ln.text.count(" ") for ln in lines]  # characters, spaces left out
+    on_page: dict[int, int] = {}
+    marked: dict[int, int] = {}
+    for ln, n in zip(lines, size, strict=True):
+        on_page[ln.page] = on_page.get(ln.page, 0) + n
+    for i in marks:
+        marked[lines[i].page] = marked.get(lines[i].page, 0) + size[i]
+    if sum(marked.values()) > MARKED_MAX_DOC_SHARE * sum(on_page.values()):
+        return set()
+    out = {i for i, kind in marks.items()
+           if kind in MARKED_TYPES and marked[lines[i].page] <= MARKED_MAX_PAGE_SHARE * on_page[lines[i].page]}
+    if out <= furniture:
+        return out
+    # The outline anchored as if there were no marks: its bookmarks, contents entries and contents lists.
+    from dataclasses import replace
+
+    shadow = replace(ext)
+    shadow._derived.update(furniture=furniture, names=name_index(ext))
+    named = {a.line for a in anchor_bookmarks(shadow) + anchor_toc(shadow)} | {h for _e, h in listing_pairs_of(shadow)}
+    return out - (named - furniture)
 
 
 @dataclass
