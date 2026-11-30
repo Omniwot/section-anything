@@ -658,6 +658,40 @@ def _plain_wrapped(ext: Extraction, ln: Line) -> bool:
     return bool(wrap) and _set_apart(ext, ln, wrap[-1], skip)
 
 
+def _plain_apart(ext: Extraction, ln: Line) -> bool:
+    """`ln`, with the lines its title wraps onto (`_plain_continuation`), stands apart (`_set_apart`)."""
+    skip = furniture_of(ext) | toc_of(ext).lines
+    wrap = _plain_continuation(ext, ln, skip, set(), WRAPPED_MAX - 1)
+    return _set_apart(ext, ln, wrap[-1] if wrap else ln, skip)
+
+
+def _continues_row(ext: Extraction, ln: Line, furniture: set[int]) -> bool:
+    """`ln` goes on with the sentence of the text row right above it: a row of its paragraph (same page, size, weight and
+    slant, one line pitch above, overlapping it across) that does not end like a sentence and is full, its last word
+    ending so close to the column's right edge that `ln`'s first word would not have fitted after it. A wrapped line
+    that happens to start with a number or a reference ("Section 4 of the guide ...", "2.1 for the ..."), not a
+    heading: a heading has its row to itself, under a row that ends a sentence, a short row or space."""
+    lines = ext.lines
+    if len(ln.words) < 4:
+        return False
+    row = [o for o in lines[max(0, ln.i - 8): ln.i] if o.page == ln.page and o.i not in furniture
+           and abs(o.size - ln.size) <= 0.3 and o.bold == ln.bold and o.italic == ln.italic
+           and 0.5 * ln.size < o.y0 - ln.y0 <= 1.6 * max(ln.size, 1.0)]
+    if not row:
+        return False
+    top = max(o.y0 for o in row)  # the nearest row: its pieces share a baseline
+    row = sorted((o for o in row if abs(o.y0 - top) <= 0.3 * ln.size), key=lambda o: o.x0)
+    if min(o.x0 for o in row) > ln.x1 or max(o.x1 for o in row) < _ink_x0(ln):
+        return False
+    if SENTENCE_END.search(row[-1].text.rstrip()) and not row[-1].text.rstrip().endswith(","):
+        return False
+    near = [o for o in lines[max(0, ln.i - 8): ln.i + 9] if o.page == ln.page and o.i not in furniture
+            and abs(o.size - ln.size) <= 0.3 and min(o.x1, ln.x1) > max(o.x0, ln.x0)]
+    right = max(o.x1 for o in near)
+    first_word = ln.words[3] - ln.words[2]
+    return row[-1].x1 + 0.25 * ln.size + first_word > right
+
+
 def _plain_numbered(ext: Extraction) -> set[int]:
     """In a document set in one type (`_plain_type`), the lines of its top-level numbered headings ("3.  Timestamp
     Format"): a single number at the start of a line that begins at the page's left margin, its title starting with a
@@ -847,6 +881,11 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
                 numbered = bool(re.match(r"\d+\.\d+", num) or label or ln.i in plain)
                 numbered = numbered and not text.rstrip().endswith((".", "?", ":")) and (
                     not _numbered_paragraph(ext, ln, words) or _plain_wrapped(ext, ln))
+                # In a document set in one type a heading stands apart; a numbered line packed between others is a
+                # list's or a table's row, or a sentence wrapped onto a number.
+                numbered = numbered and (ln.i in plain or not _plain_type(ext) or _plain_apart(ext, ln))
+            if m is not None and _continues_row(ext, ln, furniture):
+                continue  # a sentence wrapped onto a line that starts with a number or a reference ("Section 4 of ...")
             if styled and not numbered and ln.size < body + bump and ln.i not in titles and _runs_on(ext, ln):
                 continue
         if styled or numbered:

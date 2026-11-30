@@ -5,6 +5,7 @@ headings carry only their numbers and the space around them."""
 from __future__ import annotations
 
 import asyncio
+import re
 from pathlib import Path
 
 from section_anything import pipeline, section
@@ -26,8 +27,11 @@ def _ext(rows: list[tuple[int, str]], per_page_top: float = 690.0, pitch: float 
         if p != page:
             page, y = p, per_page_top
         if text:
+            words: list[float] = []
+            for w in re.finditer(r"\S+", text):
+                words += [w.start(), w.end(), 72 + 5.5 * w.start(), 72 + 5.5 * w.end()]
             lines.append(Line(i=len(lines), page=p, text=text, x0=72, y0=y, x1=72 + 5.5 * len(text), y1=y + 10,
-                              size=10, bold=False, start=pos, end=pos + len(text)))
+                              size=10, bold=False, start=pos, end=pos + len(text), words=words))
             pos += len(text) + 1
         y -= pitch
     pages = [Page(n=n, width=612, height=792, origin_x=0, origin_y=0, rotation=0, has_text=True)
@@ -154,3 +158,32 @@ def test_a_document_in_one_type_keeps_a_wrapped_title_whole(tmp_path):
     pdf = write_text_pdf(tmp_path / "plain.pdf", _plain_document())
     titles = {s["number"]: s["title"] for s in section(pdf, mode="free").sections if s["number"]}
     assert titles["3."] == "Processing of reports that arrive out of order from a remote controller"
+
+
+def test_a_sentence_wrapped_onto_a_reference_is_not_a_heading():
+    """A full line that does not end its sentence, then a line that starts with a reference ("Section 4 (2), the
+    ..."): the line goes on with the sentence. A label heading with its row to itself stays a heading."""
+    rows = [(1, "Calibration Guide"), (1, ""), (1, "Section 3 Sensors"), (1, ""),
+            (1, "The sensors report their readings every second, and as the steps of paragraph 2 of"),
+            (1, "Section 4 (2), the controller checks each"),
+            (1, "reading before it is stored or sent on to the logging service."),
+            (1, BODY[0]), (1, ""), (1, "Section 4 Checks"), (1, ""), (1, BODY[1]), (1, BODY[2])]
+    _raw, secs, _m = asyncio.run(pipeline.run(_ext(rows), "rules", "", 0.0))
+    found = [(s["number"], s["title"]) for s in secs]
+    assert ("Section 3", "Sensors") in found and ("Section 4", "Checks") in found
+    assert not any(t.startswith("(2)") for _n, t in found), found
+
+
+def test_a_document_in_one_type_leaves_packed_numbered_rows_out(tmp_path):
+    """In a document set in one type a heading stands apart: the rows of an outline printed as a list, one under
+    another, and a sentence wrapped onto a number are not headings."""
+    doc = _plain_document()
+    doc[1] += ["", "6.  Template Outline", "", "   The outline of a status report lists these parts:", "",
+               "   6.1  Date of last update", "   6.2  Sensor names", "   6.3  Reading units", "",
+               "   A controller that keeps a copy of the outline for each sensor described in",
+               "   6.4.1 of the template sends it with the first report of the day.", ""] + _paragraph(1)
+    pdf = write_text_pdf(tmp_path / "plain.pdf", doc)
+    found = [(s["number"], s["title"]) for s in section(pdf, mode="free").sections if s["number"]]
+    assert ("6.", "Template Outline") in found
+    assert not any(n.startswith("6.") and n != "6." for n, _t in found), found
+
