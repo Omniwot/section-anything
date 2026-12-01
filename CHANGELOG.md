@@ -30,9 +30,9 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
     numbers before them; a title that wraps keeps its next lines; lettered ("A.1.") and colon-closed ("2.1.4:")
     numbers count there too, an appendix's lettered sections nest under it, and a numbered line packed between
     others (a list's or a table's row) is not a heading.
-  - A heading printed after the section sign ("§ 4.12 Calibration intervals.", "§§ 4.27–4.28 [Reserved]") has its
-    number, read the way "Section 4.12" is, in contents entries and bookmarks too; such a line starts a heading of its
-    own instead of wrapping the title above it.
+  - A heading printed after the section sign ("§ 4.12 Calibration intervals.") has its number, read the way
+    "Section 4.12" is, in contents entries and bookmarks too; such a line starts a heading of its own instead of
+    wrapping the title above it.
   - A title that wraps inside a word ("calibra-" / "tion bench") is joined without the hyphen; a compound's hyphen
     ("self-" / "contained") is kept, by the form the document prints more often.
   - A line that goes on with the sentence of the full row above it is not a heading, even when it starts with a
@@ -69,24 +69,23 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 - **Lookup: fixes for the misses found on later lookup tests.** Developed on test sets that had already been
   seen, the RFC errata benchmark among them, so their scores there are not held out; the held-out check is in the
   first item. The `Lookup` fields and step names are unchanged.
-  - A label word the document's headings print is held to its kind: "Annex VII" is no longer "Chapter VII" in a
-    document with annexes (nothing is returned when no Annex VII is stored). Words the headings never print are
-    still not matched by name, and "section" still names any heading.
-  - A bracketed part stays in the heading that prints the cited word: "Clause 18(2)" and "Clause 2, point (2)"
-    are Clause 18 and Clause 2 with the remainder, not headings "18.2." or "2.2" printed elsewhere (an annex),
-    unless such a heading sits inside the clause (under it, or after it before the next labelled heading). A
-    part-level number in brackets after the unit is a part of it: "clause 1.2.3(2) (table item 1)" stays in 1.2.3
-    rather than landing on "Chapter 1" ("(see section 14)" is still read as a cross-reference).
-  - The depth a word usually names no longer moves a citation that names no back-matter part into back matter
-    (an annex that has its own "Clause 2"), and "Clause 38(1), point (a)" no longer lands on a "Clause 47a" that
-    the tree nests under Clause 38.
+  - A label word the document's headings print is held to its kind: "Part II" is no longer "Chapter II" in a
+    document with parts (nothing is returned when no Part II is stored). Words the headings never print are still
+    not matched by name, and "section" still names any heading.
+  - A bracketed part stays in the heading that prints the cited word: "Section 18(2)" and "Section 2, item (2)"
+    are Section 18 and Section 2 with the remainder, not headings "18.2." or "2.2" printed elsewhere (an
+    appendix), unless such a heading sits inside the section (under it, or after it before the next labelled
+    heading). A part-level number in brackets after the unit is a part of it: "subsection 1.2.3(2) (table item 1)"
+    stays in 1.2.3 rather than landing on "Chapter 1" ("(see section 14)" is still read as a cross-reference).
+  - The depth a word usually names no longer moves a citation that names no back-matter part into back matter,
+    and "Section 38(1), item (a)" no longer lands on a "Section 47a" that the tree nests under Section 38.
   - More numbers are read from titles with an empty number field: "2.2.4: Calls", "Appendix A.2. Forms" (was read
-    as Appendix A), "§ 68.8 Definitions." (the section sign is the label word "section", in headings as in citations,
-    so "§ 68.8(b)" is § 68.8 with the remainder (b), not "Part 68" with (8)(b) and not a contents line numbered
-    68.8), "Clause 8ab ...", lettered numbers whose predecessor is printed ("11A. Duties" after "11", "11B
-    ..." after "11A"; "5G: Networks" stays a title), and appendix letters printed without a dot when three or more
-    run on from A ("A Dataset Construction", "B Evaluation Protocol", "C Prompts").
-  - More citations are read: "appendix b" in lower case and two lower-case letters after a label word ("Clause
+    as Appendix A), "§ 4.2 Scope." (the section sign is the label word "section", in headings as in citations, so
+    "§ 4.2(b)" is § 4.2 with the remainder (b), not "Part 4" with (2)(b)), "Section 8ab Arrays", lettered numbers
+    whose predecessor is printed ("11A. Backups" after "11", "11B Restores" after "11A"; "5G: Networks" stays a
+    title), and appendix letters printed without a dot when three or more run on from A ("A Dataset
+    Construction", "B Evaluation Protocol", "C Prompts").
+  - More citations are read: "appendix b" in lower case and two lower-case letters after a label word ("Section
     8ab(14)"; "2nd" and "4th" are still not numbers). An inserted unit that is not stored lands on the one it
     follows when its series is printed in lower case ("27da" on 27d, "8b" on 8ab); a series printed in upper case
     still runs on after Z.
