@@ -600,11 +600,12 @@ claude mcp add --transport stdio section-anything -- section-anything-mcp --max-
 
 | Tool | Returns |
 |---|---|
+| `outline_pdf(path, mode="free", model=None, max_usd=None)` | the outline as text: a first line with the mode that ran, then one line per section with its index, heading (as Markdown) and pages |
 | `section_pdf(path, mode="free", model=None, max_usd=None)` | the `to_dict()` output: every section with level, pages, `parent`, `heading_path` and span, no text |
 | `read_sections(path, indexes, mode="free", ..., max_chars=20000, referenced=0)` | the chosen sections' text, reflowed as `--body` prints it (at most 50 per call). With `referenced=N` (off by default, at most 20), also up to N sections that their text refers to ("see Section 4.2"), in `referenced`, each with `referenced_by` and its text cut at `referenced_max_chars` (2,000) |
 | `estimate_cost(path, max_usd=None)` | calls, tokens and dollars for each mode, without calling a model |
 
-- All three are read-only. Results are cached (the last 8 PDFs and modes), so `read_sections` after
+- All four are read-only. Results are cached (the last 8 PDFs and modes), so `read_sections` after
   `section_pdf` does not extract or pay again.
 - Paid modes use the API keys in the server's environment and are capped per document by
   `--max-usd` (default 0.50); a call can lower that cap, not raise it, and `--max-usd 0` keeps every

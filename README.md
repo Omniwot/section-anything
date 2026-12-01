@@ -104,8 +104,8 @@ method, run end to end from the PDFs with release 0.1.11 on 13 November 2026 (on
 
 On these papers `quick` is 1.9 points ahead of `standard` (95% CI +1.2 to +2.6), and `standard` is 1.9
 lower than its October run (95% CI −2.5 to −1.3). The cause is how 0.1.11 reads section titles from the
-printed line (paragraph text left in run-in titles, wrapped titles cut, ligatures, number dots; research
-finding F145). 0.1.12 fixes the first three: re-scored at no cost on the saved outputs, `standard` gains 0.83
+printed line (paragraph text left in run-in titles, wrapped titles cut, ligatures, number dots).
+0.1.12 fixes the first three: re-scored at no cost on the saved outputs, `standard` gains 0.83
 on these papers (95% CI +0.64 to +1.03). The scores above are 0.1.11's.
 
 Before 0.1.11 this table read `standard` 70.0 (October), `quick` 68.0 (release 0.1.2) and `free` 60.0
@@ -277,8 +277,8 @@ the LangChain loader, LlamaIndex reader and Haystack converter take `chunk=True`
 `ambiguous`, `unresolved` or `external` for another document) and never a guess; rules only, no
 model ([how](packages/section-anything/README.md#cross-references)). On xref-bench's 130 test
 documents (116 RFCs, 14 GNU manuals; 8,242 references; link-stripped PDFs; one pre-registered run,
-release 0.1.12), end-to-end F1 0.905 against 0.709 for a regex baseline (research finding F095;
-the benchmark and the resolver come from the same project).
+release 0.1.12), end-to-end F1 0.905 against 0.709 for a regex baseline
+(the benchmark and the resolver come from the same project).
 
 To run Docling's `HybridChunker` or Unstructured's `chunk_by_title` on these headings, export the
 tree with `tree.to_docling_document()` or `tree.to_unstructured_elements()`

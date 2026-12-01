@@ -1,5 +1,5 @@
 // Section Anything website data. The page renders ONLY these numbers; update them here after new runs.
-// Every number below was measured with the scripts in hustles/.tmp/readoc-pilot (to be moved into the
+// Every number below was measured with our own scripts (to be moved into the
 // public repo as benchmarks/) unless marked "published".
 window.SA_DATA = {
   updated: "2026-11-13",
@@ -155,6 +155,6 @@ window.SA_DATA = {
     "Quick check and Standard send text to the model provider you configure (or to a local model with Ollama).",
     "Every paid run has a hard cost cap per document; models without a known price are refused.",
     "Free drops headings that a complete-looking PDF outline does not list; when the bookmarks stop at the top levels, real deeper headings are lost (about 6% of READMEs lose more than 5 points). SECTIONANY_DEMOTE_UNLISTED_HEADINGS='[]' turns this off.",
-    "Results above are from October 2026 versions of every tool."
+    "Section Anything's rows in the two held-out tables are release 0.1.11 (13 November 2026); every other row we measured is from an October 2026 run."
   ]
 };
