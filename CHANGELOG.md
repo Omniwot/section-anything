@@ -91,7 +91,13 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
     follows when its series is printed in lower case ("27da" on 27d, "8b" on 8ab); a series printed in upper case
     still runs on after Z.
 
-<!-- Room for the cross-reference speed fix (references.py): add its bullet here if it merges with identical outputs. -->
+### Fixed
+
+- **The reference finder no longer runs for hours on a long run of capitalised words.** `tree.references()` and its
+  callers (`to_dict(references=True)`, the CLI's `--references`, the MCP server's `read_sections`, `tree.chunks()` with
+  `expand_references`) had not finished after 36 minutes on a 128-page public report; they now take 0.05 s. The
+  references found are byte-identical on 876 documents, and the pattern's matches on 1.6 million random strings.
+  Affects 0.1.12 to 0.1.14.
 
 ## 0.1.14 (2026-11-29)
 

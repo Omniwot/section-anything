@@ -266,10 +266,10 @@ class Targets:
     def named_elsewhere(self, text: str) -> list[int]:
         """Where `text` names a dated instrument other than this document (the end of each name)."""
         out = []
-        for m in INSTRUMENT_NAME.finditer(text):
-            words = set(re.findall(r"\w+", m.group().lower())) - {"the", "of", "and", "for", "c", "to", "in", "on", "at"}
+        for start, end in _instrument_names(text):  # the matches of INSTRUMENT_NAME
+            words = set(re.findall(r"\w+", text[start:end].lower())) - {"the", "of", "and", "for", "c", "to", "in", "on", "at"}
             if not (words <= self.title_words):
-                out.append(m.end())
+                out.append(end)
         return out
 
     def own_name(self, name: str, whole: bool = False) -> bool:
@@ -1011,11 +1011,63 @@ class _Found:
 
 
 # The whole name, for telling this document's own from another's: "the Data Protection Act 2018", "the 1998 Act".
-INSTRUMENT_NAME = re.compile(
-    r"(?:(?:[A-Z][\w’'.-]*|\([^)\n]{1,30}\))(?:,?\s+(?:(?:of|and|for|the|on|in|to|at|etc\.?|&|OF|AND|FOR|THE)\s+)*))*"
-    rf"{_NOUN}\s+(?:of\s+|OF\s+)?\(?(?:1[6-9]|20)\d\d\b"
-    r"|\b(?:1[6-9]|20)\d\d\s+(?:Act|Order|Regulations|Rules|Code)\b"
-    r"|\b(?:Regulation|Directive|Decision)\s+(?:\([A-Z]+\)\s+)?(?:No\.?\s*)?\d+/\d+")
+# Its words are capitalised or bracketed, joined by lower-case words only: "OF", "AND", "FOR" and "THE" are read as
+# capitalised words ("CODE OF PRACTICE"), not also as joining words. Read both ways, each of them doubled the work on a
+# run of capitals with no name at its end (hours on a long table of upper-case control names). The matches are the
+# same: wherever a joining "OF" fits, the word "OF" fits too.
+_INSTRUMENT_STEP = r"(?:[A-Z][\w’'.-]*|\([^)\n]{1,30}\))(?:,?\s+(?:(?:of|and|for|the|on|in|to|at|etc\.?|&)\s+)*)"
+_INSTRUMENT_END = rf"{_NOUN}\s+(?:of\s+|OF\s+)?\(?(?:1[6-9]|20)\d\d\b"
+_INSTRUMENT_OTHER = (r"\b(?:1[6-9]|20)\d\d\s+(?:Act|Order|Regulations|Rules|Code)\b"
+                     r"|\b(?:Regulation|Directive|Decision)\s+(?:\([A-Z]+\)\s+)?(?:No\.?\s*)?\d+/\d+")
+INSTRUMENT_NAME = re.compile(rf"(?:{_INSTRUMENT_STEP})*{_INSTRUMENT_END}|{_INSTRUMENT_OTHER}")
+INSTRUMENT_STEP = re.compile(_INSTRUMENT_STEP)  # a word and what joins it to the next one
+INSTRUMENT_END = re.compile(_INSTRUMENT_END)  # "Act 2018", "REGULATIONS 2004", "Act of 1998"
+INSTRUMENT_OTHER = re.compile(_INSTRUMENT_OTHER)  # "1998 Act", "Regulation (EU) 2016/679"
+INSTRUMENT_START = re.compile(r"[A-Z(]|\b[12]")  # where a match of INSTRUMENT_NAME can begin
+
+
+def _instrument_names(text: str) -> list[tuple[int, int]]:
+    """The spans of `INSTRUMENT_NAME.finditer(text)`, found in time linear in the text. The regex reads the rest of a
+    run of capitalised words again from each capital letter in it, which costs the square of the run's length when no
+    name ends the run (seconds for a few thousand words). A run is read in one way only, a word and its joining words at
+    a time (`INSTRUMENT_STEP`), and the regex takes the furthest name end it reaches: from a position, that is the one
+    reached from the next word, or else a name ending right there. Each position is worked out once."""
+    if INSTRUMENT_END.search(text) is None:  # no name ends anywhere: only the other two forms can match
+        return [m.span() for m in INSTRUMENT_OTHER.finditer(text)]
+    reach: dict[int, int | None] = {}  # position -> end of the furthest name read from it
+
+    def furthest(pos: int) -> int | None:
+        path = []
+        while pos not in reach:
+            path.append(pos)
+            step = INSTRUMENT_STEP.match(text, pos)
+            if step is None:
+                break
+            pos = step.end()
+        end = reach.get(pos)
+        for p in reversed(path):
+            if end is None:
+                m = INSTRUMENT_END.match(text, p)
+                end = m.end() if m else None
+            reach[p] = end
+        return end
+
+    out: list[tuple[int, int]] = []
+    pos = 0
+    for c in INSTRUMENT_START.finditer(text):
+        start = c.start()
+        if start < pos:
+            continue
+        end = furthest(start)
+        if end is None:
+            other = INSTRUMENT_OTHER.match(text, start)
+            end = other.end() if other else None
+        if end is not None:
+            out.append((start, end))
+            pos = end
+    return out
+
+
 THIS_DOCUMENT = re.compile(r"\bthis\s+[A-Z][a-z]+\b|\bhere(?:of|in|to|under)\b")
 # What follows a reference that is being amended ("after Schedule 3 insert", "in section 4, the words ...",
 # "section 23 (...) is amended") and what stands before one ("Omit sections 16 to 19").

@@ -5,6 +5,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
+import signal
+import time
 
 import pytest
 
@@ -587,3 +590,60 @@ def test_pieces_join_hyphenated_words_and_keep_spans_sane():
     refs = find_references(secs, keep=[lines[1:], None, None])
     assert [(r["text"], r["targets"]) for r in refs] == [("Section 2", [1]), ("Appendix A", [2])]
     assert text[refs[0]["start"]:refs[0]["end"]] == "Sec-\ntion 2"
+
+
+def within(seconds: int, fn):
+    """`fn()` and its run time; stopped with an error after `seconds` where the platform has SIGALRM (main's pattern
+    would otherwise run for hours)."""
+    def late(*_):
+        raise TimeoutError(f"still running after {seconds} s")
+
+    alarm = hasattr(signal, "SIGALRM")
+    if alarm:
+        previous = signal.signal(signal.SIGALRM, late)
+        signal.alarm(seconds)
+    t = time.perf_counter()
+    try:
+        return fn(), time.perf_counter() - t
+    finally:
+        if alarm:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous)
+
+
+@pytest.mark.parametrize("upper", [False, True])
+def test_capitals_joined_by_upper_case_words_and_no_name_after_them_are_read_quickly(upper):
+    # "OF", "AND", "FOR" and "THE" were read both as words and as joining words of a name ("CODE OF PRACTICE"):
+    # on a run of capitals with no "... Act 2001" at its end, each one doubled the work (hours on a long table of
+    # upper-case control names). Read one way, the run was still read again from every capital letter in it (seconds
+    # for a few thousand words); now each position is read once. 4,000 words here, 2,000 of them such joining words.
+    words = ["Widget", "OF", "Gadget", "AND", "SPROCKET", "FOR", "Flange", "THE"]
+    run = " ".join(words[i % len(words)] for i in range(4000))
+    secs = contract((run.upper() if upper else run) + "\nSection 2 of the Gadget Act 2001 applies, as clause 3 of this "
+                    "Agreement says.")
+    refs, seconds = within(30, lambda: find_references(secs))
+    assert [(r["text"], r["status"], r["reason"]) for r in refs] == [
+        ("Section 2", "external", "named_document"), ("clause 3", "resolved", None)]
+    assert seconds < 1.0
+
+
+def test_the_linear_scan_finds_what_the_pattern_finds():
+    # `_instrument_names` gives the spans of INSTRUMENT_NAME.finditer: the furthest name end a run reaches, starts in the
+    # middle of a word or inside brackets, and the other two forms ("1998 Act", "Regulation (EU) 2016/679")
+    from section_anything.references import INSTRUMENT_NAME, _instrument_names
+
+    texts = ["the Widget Protection Act 2018 and the 1998 Act", "Regulation (EU) 2016/679 and Directive 95/46/EC",
+             "THE CODE OF PRACTICE ACT 1998", "xGADGET ACT 1998", "XACT 1998", "Foo Act (1998) Bar Code (2001) Baz Rules 2005",
+             "(Widget Protection Act 1998)", "(x (Foo) Bar Act 1999", "1998 Act-Foo Code 2002", "Act OF 1998 and Act of 1999",
+             "Sprocket Act 2006 Amendment Act 2010", "Foo, Bar & Baz etc. Act 1999", "Widget OF Gadget AND Sprocket", "", "(",
+             "Decision 2001/1 of the Widget Order 1700"]
+    tokens = ["OF", "AND", "FOR", "THE", "of", "and", "the", "&", "etc.", "Act", "ACT", "Code", "Rules", "Regulation",
+              "Widget", "GADGET", "U.S.", "xACT", "(1998)", "(c. 12)", "(EU)", "(No. 2)", "1998", "2016/679", "No", "(", ")",
+              "’s", ",", ";", "x", "under", "(Gadget Order 2001)"]
+    seps = [" ", " ", "\n", ", ", "", " (", ") "]
+    rng = random.Random(0)
+    for _ in range(3000):
+        k = rng.randint(1, 30)
+        texts.append("".join(rng.choice(tokens) + rng.choice(seps) for _ in range(k)))
+    for text in texts:
+        assert _instrument_names(text) == [m.span() for m in INSTRUMENT_NAME.finditer(text)], text
