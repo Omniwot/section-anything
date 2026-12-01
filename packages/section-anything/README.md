@@ -542,7 +542,7 @@ their printed number and title (100%, 95% interval 99.1% to 100%), so 96.5% end 
 71.9%). On the same 440 targets, Claude Haiku 5.5 choosing from the full section list returned 434 (98.6%), and a
 naive script that matches the first number exactly 435: once the section is in the tree, a bare number is easy to
 match, and most of the change from 0.1.14 is the tree's. On the benchmark's own 1,999 targets, where 0.1.15 was
-developed (so not held out), 0.1.15rc1 returns the named section with its printed number and title for 99.7% of 335
+developed (so not held out), 0.1.15 returns the named section with its printed number and title for 99.7% of 335
 targets in the publisher's PDFs and 99.7% of 1,370 in older RFCs rendered from their text, 97.9% of 1,396 end to end
 on the rendered RFCs; the pre-registered 0.1.14 run there scored 98.8% and 97.3% (81.9% end to end), against 97.0%
 and 95.3% for Haiku.

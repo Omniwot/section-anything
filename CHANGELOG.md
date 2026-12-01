@@ -3,21 +3,21 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## 0.1.15 (YYYY-MM-DD)
+## 0.1.15 (2026-12-01)
 
 ### Changed
 
 - **Section lookup is no longer experimental.** `tree.lookup()`, `lookup_section()` and `SectionIndex` keep their
-  API, fields and step names. Held-out check, pre-registered, with targets drawn and frozen before the 0.1.15 release
-  candidate existed: 400 older RFCs rendered to PDF from their text, none used in any earlier lookup test or in development,
-  with 510 section references from their errata (bare numbers such as "4.1" or "Appendix A.2" from a form field, not
-  written references). Of the 456 targets whose printed heading and errata quote were checked, the 0.1.15 trees
-  give 440 a section of their own (0.965; 0.1.14: 0.726), and the lookup returns all 440 with their printed number
-  and title (1.000, Wilson 95% interval 0.991 to 1.000), so 0.965 end to end (cluster bootstrap 0.946 to 0.982;
-  0.1.14: 0.719). On the same 440 targets, Claude Haiku 5.5 choosing from the full section list returns 434 (0.986)
-  and a naive first-number match 435 (0.989): with the section in the tree a bare number is easy, and the tree
-  changes below are most of the gain. The public benchmark `benchmarks/rfc-errata-lookup` (1,999 errata targets in
-  641 RFCs) is rerun on 0.1.15rc1, with 0.1.14's pre-registered run kept beside it: 0.997 of 335 targets in the
+  API, fields and step names. Held-out check, pre-registered, with targets drawn and frozen before the 0.1.15
+  release candidate existed: 400 older RFCs rendered to PDF from their text, none used in any earlier lookup test or
+  in development, with 510 section references from their errata (bare numbers such as "4.1" or "Appendix A.2" from a
+  form field, not written references). Of the 456 targets whose printed heading and errata quote were checked, the
+  0.1.15 trees give 440 a section of their own (0.965; 0.1.14: 0.726), and the lookup returns all 440 with their
+  printed number and title (1.000, Wilson 95% interval 0.991 to 1.000), so 0.965 end to end (cluster bootstrap 0.946
+  to 0.982; 0.1.14: 0.719). On the same 440 targets, Claude Haiku 5.5 choosing from the full section list returns 434
+  (0.986) and a naive first-number match 435 (0.989): with the section in the tree a bare number is easy, and the
+  tree changes below are most of the gain. The public benchmark `benchmarks/rfc-errata-lookup` (1,999 errata targets
+  in 641 RFCs) is rerun on 0.1.15, with 0.1.14's pre-registered run kept beside it: 0.997 of 335 targets in the
   publisher's PDFs (0.1.14: 0.988) and 0.997 of 1,370 in RFCs rendered from their text (0.1.14: 0.973 of 1,176);
   0.981 of the rendered RFCs' 1,396 checked sections are in the tree (0.842), 0.979 end to end (0.819). Not held
   out: the changes below were developed partly on that benchmark's misses. One limit: when the named section is

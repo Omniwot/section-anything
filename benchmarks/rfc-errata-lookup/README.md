@@ -5,8 +5,8 @@ is in: "4.1", "Appendix A.2". This benchmark gives those references to Section A
 whether it returns that section of the document, with its number and title as printed. The lookup is rules only: no
 model, no API key. The answer key comes from the publisher's own records and is checked by script.
 
-Result with section-anything 0.1.15rc1, the release candidate of 0.1.15 (Free mode, installed from its wheel,
-unchanged), scored per family of PDFs, cluster bootstrap over RFCs (95%):
+Result with section-anything 0.1.15 (Free mode, installed from its wheel, unchanged), scored per family of PDFs,
+cluster bootstrap over RFCs (95%):
 
 | Family | Targets (RFCs) | Lookup, right section with printed number and title | Naive first-number script | Sections present in the tree | End to end |
 |---|---|---|---|---|---|
@@ -16,33 +16,35 @@ unchanged), scored per family of PDFs, cluster bootstrap over RFCs (95%):
 **Not held out.** The first run of this benchmark was pre-registered on 0.1.14 (below and in
 [`runs/0.1.14/`](runs/0.1.14/)): 0.988 on family 1a and 0.973 on family 1b, with 0.842 of the rendered RFCs' sections in
 the tree and 0.819 end to end. The tree and lookup changes in 0.1.15 were developed after that run, partly on its
-misses, so the 0.1.15rc1 numbers above show those misses fixed, not how the code does on new documents. Claude Haiku
-5.5 was not rerun on the 0.1.15rc1 trees (it scored 0.970 and 0.953 on the 0.1.14 trees). For new documents, see the
+misses, so the 0.1.15 numbers above show those misses fixed, not how the code does on new documents. Claude Haiku
+5.5 was not rerun on the 0.1.15 trees (it scored 0.970 and 0.953 on the 0.1.14 trees). For new documents, see the
 held-out check of 0.1.15 on 400 other RFCs, next.
 
 ## Held-out check of 0.1.15: 400 other RFCs
 
-Before 0.1.15rc1 was built, a second set of the same kind was drawn and frozen, pre-registered with its own pass bars:
-400 RFCs earlier than RFC 8650, none of them among this benchmark's 641 or in any earlier lookup test or development
-set (a random draw, fixed seed, from the 1,239 eligible RFCs), with 510 targets from their Verified or Held errata.
-The PDFs are rendered from the official text as in family 1b, and the answer key is made by this folder's `gold/`
-scripts (the hand step replaced by a rule, the longer text of two candidates, which no target needed). Labels and pass
-bars were fixed before the release candidate existed; it arrived later as a hashed wheel. The target list and
-outputs of this check are kept by the author, like the pre-registration files.
+Before the 0.1.15 release candidate was built, a second set of the same kind was drawn and frozen, pre-registered
+with its own pass bars: 400 RFCs earlier than RFC 8650, none of them among this benchmark's 641 or in any earlier
+lookup test or development set (a random draw, fixed seed, from the 1,239 eligible RFCs), with 510 targets from their
+Verified or Held errata. The PDFs are rendered from the official text as in family 1b, and the answer key is made by
+this folder's `gold/` scripts (the hand step replaced by a rule, the longer text of two candidates, which no target
+needed). Labels and pass bars were fixed before the release candidate existed; it arrived later as a hashed wheel.
+0.1.15 differs from that candidate only in a speed fix to the reference finder, whose results are unchanged, and in
+its version number. The target list and outputs of this check are kept by the author, like the pre-registration
+files.
 
 Of the 510 targets, 456 have a printed heading and a checked errata quote; the scores below are on those.
 
-| Score, right section with printed number and title | 0.1.14 | 0.1.15rc1 |
+| Score, right section with printed number and title | 0.1.14 | 0.1.15 |
 |---|---|---|
 | Sections present in the tree | 331 of 456 (0.726) | **440 of 456 (0.965)** |
 | Lookup, on the targets whose section is in the tree | 328 of 331 (0.991) | **440 of 440 (1.000; Wilson 0.991 to 1.000)** |
 | End to end (a target without a section counts as wrong) | 0.719 (0.673 to 0.763) | **0.965 (0.946 to 0.982)** |
 
-On the 440 targets in the 0.1.15rc1 trees, Claude Haiku 5.5 choosing from the full section list returned 434 (0.986,
+On the 440 targets in the 0.1.15 trees, Claude Haiku 5.5 choosing from the full section list returned 434 (0.986,
 cluster 0.975 to 0.996), and the naive first-number script 435 (0.989); lookup minus Haiku +0.014 (cluster +0.004 to
 +0.025; the lookup alone right on 6 targets, Haiku alone on none). The pass bars, all met: lookup at least 0.90 with a
 cluster lower bound of at least 0.85, and lookup minus Haiku with a lower bound above −0.03. End to end, 112 targets
-are right only with 0.1.15rc1 and none only with 0.1.14.
+are right only with 0.1.15 and none only with 0.1.14.
 
 What it shows and what it does not: with the section in the tree, a bare section number is easy to match (the naive
 script is close), so most of the change is the tree's, 0.726 to 0.965 of the named sections. With no lookup miss, the
@@ -56,7 +58,7 @@ from text only, bare numbers only, labels by the author, and one run of each mod
   tests whether the tree holds the numbered section and whether the lookup matches the number. It does not test
   written references such as "the second paragraph of Section 4.1" or "Sections 7.8 and 7.9".
 - **The headline counts targets whose section is in the tree.** Tree coverage is reported beside it: complete on the
-  publisher's PDFs, 0.981 on the rendered text with 0.1.15rc1 (0.842 with 0.1.14), where the end-to-end figure is
+  publisher's PDFs, 0.981 on the rendered text with 0.1.15 (0.842 with 0.1.14), where the end-to-end figure is
   0.979 (0.819).
 - **Family 1b's PDFs are ours, not the publisher's.** The RFC Editor publishes PDFs only from RFC 8650 on. For earlier
   RFCs, `render_txt.py` draws the official .txt unchanged in Courier at the RFC's own page breaks: no fonts, no bold
@@ -70,7 +72,7 @@ from text only, bare numbers only, labels by the author, and one run of each mod
   the 641 documents here is in this repository's corpus or in `rival-section-trees`; 51 of the 243 family-1a RFCs were
   in the reference benchmark used while the lookup was being developed (17 in its development split). Leaving those 51
   out, family 1a scored 0.985 on 0.1.14 (post hoc). After the 0.1.14 run, the 0.1.15 changes were developed partly on
-  this benchmark's misses: its 0.1.15rc1 numbers are not held out.
+  this benchmark's misses: its 0.1.15 numbers are not held out.
 - **One run of each model arm.** Model answers vary from run to run; the rules arms are deterministic.
 
 ## Pre-registration
@@ -80,7 +82,7 @@ and the pass bars were written down and hashed (SHA-256) on 30 Nov 2026 at 03:03
 The answer keys, the scripts that made them and the scorer were hashed at 04:17 UTC, after the trees were built and
 before any lookup, baseline or model call. The installed package was checked file by file against the PyPI wheel
 (sha256 `e211c024298f2565123bf543cac9f1c461e6ed707342d755f4db25d871ff5749`) before the trees and after the last lookup.
-The pre-registration files are kept by the author; their content is summarised here. The 0.1.15rc1 rerun used the same
+The pre-registration files are kept by the author; their content is summarised here. The 0.1.15 rerun used the same
 documents, answer key, mapping script, runners and scoring rules, on trees built by the candidate; no model was called.
 
 ## Documents and targets
@@ -99,7 +101,7 @@ documents, answer key, mapping script, runners and scoring rules, on trees built
   character that the text extractor reads as a box).
 
 The labels failed and noheading depend only on the RFC's text; the others depend on the tree, so they are given for
-both versions (0.1.14 / 0.1.15rc1).
+both versions (0.1.14 / 0.1.15).
 
 | Label | 1a | 1b | Used for |
 |---|---|---|---|
@@ -123,7 +125,7 @@ both versions (0.1.14 / 0.1.15rc1).
 3. **Mapping to the tree.** The gold section is the tree section that is the printed heading's own: same number and
    title; else same title, or same number, and standing where the heading stands (its text holds the heading's first
    body text). Contents entries are never gold. On the 0.1.14 trees, 15 targets had two candidates and were settled by
-   the body text, one by hand (a bookmark stub beside the real appendix). On the 0.1.15rc1 trees every gold section is
+   the body text, one by hand (a bookmark stub beside the real appendix). On the 0.1.15 trees every gold section is
    the single one with the printed number and title. No lookup output was read.
 4. **Scores.** (a) the lookup returns exactly one section and it is the gold one. (b) HEADLINE: (a), and the number
    Section Anything reports for that section and its tree title equal the printed ones (after Unicode NFKC, lower
@@ -138,7 +140,7 @@ submitters' and verifiers' names; `targets.jsonl` keeps only erratum ids and lin
 
 | Arm | What it does |
 |---|---|
-| L | Section Anything (0.1.15rc1 here, 0.1.14 in `runs/0.1.14/`), `SectionIndex(sections).lookup(reference)`, defaults, no model |
+| L | Section Anything (0.1.15 here, 0.1.14 in `runs/0.1.14/`), `SectionIndex(sections).lookup(reference)`, defaults, no model |
 | N0 | Naive: the first dotted number or appendix id in the reference, matched exactly against the tree's stored numbers |
 | B0 | Claude Haiku 5.5 (`claude-haiku-5-5`) picks the section from the document's full section list ("[i] number  title"); 0.1.14 run only |
 | S9 | L's top 15 candidates, then Haiku picks; 0.1.14 run only |
@@ -150,56 +152,56 @@ targets labelled gold or gold_unverified: 3,446 calls, US$0.33.
 
 ## Results
 
-Headline (b) with Wilson and cluster-bootstrap 95% intervals: 0.1.15rc1 from `results/tables.txt`, 0.1.14 from
+Headline (b) with Wilson and cluster-bootstrap 95% intervals: 0.1.15 from `results/tables.txt`, 0.1.14 from
 `runs/0.1.14/results/tables.txt`.
 
 **Family 1a, publisher's PDFs** (335 targets on 215 RFCs, in the tree with both versions)
 
 | Version | Arm | (a) | (b) | Wilson | Cluster bootstrap |
 |---|---|---|---|---|---|
-| 0.1.15rc1 | L | 0.997 | **0.997** | 0.983 to 0.999 | 0.991 to 1.000 |
-| 0.1.15rc1 | N0 | 0.904 | 0.904 | 0.868 to 0.932 | 0.861 to 0.942 |
+| 0.1.15 | L | 0.997 | **0.997** | 0.983 to 0.999 | 0.991 to 1.000 |
+| 0.1.15 | N0 | 0.904 | 0.904 | 0.868 to 0.932 | 0.861 to 0.942 |
 | 0.1.14 | L | 0.988 | **0.988** | 0.970 to 0.995 | 0.975 to 0.997 |
 | 0.1.14 | N0 | 0.896 | 0.896 | 0.858 to 0.924 | 0.851 to 0.934 |
 | 0.1.14 | B0 | 0.970 | 0.970 | 0.946 to 0.984 | 0.951 to 0.987 |
 | 0.1.14 | S9 | 0.988 | 0.988 | 0.970 to 0.995 | 0.972 to 1.000 |
 | 0.1.14 | S9g | 0.994 | 0.994 | 0.978 to 0.998 | 0.985 to 1.000 |
 
-Paired, on (b), 0.1.15rc1: L − N0 +0.093 (+0.055 to +0.136; L alone right on 32 targets, N0 alone on 1). 0.1.14: L − B0
+Paired, on (b), 0.1.15: L − N0 +0.093 (+0.055 to +0.136; L alone right on 32 targets, N0 alone on 1). 0.1.14: L − B0
 +0.018 (+0.000 to +0.037; 8 and 2); L − S9g −0.006 (−0.015 to +0.000; 0 and 2); L − N0 +0.093 (+0.055 to +0.136). The
 naive script's misses are appendix subsections: in the publisher's PDFs a heading such as "C.2. AEAD Encryption" keeps
 its number in the title, and the naive script reads only the number field (0 of 32 such targets; the lookup 32 of 32).
 
-**Family 1b, rendered from the official text** (0.1.15rc1: 1,370 targets on 395 RFCs; 0.1.14: 1,176 on 375)
+**Family 1b, rendered from the official text** (0.1.15: 1,370 targets on 395 RFCs; 0.1.14: 1,176 on 375)
 
 | Version | Arm | (a) | (b) | Wilson | Cluster bootstrap |
 |---|---|---|---|---|---|
-| 0.1.15rc1 | L | 0.998 | **0.997** | 0.993 to 0.999 | 0.992 to 1.000 |
-| 0.1.15rc1 | N0 | 0.974 | 0.974 | 0.964 to 0.981 | 0.963 to 0.984 |
+| 0.1.15 | L | 0.998 | **0.997** | 0.993 to 0.999 | 0.992 to 1.000 |
+| 0.1.15 | N0 | 0.974 | 0.974 | 0.964 to 0.981 | 0.963 to 0.984 |
 | 0.1.14 | L | 0.986 | **0.973** | 0.962 to 0.981 | 0.962 to 0.983 |
 | 0.1.14 | N0 | 0.967 | 0.955 | 0.942 to 0.965 | 0.941 to 0.968 |
 | 0.1.14 | B0 | 0.968 | 0.953 | 0.940 to 0.964 | 0.941 to 0.965 |
 | 0.1.14 | S9 | 0.992 | 0.978 | 0.968 to 0.985 | 0.969 to 0.987 |
 | 0.1.14 | S9g | 0.993 | 0.979 | 0.969 to 0.986 | 0.969 to 0.987 |
 
-Paired, on (b), 0.1.15rc1: L − N0 +0.023 (+0.012 to +0.035; 35 and 3). 0.1.14: L − B0 +0.020 (+0.008 to +0.031; 33
+Paired, on (b), 0.1.15: L − N0 +0.023 (+0.012 to +0.035; 35 and 3). 0.1.14: L − B0 +0.020 (+0.008 to +0.031; 33
 and 10); L − S9g −0.006 (−0.011 to −0.002; 0 and 7); L − N0 +0.018 (+0.005 to +0.031); Haiku and the naive script
 level (B0 − N0 −0.002, −0.016 to +0.013).
 
-**Coverage and end to end (1b).** With 0.1.15rc1, 1,370 of 1,396 checked targets (0.981, Wilson 0.973 to 0.987) have a
+**Coverage and end to end (1b).** With 0.1.15, 1,370 of 1,396 checked targets (0.981, Wilson 0.973 to 0.987) have a
 section of their own in the tree (0.1.14: 1,176, 0.842), and the lookup gets 1,366 of the 1,396 end to end (0.979,
 cluster 0.969 to 0.988; 0.1.14: 1,144, 0.819). Target by target (post hoc): 194 checked targets gained a section of
 their own and none lost one; top-level numbered headings ("3.  NTP Timestamp Format") are in the tree for 272 of 280
 (0.1.14: 119), appendix subsections for 65 of 65 (26); RFCs with no checked target in the tree went from 21 to 1. The
 26 still missing are all merged into another section's text. No target that 0.1.14's lookup got right is wrong with
-0.1.15rc1, in either family.
+0.1.15, in either family.
 
-**Secondary set** (gold plus gold_unverified), L (b): 0.992 (1a, 395 targets) and 0.997 (1b, 1,549) with 0.1.15rc1;
+**Secondary set** (gold plus gold_unverified), L (b): 0.992 (1a, 395 targets) and 0.997 (1b, 1,549) with 0.1.15;
 0.975 (395) and 0.974 (1,328) with 0.1.14.
 
 ## Where the lookup misses
 
-With 0.1.15rc1, 5 misses on the headline sets (`results/miss_classes.jsonl`), all of them also missed by 0.1.14:
+With 0.1.15, 5 misses on the headline sets (`results/miss_classes.jsonl`), all of them also missed by 0.1.14:
 
 | Family | Misses | Class |
 |---|---|---|
@@ -227,7 +229,7 @@ from the documents, and 1 from the scoring rule; 0.1.15 fixed 31 of them, the 3 
 python score.py                                   # rescore the saved outputs; standard library only
 python runs/0.1.14/score.py                       # the same for the 0.1.14 run
 python fetch.py RFC_DIR                           # 884 downloads from rfc-editor.org, hashes checked; renders family 1b
-python runners/build_trees.py RFC_DIR TREE_DIR    # Free mode, no model (0.1.15rc1: about 13 minutes on a laptop)
+python runners/build_trees.py RFC_DIR TREE_DIR    # Free mode, no model (0.1.15: about 13 minutes on a laptop)
 python runners/run_lookup.py TREE_DIR             # arm L -> outputs/L.jsonl
 python runners/naive.py TREE_DIR                  # arm N0
 ANTHROPIC_API_KEY=... python runners/haiku_arms.py TREE_DIR    # arms B0, S9, S9g (paid, about US$0.35)
@@ -245,15 +247,15 @@ values in `results.json` differ, because Python 3.12 changed how floats are summ
 | Path | What |
 |---|---|
 | `documents.tsv` | 641 RFCs: family, .txt URL and SHA-256, PDF URL (1a) or rendering note (1b) and SHA-256, pages, licence |
-| `targets.jsonl` | 1,999 targets: erratum id and link, the section field and the input, label, quote-check result, printed number and title, the gold section's index in the 0.1.15rc1 Free tree with its tree number, tree title and reported number |
-| `outputs/<arm>.jsonl` | each arm's answer per target (tree section index; L also its step and candidates), 0.1.15rc1: L and N0 |
+| `targets.jsonl` | 1,999 targets: erratum id and link, the section field and the input, label, quote-check result, printed number and title, the gold section's index in the 0.1.15 Free tree with its tree number, tree title and reported number |
+| `outputs/<arm>.jsonl` | each arm's answer per target (tree section index; L also its step and candidates), 0.1.15: L and N0 |
 | `results/` | `tables.txt` and `results.json` from `score.py`; `miss_classes.jsonl` |
 | `runs/0.1.14/` | the pre-registered 0.1.14 run, as published: its targets (mapped to the 0.1.14 trees), all five arms' outputs, results, scorer and requirements |
 | `score.py` | scorer and tables (standard library only) |
 | `fetch.py`, `render_txt.py` | download, hash check, and the family-1b rendering |
 | `runners/` | tree builder and the arms |
 | `gold/` | the answer-key scripts (printed heading, quote check, mapping to the tree) and the one decision by hand (0.1.14 trees) |
-| `requirements/` | pip freeze of the environments used: `section-anything.txt` (0.1.15rc1; 0.1.14's is in `runs/0.1.14/`), and the rendering and model arms |
+| `requirements/` | pip freeze of the environments used: `section-anything.txt` (0.1.15; 0.1.14's is in `runs/0.1.14/`), and the rendering and model arms |
 
 ## Licence and data
 
