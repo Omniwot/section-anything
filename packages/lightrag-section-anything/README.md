@@ -39,8 +39,8 @@ Settings are the library's `SECTIONANY_*` environment variables (see its README)
 (`SECTIONANY_API_KEY`, else `OPENAI_API_KEY` for OpenAI's endpoint or `ANTHROPIC_API_KEY` for
 Claude models), models, prices,
 `SECTIONANY_MAX_USD_PER_DOC` (default 0.50), `SECTIONANY_OVER_BUDGET=downgrade|fail`,
-`SECTIONANY_MAX_PAGES` (500), `SECTIONANY_MAX_MB` (100), `SECTIONANY_EXTRACT_TIMEOUT_SECONDS`
-(120). The plugin adds `SECTIONANY_MODE`, `SECTIONANY_SYNTHETIC_TITLES` and
+`SECTIONANY_MAX_MB` (100), `SECTIONANY_MAX_PAGES` (500), `SECTIONANY_MAX_CHARS` (5,000,000),
+`SECTIONANY_EXTRACT_TIMEOUT_SECONDS` (120). The plugin adds `SECTIONANY_MODE`, `SECTIONANY_SYNTHETIC_TITLES` and
 `MAX_PARALLEL_PARSE_SECTIONANY` (default 2). Nothing is written to the process environment, so
 LightRAG's own model settings are untouched. Cost, model and mode per document are reported in
 LightRAG's document status (`parse_warnings`) and in `<name>.sectionany.json`.

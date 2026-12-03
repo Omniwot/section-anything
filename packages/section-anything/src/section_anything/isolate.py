@@ -38,6 +38,7 @@ from section_anything.errors import (
     ExtractionTimeout,
     PdfError,
     PdfTooLarge,
+    file_too_large,
     limit_hint,
     too_many_pages,
 )
@@ -78,10 +79,7 @@ def _check_size(size: int, settings: Settings, name: str, *, exact: bool = True)
     """`exact` False: `size` is only how far a stream was read before it passed the cap."""
     if size > settings.max_mb * MB:
         need = math.ceil(size / MB) * (1 if exact else 2)
-        raise PdfTooLarge(
-            f"{name} is {'' if exact else 'more than '}{size / MB:.1f} MB; the limit is {settings.max_mb:g} MB "
-            + limit_hint("SECTIONANY_MAX_MB", need, python=f"Settings(max_mb={need})")
-        )
+        raise file_too_large(name, size / MB, settings.max_mb, need, exact=exact)
 
 
 def _check_pages(path: Path, settings: Settings) -> int:
@@ -257,7 +255,7 @@ def _extract_in_worker(src: Path, s: Settings, on_page: Callable[[int, int], Non
         if result is None:
             raise ExtractionFailed(f"extraction worker stopped without a result (exit code {proc.returncode})")
         if "error" in result:
-            kind, message = result.get("error"), str(result.get("message", ""))[:300]
+            kind, message = result.get("error"), str(result.get("message", ""))[:1000]
             if kind == "too_large":
                 raise PdfTooLarge(message)
             if kind == "pdf":

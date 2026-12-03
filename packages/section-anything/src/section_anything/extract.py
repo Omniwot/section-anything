@@ -122,6 +122,8 @@ class Extraction:
     # /Type ("Pagination", "Layout", "Page", "Background"; "" when the mark names none). Empty for an
     # untagged PDF and for extractions saved before version 8. See `_artifact_device`.
     artifacts: dict[int, str] = field(default_factory=dict)
+    # The PDF has more bookmarks than `OUTLINE_MAX`, and `outline` holds only the first that many.
+    outline_cut: bool = False
     # Values derived from this extraction (TOC, furniture, indexes), computed once and kept
     # with the object, so they are freed with it and never mixed up with another document's.
     _derived: dict[str, Any] = field(default_factory=dict, init=False, repr=False, compare=False)
@@ -150,6 +152,8 @@ class Extraction:
         }
         if self.artifacts:
             raw["artifacts"] = sorted([i, kind] for i, kind in self.artifacts.items())
+        if self.outline_cut:
+            raw["outline_cut"] = True
         path.write_text(json.dumps(raw, separators=(",", ":")))
 
     @classmethod
@@ -160,6 +164,7 @@ class Extraction:
             [Page(**p) for p in raw["pages"]], lines, "\n".join(ln.text for ln in lines), raw.get("version", 1),
             [OutlineItem(**o) for o in raw.get("outline", [])],
             {int(i): str(kind) for i, kind in raw.get("artifacts", [])},
+            bool(raw.get("outline_cut", False)),
         )
 
 
@@ -223,11 +228,22 @@ def count_chars(path: Path, max_pages: int, max_chars: int) -> int:
             pdf.close()
 
 
-def read_outline(path: Path, max_items: int = 5000) -> list[OutlineItem]:
-    """The PDF's bookmarks via pypdfium2. Empty when there are none or the outline can't be
-    read."""
+# Most bookmarks read from one PDF. A longer outline is cut there and the extraction says so
+# (`Extraction.outline_cut`), so that the cut is never silent.
+OUTLINE_MAX = 5000
+
+
+def read_outline(path: Path, max_items: int = OUTLINE_MAX) -> list[OutlineItem]:
+    """The PDF's bookmarks via pypdfium2, at most `max_items`. Empty when there are none or the
+    outline can't be read."""
+    return read_outline_cut(path, max_items)[0]
+
+
+def read_outline_cut(path: Path, max_items: int = OUTLINE_MAX) -> tuple[list[OutlineItem], bool]:
+    """`read_outline`, and whether the PDF has more bookmarks than the `max_items` returned."""
     with PDFIUM_LOCK:
-        return _read_outline(path, max_items)
+        out = _read_outline(path, max_items + 1)  # one more than wanted shows that there are more
+    return out[:max_items], len(out) > max_items
 
 
 def _read_outline(path: Path, max_items: int) -> list[OutlineItem]:
@@ -621,4 +637,6 @@ def extract(
             page.close()  # drop pdfplumber's per-page caches; matters at 500 pages
             if on_page:
                 on_page(n, total)
-    return Extraction(pages, lines, "\n".join(ln.text for ln in lines), outline=read_outline(path), artifacts=artifacts)
+    outline, outline_cut = read_outline_cut(path, OUTLINE_MAX)
+    return Extraction(pages, lines, "\n".join(ln.text for ln in lines), outline=outline, artifacts=artifacts,
+                      outline_cut=outline_cut)

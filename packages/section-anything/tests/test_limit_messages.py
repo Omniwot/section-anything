@@ -9,7 +9,8 @@ import pytest
 import section_anything
 import section_anything.isolate as isolate
 from section_anything import CostCapExceeded, ExtractionTimeout, PdfTooLarge, Settings, extract_pdf
-from section_anything.errors import limit_hint
+from section_anything.cli import build_parser, main
+from section_anything.errors import later_limits, limit_hint
 from section_anything.extract import chars_needed
 
 
@@ -28,8 +29,61 @@ def test_page_limit_suggests_the_page_count(three_page_pdf):
 
 
 def test_size_limit_suggests_the_file_size(three_page_pdf):
-    with pytest.raises(PdfTooLarge, match=r"Settings\(max_mb=1\) in Python, or SECTIONANY_MAX_MB=1\)"):
+    with pytest.raises(PdfTooLarge, match=r"--max-mb 1, max_mb=1 in Python, or SECTIONANY_MAX_MB=1\)"):
         extract_pdf(three_page_pdf, settings=Settings(max_mb=0.0001))
+
+
+def test_each_refusal_names_the_limits_checked_after_it(three_page_pdf):
+    """Size, pages, characters, time: one refusal tells the user about the ones still to come."""
+    def refusal(**limits) -> str:
+        with pytest.raises(PdfTooLarge) as err:
+            extract_pdf(three_page_pdf, settings=Settings(**limits))
+        return str(err.value)
+
+    size, pages, chars = refusal(max_mb=0.0001), refusal(max_pages=2), refusal(max_chars=50)
+    after = "usually needs the limits checked after this one raised too: "
+    assert after + "--max-pages (pages), --max-chars (characters of text) and --timeout (seconds of extraction)" in size
+    assert "in Python max_pages, max_chars and extract_timeout" in size
+    assert "SECTIONANY_MAX_PAGES, SECTIONANY_MAX_CHARS and SECTIONANY_EXTRACT_TIMEOUT_SECONDS." in size
+    assert after + "--max-chars (characters of text) and --timeout (seconds of extraction)" in pages
+    assert "--max-pages (" not in pages and "--max-mb" not in pages  # only what is still to come
+    assert "--max-chars 1000000, max_chars=1000000 in Python, or SECTIONANY_MAX_CHARS=1000000)" in chars
+    assert "usually needs the limit checked after this one raised too: --timeout (seconds of extraction)" in chars
+    assert later_limits() == ""
+
+
+def test_the_size_limit_is_checked_before_the_file_is_opened(tmp_path, monkeypatch):
+    """A file over the size limit is refused on its size alone: it need not even be a PDF."""
+    big = tmp_path / "big.pdf"
+    big.write_bytes(b"not a PDF at all " * 100)
+    monkeypatch.setattr(isolate, "count_pages", lambda path: pytest.fail("the file was opened"))
+    with pytest.raises(PdfTooLarge, match="--max-mb 1"):
+        extract_pdf(big, settings=Settings(max_mb=0.001))
+
+
+def test_command_line_flags_set_the_size_and_character_limits(three_page_pdf, capsys):
+    assert main([str(three_page_pdf), "--max-mb", "0.0001"]) == 4
+    assert "the limit is 0.0001 MB" in capsys.readouterr().err
+    assert main([str(three_page_pdf), "--max-chars", "50"]) == 4
+    assert "more than 50 characters of text" in capsys.readouterr().err
+    assert main([str(three_page_pdf), "--max-mb", "5", "--max-pages", "9", "--max-chars", "90000", "--timeout", "60", "-q"]) == 0
+    capsys.readouterr()
+    assert main([str(three_page_pdf), "--max-mb", "0"]) == 2  # not a valid setting
+
+
+def test_help_lists_the_four_limits_with_their_defaults():
+    text = " ".join(build_parser().format_help().split())
+    for flag in ("--max-mb MB", "--max-pages N", "--max-chars N", "--timeout SECONDS"):
+        assert flag in text
+    assert "(default 100)" in text and "(default 500)" in text and "(default 5,000,000)" in text and "(default 120)" in text
+
+
+def test_python_arguments_set_the_size_and_character_limits(three_page_pdf):
+    with pytest.raises(PdfTooLarge, match="MB; the limit is 0.0001 MB"):
+        section_anything.section(three_page_pdf, max_mb=0.0001)
+    with pytest.raises(PdfTooLarge, match="more than 50 characters"):
+        section_anything.section(three_page_pdf, max_chars=50)
+    assert section_anything.section(three_page_pdf, max_mb=5, max_chars=90000).pages == 3
 
 
 @pytest.mark.parametrize("isolated", [True, False])

@@ -173,6 +173,19 @@ errata targets, which 0.1.15 was developed on, it scores 99.7% in the publisher'
 Every paid run is estimated first and capped (default $0.50 per document); over the cap it
 downgrades (standard → quick → free) or fails, as you choose.
 
+Four input limits protect against oversized files, checked in this order:
+
+| Limit | Default | Command line | Python | Environment |
+|---|---|---|---|---|
+| file size, before anything is parsed | 100 MB | `--max-mb` | `max_mb=` | `SECTIONANY_MAX_MB` |
+| pages | 500 | `--max-pages` | `max_pages=` | `SECTIONANY_MAX_PAGES` |
+| characters of text | 5,000,000 | `--max-chars` | `max_chars=` | `SECTIONANY_MAX_CHARS` |
+| extraction time | 120 s | `--timeout` | `extract_timeout=` | `SECTIONANY_EXTRACT_TIMEOUT_SECONDS` |
+
+A refusal says how to raise the limit it hit and names the ones checked after it; a PDF of several
+thousand pages usually needs all four raised. All settings:
+[Configuration](packages/section-anything/README.md#configuration).
+
 For many long documents of one type, `standard` can take optional collection tuning: a short
 guidance text on what that type's sections look like, which the library can write from a few sample
 PDFs (`write_guidance`, or `section-anything guidance samples/*.pdf -o sheet.md`) and which is

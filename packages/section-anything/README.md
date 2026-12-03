@@ -142,6 +142,7 @@ section-anything paper.pdf --format json --body              # JSON with each se
 section-anything paper.pdf --references                      # its internal cross-references, as JSON
 section-anything paper.pdf --docling paper.json              # Docling's labels as hints (below)
 section-anything guidance a.pdf b.pdf -o sheet.md            # guidance sheet for standard (above)
+section-anything manual.pdf --max-mb 500 --max-pages 5000 --max-chars 30000000 --timeout 3600  # a very large PDF
 ```
 
 The result goes to stdout (or `-o FILE`), a one-line summary with the cost to stderr. Exit codes:
@@ -149,6 +150,13 @@ The result goes to stdout (or `-o FILE`), a one-line summary with the cost to st
 be read. In folder mode (below): 0 every PDF done or skipped, 4 one or more PDFs failed (the others
 are written), 2 configuration, before any PDF is read. API keys are read from the environment only,
 never from the command line.
+
+Four input limits protect against oversized files and are checked in this order: file size
+(`--max-mb`, default 100, before anything is parsed), pages (`--max-pages`, 500), characters of text
+(`--max-chars`, 5,000,000) and extraction time (`--timeout`, 120 seconds). A refusal says how to
+raise the limit it hit (flag, Python argument and environment variable, with a value that would
+fit) and names the limits checked after it, because a PDF of several thousand pages usually needs
+all four raised. See [Configuration](#configuration) for the Python and environment forms.
 
 ## Many PDFs
 
@@ -294,8 +302,9 @@ section-anything scanned.json                        # the Docling document itse
 - `tree.warnings` (also in `to_dict()` and the JSON output, and logged as warnings): what the run
   could not read, in plain words. "no readable text on 3 of 40 pages (pages 2, 17-18)" names the
   pages that gave no text while others did: blank pages, images or scans (which need OCR first), or
-  text stored in a way this library does not read. Empty when there is nothing to say. A PDF with
-  no text on any page is still an error.
+  text stored in a way this library does not read. A PDF with more than 5,000 bookmarks gets a note
+  that only the first 5,000 were read. Empty when there is nothing to say. A PDF with no text on
+  any page is still an error.
 - `tree.references()`: the internal cross-references in the text, each linked to its section
   ([Cross-references](#cross-references)).
 - `tree.lookup(instruction)`: the section an instruction cites by number or title, with the
@@ -638,13 +647,15 @@ Arguments win over the environment. **No `.env` file is read, and nothing is eve
 | `SECTIONANY_PRICES` / `prices=` | built-in list | JSON `{"model": {"input": 2.0, "output": 10.0, "cached": 0.1}}`, USD per 1M tokens, merged over the built-in list. Optional: `cache_write`, `cache_write_1h`, and `long_prompt_tokens` with a `long_prompt` price for longer prompts |
 | `SECTIONANY_MAX_USD_PER_DOC` / `max_usd=` | `0.50` | hard per-document cap |
 | `SECTIONANY_OVER_BUDGET` / `over_budget=` | `downgrade` | or `fail` |
-| `SECTIONANY_MAX_PAGES`, `SECTIONANY_MAX_CHARS`, `SECTIONANY_MAX_MB` | 500, 5,000,000, 100 | refused above these; the error says how to raise them |
+| `SECTIONANY_MAX_MB` / `max_mb=` / `--max-mb` | 100 | file size in MB; a larger file is refused before anything is parsed. The four input limits (this one and the three below) are checked in this order, and each refusal says how to raise its limit and names the ones checked after it |
+| `SECTIONANY_MAX_PAGES` / `max_pages=` / `--max-pages` | 500 | pages; counted from the page tree, without parsing page content |
+| `SECTIONANY_MAX_CHARS` / `max_chars=` / `--max-chars` | 5,000,000 | characters of text; counted before layout analysis starts |
 | `SECTIONANY_DEMOTE_UNLISTED_HEADINGS` / `demote_unlisted_headings=` | `["free"]` | modes in which sections that a complete-looking PDF outline does not list are dropped (JSON list; `[]` turns it off) |
 | `SECTIONANY_COVERAGE_RETRY` / `coverage_retry=` | `true` | `standard`: a window whose answer leaves many heading-like lines unlisted is read once more, and the answer that lists more of them is kept. At most one extra call per window, only while the per-document cap covers it and the windows after it; not counted in the up-front estimate. Each re-read is listed in `tree.usage["coverage_retries"]` |
 | `SECTIONANY_KEEP_STRONG` / `keep_strong=` | `ask` | `quick` and `standard` (and `local`): Free's headings with evidence that needs no model (the outline lists them, their number follows the previous one, a standard name such as References) that the model's answer leaves out are put back when the outline lists them, and otherwise shown to the model once more in one call per document to keep or reject (`ask`); `restore` puts them all back without a call, `off` leaves the answer as it is. Decisions are in `tree.usage["kept_strong"]`. On a random 980 of the held-out READoc documents, Claude Haiku 5.5, `ask` raised `quick`'s heading-tree TEDS by 1.76 (95% CI 1.36 to 2.18) |
 | `SECTIONANY_CONTENTS_CHECK` / `contents_check=` | `[]` | modes (JSON list of `free`, `quick`, `standard`) in which bookmark and contents entries that no section covers are looked for in the body and added (flag `from_contents`); entries not found go to `tree.possible_misses`. Off by default: it removed under 1% of `free`'s missed headings on held-out documents |
 | `SECTIONANY_HEADING_GUIDANCE` / `Settings(heading_guidance=...)` | (empty) | `standard` only: text appended to the model's instructions on every call, for documents of one type (see [Optional collection tuning](#optional-collection-tuning-heading_guidance)). Off by default; a sheet written from unrepresentative samples can lower accuracy. `quick`, `auto` and `local` ignore it and log a warning |
-| `SECTIONANY_EXTRACT_TIMEOUT_SECONDS` / `extract_timeout=` | 120 | extraction worker is killed after this |
+| `SECTIONANY_EXTRACT_TIMEOUT_SECONDS` / `extract_timeout=` / `--timeout` | 120 | seconds; the extraction worker is killed after this. The refusal suggests a value from the pace so far |
 | `SECTIONANY_EXTRACT_MEMORY_MB` | 4096 | worker memory limit (Linux only; 0 = none) |
 | `SECTIONANY_ISOLATE_EXTRACTION` | `true` | run extraction in a separate process |
 | `SECTIONANY_LLM_TIMEOUT_SECONDS`, `SECTIONANY_LOCAL_TIMEOUT_SECONDS` | 300, 600 | total time per call, including streaming (cloud models, local models); a call past it is stopped and retried once like any timeout, so one call can take up to twice this |
@@ -858,6 +869,8 @@ pip install lightrag-section-anything             # LightRAG parser engines
 - Reads the PDF's text layer. Scanned PDFs need OCR first, or Docling's output of them
   ([Use with Docling](#use-with-docling)).
 - Tables, figures and equations are not structured; their text is part of the section text.
+- At most 5,000 bookmarks are read from one PDF. A longer outline is cut there, with a logged
+  warning and a note in `tree.warnings`; sections on the pages after the cut can be missing.
 - `free` relies on bookmarks or a printed table of contents for its best results; without them it
   is weaker than `quick` on papers. When the bookmarks look complete it drops headings they do not
   list, so bookmarks that stop at the top levels lose real deeper headings (about 6% of READMEs

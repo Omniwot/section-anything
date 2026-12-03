@@ -1,5 +1,6 @@
 """Pages whose text cannot be read are named in `SectionTree.warnings`, in the JSON output and in a
-logged warning, when other pages do have text. The PDFs are written by hand."""
+logged warning, when other pages do have text; so is an outline cut at the bookmark limit. The PDFs
+are written by hand."""
 
 from __future__ import annotations
 
@@ -8,9 +9,11 @@ import logging
 
 import pytest
 
-from section_anything import PdfError, SectionTree, section
+import section_anything.extract as extract_module
+from section_anything import PdfError, SectionTree, Settings, section
 from section_anything.api import _page_list
 from section_anything.cli import main
+from section_anything.extract import OUTLINE_MAX, Extraction, read_outline
 
 from conftest import body, write_pdf
 
@@ -65,3 +68,63 @@ def test_the_json_schema_and_the_command_line_json_carry_the_warnings(gappy_pdf,
     assert SectionTree.json_schema()["properties"]["warnings"] == {"items": {"type": "string"}, "title": "Warnings", "type": "array"}
     assert main([str(gappy_pdf), "--format", "json", "-q"]) == 0
     assert json.loads(capsys.readouterr().out)["warnings"][0].startswith("no readable text on 3 of 5 pages")
+
+
+def _bookmarked_pdf(path, bookmarks: int):
+    """Two pages of numbered sections and `bookmarks` bookmarks, all pointing at the first page."""
+    src = write_pdf(path, [[("1 Introduction", 14, True), *body(4)], [("2 Methods", 14, True), *body(4)]]).read_bytes()
+    head = src[:src.index(b"xref\n")]
+    objects = [part.split(b"\nendobj\n")[0].split(b" 0 obj\n", 1)[1] for part in head.split(b"endobj\n")[:-1]]
+    page = next(k for k, o in enumerate(objects, 1) if b"/Type /Page " in o)
+    root = len(objects) + 1
+    first = root + 1
+    objects.append(b"<< /Type /Outlines /First %d 0 R /Last %d 0 R /Count %d >>" % (first, first + bookmarks - 1, bookmarks))
+    for k in range(bookmarks):
+        links = (b" /Prev %d 0 R" % (first + k - 1) if k else b"") + (b" /Next %d 0 R" % (first + k + 1) if k < bookmarks - 1 else b"")
+        objects.append(b"<< /Title (Entry %d) /Parent %d 0 R /Dest [%d 0 R /XYZ 72 700 0]%s >>" % (k + 1, root, page, links))
+    objects[0] = objects[0].replace(b" >>", b" /Outlines %d 0 R >>" % root)
+    out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = []
+    for n, obj in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % n + obj + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    for off in offsets:
+        out += b"%010d 00000 n \n" % off
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+    path.write_bytes(bytes(out))
+    return path
+
+
+def test_an_outline_over_the_bookmark_limit_is_cut_with_a_warning(tmp_path, caplog):
+    pdf = _bookmarked_pdf(tmp_path / "many.pdf", OUTLINE_MAX + 1)
+    with caplog.at_level(logging.WARNING, logger="section_anything.api"):
+        tree = section(pdf)  # through the worker process, as by default
+    assert tree.extraction.outline_cut and len(tree.extraction.outline) == OUTLINE_MAX
+    assert tree.warnings == [
+        "the PDF has more than 5,000 bookmarks and only the first 5,000 were read (up to page 1): the pages after "
+        "that have no bookmarks to go by, so sections there can be missing"]
+    assert tree.warnings[0] in caplog.text
+    assert len(read_outline(pdf)) == OUTLINE_MAX
+
+
+def test_an_outline_at_the_bookmark_limit_is_whole(tmp_path, monkeypatch):
+    monkeypatch.setattr(extract_module, "OUTLINE_MAX", 4)
+    pdf = _bookmarked_pdf(tmp_path / "four.pdf", 4)
+    tree = section(pdf, settings=Settings(isolate_extraction=False))
+    assert not tree.extraction.outline_cut and len(tree.extraction.outline) == 4 and tree.warnings == []
+    cut = section(_bookmarked_pdf(tmp_path / "five.pdf", 5), settings=Settings(isolate_extraction=False))
+    assert cut.extraction.outline_cut and [o.title for o in cut.extraction.outline] == [f"Entry {k}" for k in range(1, 5)]
+    assert cut.warnings[0].startswith("the PDF has more than 4 bookmarks and only the first 4 were read")
+
+
+def test_the_cut_survives_saving_and_loading_an_extraction(tmp_path, monkeypatch):
+    monkeypatch.setattr(extract_module, "OUTLINE_MAX", 2)
+    ext = extract_module.extract(_bookmarked_pdf(tmp_path / "three.pdf", 3))
+    ext.save(tmp_path / "ext.json")
+    assert Extraction.load(tmp_path / "ext.json").outline_cut
+    whole = extract_module.extract(_bookmarked_pdf(tmp_path / "two.pdf", 2))
+    whole.save(tmp_path / "whole.json")
+    assert "outline_cut" not in json.loads((tmp_path / "whole.json").read_text())
+    assert not Extraction.load(tmp_path / "whole.json").outline_cut

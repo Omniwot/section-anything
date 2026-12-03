@@ -66,8 +66,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--docling", type=Path, default=None, metavar="JSON",
                    help="Docling's output of the same PDF (saved as JSON) as hints: its section headers, page "
                         "headers and footers (one PDF only)")
-    p.add_argument("--max-pages", type=int, default=None, help="refuse PDFs with more pages (default 500)")
-    p.add_argument("--timeout", type=float, default=None, help="extraction time limit in seconds (default 120)")
+    p.add_argument("--max-mb", type=float, default=None, metavar="MB",
+                   help=f"refuse larger files, before anything is parsed (default {defaults['max_mb'].default:g})")
+    p.add_argument("--max-pages", type=int, default=None, metavar="N",
+                   help=f"refuse PDFs with more pages (default {defaults['max_pages'].default})")
+    p.add_argument("--max-chars", type=int, default=None, metavar="N",
+                   help=f"refuse PDFs with more characters of text (default {defaults['max_chars'].default:,})")
+    p.add_argument("--timeout", type=float, default=None, metavar="SECONDS",
+                   help=f"extraction time limit in seconds (default {defaults['extract_timeout_seconds'].default:g}); "
+                        "a large PDF usually needs all four limits raised")
     p.add_argument("-o", "--output", type=Path, default=None,
                    help="write the result to this file; in folder mode, the folder for one output per PDF")
     p.add_argument("-q", "--quiet", action="store_true", help="no summary on stderr")
@@ -141,7 +148,8 @@ def guidance_main(argv: list[str]) -> int:
 
 def _options(args: argparse.Namespace) -> dict:
     return {"model": args.model, "provider": args.provider, "base_url": args.base_url, "max_usd": args.max_usd,
-            "over_budget": args.over_budget, "max_pages": args.max_pages, "extract_timeout": args.timeout}
+            "over_budget": args.over_budget, "max_mb": args.max_mb, "max_pages": args.max_pages,
+            "max_chars": args.max_chars, "extract_timeout": args.timeout}
 
 
 def _render(tree, args: argparse.Namespace) -> str:

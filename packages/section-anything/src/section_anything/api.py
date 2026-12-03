@@ -218,7 +218,8 @@ class SectionTree:
     `possible_misses` lists, best first, the lines with heading evidence that are not headings of
     the result (`PossibleMiss`), and the contents entries the contents check could not find.
     `warnings` says, in plain words, what the run could not read: for example "no readable text on
-    3 of 40 pages (pages 2, 17-18)" for blank, image-only or scanned pages among pages with text.
+    3 of 40 pages (pages 2, 17-18)" for blank, image-only or scanned pages among pages with text,
+    or that the PDF has more bookmarks than are read.
     Each is also logged as a warning when the run ends its extraction."""
 
     sections: list[Section]
@@ -473,6 +474,11 @@ def _extraction_warnings(ext: Extraction) -> list[str]:
             f"no readable text on {len(empty)} of {len(ext.pages)} pages (page{'s' if len(empty) > 1 else ''} "
             f"{_page_list(empty)}): blank pages, images or scans (which need OCR first), or text stored in a way "
             "this library does not read; nothing on those pages is in the sections")
+    if ext.outline_cut:
+        read, last = len(ext.outline), max((o.page for o in ext.outline), default=0)
+        out.append(
+            f"the PDF has more than {read:,} bookmarks and only the first {read:,} were read (up to page {last}): "
+            "the pages after that have no bookmarks to go by, so sections there can be missing")
     return out
 
 
@@ -497,6 +503,8 @@ async def asection(
     prices: Mapping[str, Mapping[str, float] | Price] | None = None,
     over_budget: str | None = None,
     max_pages: int | None = None,
+    max_mb: float | None = None,
+    max_chars: int | None = None,
     extract_timeout: float | None = None,
     progress: Progress | None = None,
     docling: DoclingDocument | Mapping[str, Any] | str | os.PathLike[str] | None = None,
@@ -506,8 +514,8 @@ async def asection(
     from section_anything import docling_input, pipeline
 
     s = _settings_for(settings, api_key=api_key, base_url=base_url, provider=provider, max_usd_per_doc=max_usd,
-                      prices=prices, over_budget=over_budget, max_pages=max_pages,
-                      extract_timeout_seconds=extract_timeout)
+                      prices=prices, over_budget=over_budget, max_pages=max_pages, max_mb=max_mb,
+                      max_chars=max_chars, extract_timeout_seconds=extract_timeout)
     override = model  # an explicit model stays with the run through a downgrade (`_next_mode`)
     mode, model = resolve_mode(mode, s, model)
     _require_price(mode, model, s)  # before the PDF is read: a refused run costs nothing
@@ -519,9 +527,9 @@ async def asection(
             raise ConfigError("docling= gives hints for a PDF's own lines; the input is already a Docling document")
         ext = await asyncio.to_thread(docling_input.extraction_from_docling, pdf_path)
         if len(ext.pages) > s.max_pages:
-            raise too_many_pages(len(ext.pages), s.max_pages)
+            raise too_many_pages(len(ext.pages), s.max_pages, later=("chars",))
         if len(ext.text) > s.max_chars:
-            raise too_much_text(s.max_chars, len(ext.text))
+            raise too_much_text(s.max_chars, len(ext.text), later=())
         if not ext.text.strip():
             raise PdfError("the Docling document has no text")
     else:
@@ -654,8 +662,10 @@ def section(
     a downgrade from standard to quick), `provider`
     ("openai" or "anthropic"; by default ``claude-*`` models use Anthropic), `max_usd`
     (per-document cap), `prices` ({model: {"input", "output"}} USD per 1M tokens, merged with the
-    built-in list), `over_budget` ("downgrade" or "fail"), `max_pages`, `extract_timeout`
-    (seconds), `progress` (callback(fraction, message)) and `settings` (a `Settings` object).
+    built-in list), `over_budget` ("downgrade" or "fail"), the input limits `max_mb` (file size),
+    `max_pages`, `max_chars` (characters of text) and `extract_timeout` (seconds), which are checked
+    in that order and whose refusals say how to raise them, `progress` (callback(fraction, message))
+    and `settings` (a `Settings` object).
     """
     coro = asection(pdf_path, mode, **opts)
     try:

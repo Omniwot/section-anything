@@ -98,7 +98,7 @@ def test_a_header_after_a_bom_or_whitespace_is_accepted(paper_pdf):
 @pytest.mark.parametrize("kind", ["bytes", "BytesIO"])
 def test_size_cap_is_checked_before_any_temp_file(paper_pdf, no_temp_files, kind):
     pdf = _as(kind, paper_pdf.read_bytes(), paper_pdf)
-    with pytest.raises(PdfTooLarge, match=r"^PDF is 0\.0 MB; the limit is 0\.0001 MB .*Settings\(max_mb=1\)"):
+    with pytest.raises(PdfTooLarge, match=r"^PDF is 0\.0 MB; the limit is 0\.0001 MB .*--max-mb 1, max_mb=1 in Python"):
         extract_pdf(pdf, settings=Settings(max_mb=0.0001))
 
 
