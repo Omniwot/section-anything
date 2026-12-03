@@ -41,7 +41,7 @@ from section_anything.possible_misses import possible_misses
 from section_anything.strategies.base import Context, RawSection, Strategy
 from section_anything.strategies.llm_text import LlmReviewStrategy, LlmTextStrategy
 from section_anything.strategies.rules import RulesStrategy
-from section_anything.structure import Toc, toc_of
+from section_anything.structure import Toc, last_text_page, toc_of
 from section_anything.titles import tidy_title
 
 FRONT_MATTER_MIN_CHARS = 300
@@ -180,7 +180,7 @@ def resolve(raw: list[RawSection], ext: Extraction, loc: Locator, toc: Toc | Non
                 "first_line": first_line,
                 "last_line": last_line,
                 "page_start": lines[first_line].page if lines else 1,
-                "page_end": lines[last_line].page if lines else 1,
+                "page_end": last_text_page(ext, first_line, last_line) if lines else 1,
                 "start_marker": r.start_marker,
                 "end_marker": r.end_marker,
                 "end_marker_found": end_found,

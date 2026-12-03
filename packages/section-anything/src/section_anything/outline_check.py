@@ -45,6 +45,7 @@ from rapidfuzz import fuzz
 
 from section_anything.extract import Extraction, Line, OutlineItem
 from section_anything.markers import canon
+from section_anything.structure import last_text_page
 
 MATCH_THRESHOLD = 0.8  # title similarity (0..1) for a section to match a bookmark
 CONTAINED_SCORE = 0.92  # one title contains the other (bookmarks are often truncated)
@@ -209,7 +210,8 @@ def rebound(sections: list[dict], ext: Extraction) -> list[dict]:
         s.update(id=k, end=seg_end_trim, span_end=span_end)
         if lines:
             last = max(0, bisect.bisect_right(starts, max(start, seg_end_trim - 1)) - 1)
-            s.update(last_line=last, page_end=lines[last].page)
+            first = max(0, bisect.bisect_right(starts, start) - 1)
+            s.update(last_line=last, page_end=last_text_page(ext, first, last))
         if s.get("model_end") is not None:
             target = min((seg_end_trim, span_end), key=lambda t: abs(t - s["model_end"]))
             gap = target - s["model_end"]

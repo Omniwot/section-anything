@@ -3,6 +3,17 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Fixed
+
+- **A section's `page_end` no longer counts page headers, footers and page numbers.** A section's text runs to the
+  next heading, so when a section ended at the bottom of a page and the next page opened with a running header
+  before the next heading, the section's page range ran one page too far. `page_end` is now the page of the
+  section's last line that is not page furniture; `page_start`, the text and the character offsets are unchanged.
+  On 14 documents of this repository's corpus (12 public, 2 generated; 1,292 sections, Free), 182 sections end
+  earlier (170 by one page, 12 by two) and nothing else changes. Chunk page ranges follow.
+
 ## 0.1.15 (2026-12-01)
 
 ### Changed
