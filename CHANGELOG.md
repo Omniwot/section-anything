@@ -3,6 +3,52 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Fixed
+
+- **Text in a page-sized form inside a page-sized form is read.** Stamping and re-wrapping tools draw a page as a
+  form that only draws another form holding the text. Page-sized forms were lifted one level, so such pages came out
+  with no lines and the document as a few characters. They are now followed up to eight levels deep, in drawing
+  order; smaller forms (logos, charts) stay figures at every depth, so their labels still do not become lines. On a
+  15-page public PDF written this way: 71 characters and 1 section before, 63,020 characters and 27 sections after,
+  with text on 15 of 15 pages; four other PDFs (Word, Google, Aspose and pdfTeX output) give the same text and
+  section count as before. `EXTRACTOR_VERSION` and `TEXT_COMPATIBLE_SINCE` are now 9: documents written this way
+  gain their text, so character offsets saved for them by an older version no longer fit.
+
+### Added
+
+- **`tree.warnings`: what a run could not read.** A PDF where some pages gave no text passed silently as long as
+  one page had some (only a PDF with no text at all was an error, and still is). The result now says "no readable
+  text on 3 of 40 pages (pages 2, 17-18)" in `tree.warnings`, in `warnings` of `to_dict()` and the JSON output, and
+  as a logged warning. Blank and image-only pages are named too. It reads a flag the extraction already keeps;
+  sections and everything else are unchanged. `TreeDict` and the JSON Schema gain `warnings` (an empty list when
+  there is nothing to say).
+- **`--max-mb` and `--max-chars`**, beside `--max-pages` and `--timeout`, and `max_mb=` and `max_chars=` in
+  `section()`. The file-size and character limits could be set only as `SECTIONANY_MAX_MB` and
+  `SECTIONANY_MAX_CHARS` or through a `Settings` object. No default changes (100 MB, 500 pages, 5,000,000
+  characters, 120 seconds).
+
+### Changed
+
+- **A refusal for size, pages or characters names the limits still to come.** The four input limits are checked in
+  the order file size, pages, characters, extraction time, and a PDF of several thousand pages usually passes all
+  four, which meant four refusals in a row. Each refusal now gives the flag, the Python argument and the
+  environment variable for its own limit, with a value that would fit, and names the limits checked after it. The
+  size check still runs before the file is opened.
+- **More than 5,000 bookmarks: the cut is reported.** The outline was cut at 5,000 entries without a word. The
+  extraction now records it (`Extraction.outline_cut`), and the run logs a warning and adds a note to
+  `tree.warnings`: the pages after the last bookmark read have none to go by, so sections there can be missing. The
+  limit itself is unchanged.
+
+### Documentation
+
+- The `auto` paragraph of the package README says which run its scores come from: one comparison made on 2 November
+  2026, before `auto` shipped in 0.1.9, with `quick`'s scores from the saved runs of releases 0.1.0 to 0.1.2. That is
+  why it gives `quick` 68.0 and 70.8 where the benchmark tables (release 0.1.11) give 69.9 and 76.3. No number
+  changed; `auto` has not been measured since.
+- Both READMEs list the four input limits with their flag, Python argument and environment variable.
+
 ## 0.1.15 (2026-12-01)
 
 ### Changed
