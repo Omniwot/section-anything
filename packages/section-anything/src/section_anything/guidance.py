@@ -326,12 +326,14 @@ async def awrite_guidance(
     max_usd: float | None = None,
     prices: Mapping[str, Mapping[str, float] | Price] | None = None,
     max_pages: int | None = None,
+    max_mb: float | None = None,
+    max_chars: int | None = None,
     progress: Progress | None = None,
     _usage: Usage | None = None,
 ) -> str:
     """Async form of `write_guidance`."""
     s = _settings_for(settings, api_key=api_key, base_url=base_url, provider=provider, max_usd_per_doc=max_usd,
-                      prices=prices, max_pages=max_pages)
+                      prices=prices, max_pages=max_pages, max_mb=max_mb, max_chars=max_chars)
     model = (model or s.standard_model).strip()
     if not model:
         raise ConfigError("write_guidance needs a model: model= or SECTIONANY_STANDARD_MODEL")
@@ -356,7 +358,8 @@ def write_guidance(samples: Sequence[PdfInput], **opts: Any) -> str:
 
     Options, as for `section`: `model` (default the configured `standard` model, so the model that
     uses the sheet also writes it, as measured), `settings`, `api_key`, `base_url`, `provider`
-    ("openai" or "anthropic"; by default ``claude-*`` models use Anthropic), `prices`, `max_pages` and `max_usd`:
+    ("openai" or "anthropic"; by default ``claude-*`` models use Anthropic), `prices`, the input limits `max_mb`,
+    `max_pages` and `max_chars` (each applies to every sample) and `max_usd`:
     the cap for the whole job (default the per-document cap, `SECTIONANY_MAX_USD_PER_DOC`, $0.50). The
     job is estimated before any model call and refused with `CostCapExceeded` when the estimate is
     over the cap; every call is checked against the cap again. `progress` is callback(fraction,

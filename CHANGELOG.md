@@ -33,7 +33,8 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 - **`--max-mb` and `--max-chars`**, beside `--max-pages` and `--timeout`, and `max_mb=` and `max_chars=` in
   `section()`. The file-size and character limits could be set only as `SECTIONANY_MAX_MB` and
   `SECTIONANY_MAX_CHARS` or through a `Settings` object. No default changes (100 MB, 500 pages, 5,000,000
-  characters, 120 seconds).
+  characters, 120 seconds). `section-anything guidance` and `write_guidance` take the two new limits as
+  well, beside `--max-pages`.
 - `section_anything.evaluate.score_sections(gold, sections)`: for each section of an answer key, whether it was found
   and whether its parent path and its first and last page are right, plus the false sections. A small trap set uses
   it: eight generated PDFs with repeated page headers, captions set like headings and headings stranded at the bottom

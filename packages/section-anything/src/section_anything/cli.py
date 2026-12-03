@@ -108,7 +108,11 @@ def build_guidance_parser() -> argparse.ArgumentParser:
                    help="endpoint for the provider (default OpenAI's; Anthropic's for Claude models)")
     p.add_argument("--max-usd", type=float, default=None,
                    help="cost cap in USD for the whole sheet (default 0.50); refused up front when the estimate is over")
+    p.add_argument("--max-mb", type=float, default=None, metavar="MB",
+                   help="refuse larger sample files, before anything is parsed (default 100)")
     p.add_argument("--max-pages", type=int, default=None, help="refuse sample PDFs with more pages (default 500)")
+    p.add_argument("--max-chars", type=int, default=None, metavar="N",
+                   help="refuse sample PDFs with more characters of text (default 5,000,000)")
     p.add_argument("-q", "--quiet", action="store_true", help="no summary on stderr")
     return p
 
@@ -125,7 +129,7 @@ def guidance_main(argv: list[str]) -> int:
     try:
         sheet = asyncio.run(awrite_guidance(
             args.samples, model=args.model, provider=args.provider, base_url=args.base_url, max_usd=args.max_usd,
-            max_pages=args.max_pages, _usage=usage))
+            max_mb=args.max_mb, max_pages=args.max_pages, max_chars=args.max_chars, _usage=usage))
     except (PdfError, ExtractionTimeout, ExtractionFailed) as exc:
         print(f"section-anything guidance: {exc}", file=sys.stderr)
         return 4

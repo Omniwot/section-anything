@@ -180,8 +180,23 @@ def test_cli(tmp_path, fake, monkeypatch, capsys):
     assert main(["guidance", str(a), str(b)]) == 2
 
 
+def test_cli_input_limits(tmp_path, fake, monkeypatch, capsys):
+    """--max-mb and --max-chars reach the samples as --max-pages does, and a refusal names its flag."""
+    monkeypatch.setenv("SECTIONANY_API_KEY", "sk-test")
+    a, b = _sample(tmp_path, "a"), _sample(tmp_path, "b")
+    assert main(["guidance", str(a), str(b), "--max-mb", "50", "--max-pages", "10", "--max-chars", "100000"]) == 0
+    capsys.readouterr()
+    for flag, value in (("--max-mb", "0.0001"), ("--max-pages", "1"), ("--max-chars", "10")):
+        calls = len(fake.calls)
+        assert main(["guidance", str(a), str(b), flag, value]) == 4
+        assert flag in capsys.readouterr().err
+        assert len(fake.calls) == calls  # refused before any model call
+
+
 def test_guidance_help(capsys):
     with pytest.raises(SystemExit) as exc:
         main(["guidance", "--help"])
     assert exc.value.code == 0
-    assert "represent the documents" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "represent the documents" in out
+    assert "--max-mb" in out and "--max-pages" in out and "--max-chars" in out
