@@ -53,7 +53,7 @@ counts as the match and the other as false, so "found" does not say which of the
 Free mode (no model, no API key), 11 gold sections per file, one run (Free is deterministic). Each cell is found /
 parent path right / page span right, then the number of false sections.
 
-| PDF | 0.1.15 (released) | Unreleased (`main` with the `page_end` fix) |
+| PDF | 0.1.15 | 0.1.16 |
 |---|---|---|
 | `01_control` | 11 / 11 / 11, 0 false | 11 / 11 / 11, 0 false |
 | `02_header_plain` | 11 / 11 / 9, 0 false | 11 / 11 / **11**, 0 false |
@@ -64,9 +64,9 @@ parent path right / page span right, then the number of false sections.
 | `06_stranded_low` | 10 / 10 / 9, 0 false | 10 / 10 / 9, 0 false |
 | `07_all_three` | 11 / 11 / 9, 4 false | 11 / 11 / 9, 4 false |
 
-Every row and every false section is in `results/0.1.15.json` and `results/unreleased.json`.
+Every row and every false section is in `results/0.1.15.json` and `results/0.1.16.json`.
 
-What changed after 0.1.15: a section's `page_end` no longer counts page headers, footers and page numbers. In
+What changed in 0.1.16: a section's `page_end` no longer counts page headers, footers and page numbers. In
 `02_header_plain`, 0.1.15 gave "1.2 Safety notes" pages 1-2 and "2.3 Seal replacement" pages 3-4, because the
 header line that opens the next page lies inside the section that ends at the page break.
 
@@ -99,7 +99,7 @@ python benchmarks/section-traps/score.py
 python benchmarks/section-traps/score.py --out benchmarks/section-traps/results/my-run.json
 ```
 
-The scorer ships in the library after 0.1.15. For 0.1.15 and earlier, run the script from a checkout of this
+The scorer ships in the library from 0.1.16. For 0.1.15 and earlier, run the script from a checkout of this
 repository: it loads `score_sections` from the repository's source file and scores the installed release's
 sections with it.
 
