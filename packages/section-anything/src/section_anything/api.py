@@ -26,6 +26,7 @@ import asyncio
 import concurrent.futures
 import importlib.util
 import json
+import logging
 import math
 import os
 import time
@@ -57,6 +58,8 @@ if TYPE_CHECKING:
     from section_anything.chunking import Chunk
     from section_anything.lookup import Lookup
     from section_anything.references import Review
+
+logger = logging.getLogger(__name__)
 
 MODES = ("free", "quick", "standard", "local", "auto")
 STRATEGY = {"free": "rules", "quick": "llm_review", "standard": "llm_text", "local": "llm_review"}
@@ -133,6 +136,7 @@ class TreeDict(TypedDict):
     auto: NotRequired[AutoInfo]  # only from mode "auto"
     usage: dict[str, Any]
     possible_misses: list[PossibleMiss]
+    warnings: list[str]  # what the run could not read, in plain words; empty when there is nothing to say
     references: NotRequired[list[Reference]]  # only from `to_dict(references=True)`
 
 
@@ -212,7 +216,10 @@ class SectionTree:
     only), parent, heading_path and heading_bbox (where the heading is printed: `HeadingBox`, or
     None). `auto` says which mode a mode "auto" run took and why.
     `possible_misses` lists, best first, the lines with heading evidence that are not headings of
-    the result (`PossibleMiss`), and the contents entries the contents check could not find."""
+    the result (`PossibleMiss`), and the contents entries the contents check could not find.
+    `warnings` says, in plain words, what the run could not read: for example "no readable text on
+    3 of 40 pages (pages 2, 17-18)" for blank, image-only or scanned pages among pages with text.
+    Each is also logged as a warning when the run ends its extraction."""
 
     sections: list[Section]
     mode: str
@@ -225,6 +232,7 @@ class SectionTree:
     resolved: list[dict] = field(default_factory=list, repr=False)  # full pipeline output
     auto: AutoInfo | None = None
     possible_misses: list[PossibleMiss] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
     _references: list[Reference] | None = field(default=None, init=False, repr=False, compare=False)
     _lookup_index: Any = field(default=None, init=False, repr=False, compare=False)
 
@@ -305,7 +313,8 @@ class SectionTree:
 
         sections = [{**s, "text": self.text[s["start"]:s["end"]]} for s in self.sections] if text else self.sections
         out: TreeDict = {"section_anything": __version__, **self.summary(), "usage": self.usage,  # type: ignore[typeddict-item]
-                         "sections": sections, "possible_misses": [dict(m) for m in self.possible_misses]}
+                         "sections": sections, "possible_misses": [dict(m) for m in self.possible_misses],
+                         "warnings": list(self.warnings)}
         if references:
             out["references"] = [dict(r) for r in self.references()]  # type: ignore[misc]
         return out
@@ -441,6 +450,32 @@ def _public(sec: dict) -> dict:
     return out
 
 
+def _page_list(pages: list[int], limit: int = 12) -> str:
+    """Page numbers as ranges, "2, 17-18"; after `limit` ranges the rest is counted, not listed."""
+    runs: list[list[int]] = []
+    for n in pages:
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    shown = ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in runs[:limit])
+    rest = sum(b - a + 1 for a, b in runs[limit:])
+    return f"{shown} and {rest} more" if rest else shown
+
+
+def _extraction_warnings(ext: Extraction) -> list[str]:
+    """What the extraction could not read, for `SectionTree.warnings`. Uses only what the extraction
+    already records, so it costs one pass over the page list. Never quotes document text."""
+    out: list[str] = []
+    empty = [p.n for p in ext.pages if not p.has_text]
+    if empty and len(empty) < len(ext.pages):
+        out.append(
+            f"no readable text on {len(empty)} of {len(ext.pages)} pages (page{'s' if len(empty) > 1 else ''} "
+            f"{_page_list(empty)}): blank pages, images or scans (which need OCR first), or text stored in a way "
+            "this library does not read; nothing on those pages is in the sections")
+    return out
+
+
 def _settings_for(settings: Settings | None, **overrides: Any) -> Settings:
     base = settings if settings is not None else Settings()
     prices = overrides.pop("prices", None)
@@ -499,6 +534,9 @@ async def asection(
         if docling is not None:
             await asyncio.to_thread(docling_input.attach_hints, ext, docling)
 
+    warnings = _extraction_warnings(ext)
+    for warning in warnings:
+        logger.warning("%s", warning)
     cap = s.max_usd_per_doc
     # One tally per document: a downgrade continues the same budget. `section_many` passes its own
     # (`_usage`) so that it can count what a document spent even when the run then fails.
@@ -513,7 +551,7 @@ async def asection(
             return SectionTree(
                 sections=[_public(x) for x in resolved], mode="free", model=None, pages=len(ext.pages),
                 usage=usage.summary(), seconds=round(time.monotonic() - t0, 2), extraction=ext, resolved=resolved,
-                auto=auto, possible_misses=metrics.get("possible_misses", []),
+                auto=auto, possible_misses=metrics.get("possible_misses", []), warnings=warnings,
             )
         mode = "quick"
     while True:
@@ -550,6 +588,7 @@ async def asection(
             sections=[_public(x) for x in resolved], mode=mode, model=model, pages=len(ext.pages),
             usage=usage.summary(), seconds=round(time.monotonic() - t0, 2), downgraded=downgraded,
             extraction=ext, resolved=resolved, auto=auto, possible_misses=metrics.get("possible_misses", []),
+            warnings=warnings,
         )
 
 

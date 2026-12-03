@@ -291,6 +291,11 @@ section-anything scanned.json                        # the Docling document itse
   have as headings, best first, with page, text, the evidence in words and a score from 0 to 1, at
   most one per 5 pages. It is a short list to check by eye: on held-out documents it held 1% to 4% of
   the headings `free` missed, at 0.2 to 0.5 wrong entries per 10 pages (research finding F057).
+- `tree.warnings` (also in `to_dict()` and the JSON output, and logged as warnings): what the run
+  could not read, in plain words. "no readable text on 3 of 40 pages (pages 2, 17-18)" names the
+  pages that gave no text while others did: blank pages, images or scans (which need OCR first), or
+  text stored in a way this library does not read. Empty when there is nothing to say. A PDF with
+  no text on any page is still an error.
 - `tree.references()`: the internal cross-references in the text, each linked to its section
   ([Cross-references](#cross-references)).
 - `tree.lookup(instruction)`: the section an instruction cites by number or title, with the
