@@ -155,7 +155,7 @@
    "gold_sections": 11,
    "found": 11,
    "parent_path_right": 11,
-   "page_span_right": 11,
+   "page_span_right": 9,
    "false_sections": [],
    "sections": [
     {
@@ -186,13 +186,13 @@
      "title": "1.2 Safety notes",
      "found": true,
      "parent_path_right": true,
-     "page_span_right": true,
+     "page_span_right": false,
      "predicted": {
       "parent_path": [
        "1 Overview"
       ],
       "page_start": 1,
-      "page_end": 1
+      "page_end": 2
      }
     },
     {
@@ -250,13 +250,13 @@
      "title": "2.3 Seal replacement",
      "found": true,
      "parent_path_right": true,
-     "page_span_right": true,
+     "page_span_right": false,
      "predicted": {
       "parent_path": [
        "2 Routine maintenance"
       ],
       "page_start": 3,
-      "page_end": 3
+      "page_end": 4
      }
     },
     {

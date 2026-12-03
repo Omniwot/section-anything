@@ -15,12 +15,6 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   with text on 15 of 15 pages; four other PDFs (Word, Google, Aspose and pdfTeX output) give the same text and
   section count as before. `EXTRACTOR_VERSION` and `TEXT_COMPATIBLE_SINCE` are now 9: documents written this way
   gain their text, so character offsets saved for them by an older version no longer fit.
-- **A section's `page_end` no longer counts page headers, footers and page numbers.** A section's text runs to the
-  next heading, so when a section ended at the bottom of a page and the next page opened with a running header
-  before the next heading, the section's page range ran one page too far. `page_end` is now the page of the
-  section's last line that is not page furniture; `page_start`, the text and the character offsets are unchanged.
-  On 14 documents of this repository's corpus (12 public, 2 generated; 1,292 sections, Free), 182 sections end
-  earlier (170 by one page, 12 by two) and nothing else changes. Chunk page ranges follow.
 
 ### Added
 
@@ -38,7 +32,8 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 - `section_anything.evaluate.score_sections(gold, sections)`: for each section of an answer key, whether it was found
   and whether its parent path and its first and last page are right, plus the false sections. A small trap set uses
   it: eight generated PDFs with repeated page headers, captions set like headings and headings stranded at the bottom
-  of a page (`benchmarks/section-traps`; three known gaps of Free are kept there as expected test failures).
+  of a page (`benchmarks/section-traps`; four known gaps of Free are kept there as expected test failures, one of them a
+  page span that runs a page too far when the next page opens with a running header).
 
 ### Changed
 

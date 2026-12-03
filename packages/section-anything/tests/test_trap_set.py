@@ -2,7 +2,7 @@
 headers, captions set like headings and headings stranded at the bottom of a page, each with an answer key that
 gives every section's parent path and page span.
 
-`RESULTS` is what Free does today, gaps included. The three known gaps are also written as strict expected
+`RESULTS` is what Free does today, gaps included. The four known gaps are also written as strict expected
 failures: the day one is fixed, its test fails as "unexpectedly passing" (and the file's row in `RESULTS` no longer
 matches). Remove the mark, update the row and the table in the set's README together.
 
@@ -28,7 +28,7 @@ pytestmark = pytest.mark.skipif(not (SET / "gold.json").is_file(),
 # file: (found, parent path right, page span right, false sections), of 11 gold sections each
 RESULTS = {
     "01_control": (11, 11, 11, 0),
-    "02_header_plain": (11, 11, 11, 0),
+    "02_header_plain": (11, 11, 9, 0),  # gap: the running header that opens the next page stretches the page span
     "03_header_bold": (11, 11, 10, 4),  # gap: the bold running header is a section on every page
     "04_captions": (11, 11, 11, 0),
     "05_stranded": (11, 11, 11, 0),
@@ -66,12 +66,15 @@ def test_results_per_file(name):
     assert _counts(name) == RESULTS[name], _score(name)
 
 
-@pytest.mark.parametrize("name", ["01_control", "02_header_plain", "04_captions", "05_stranded"])
+@pytest.mark.parametrize("name", ["01_control", "04_captions", "05_stranded"])
 def test_files_free_gets_fully_right(name):
-    """No trap, a plain running header, "Figure" and "Table" captions, headings stranded above a normal margin."""
+    """No trap, "Figure" and "Table" captions, headings stranded above a normal margin."""
     assert _counts(name) == (11, 11, 11, 0)
 
 
+@pytest.mark.xfail(strict=True, reason="known gap: a section that ends at the bottom of a page takes the next page into "
+                                       "its page span when that page opens with a running header before the next "
+                                       "heading (page_end is the page of the last line in the section's range)")
 def test_plain_running_header_does_not_stretch_page_spans():
     rows = {r["title"]: r["predicted"] for r in _score("02_header_plain")["sections"]}
     assert (rows["1.2 Safety notes"]["page_start"], rows["1.2 Safety notes"]["page_end"]) == (1, 1)

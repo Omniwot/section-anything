@@ -53,24 +53,21 @@ counts as the match and the other as false, so "found" does not say which of the
 Free mode (no model, no API key), 11 gold sections per file, one run (Free is deterministic). Each cell is found /
 parent path right / page span right, then the number of false sections.
 
-| PDF | 0.1.15 | 0.1.16 |
-|---|---|---|
-| `01_control` | 11 / 11 / 11, 0 false | 11 / 11 / 11, 0 false |
-| `02_header_plain` | 11 / 11 / 9, 0 false | 11 / 11 / **11**, 0 false |
-| `03_header_bold` | 11 / 11 / 10, 4 false | 11 / 11 / 10, 4 false |
-| `04_captions` | 11 / 11 / 11, 0 false | 11 / 11 / 11, 0 false |
-| `08_captions_other_labels` | 11 / 11 / 11, 2 false | 11 / 11 / 11, 2 false |
-| `05_stranded` | 11 / 11 / 11, 0 false | 11 / 11 / 11, 0 false |
-| `06_stranded_low` | 10 / 10 / 9, 0 false | 10 / 10 / 9, 0 false |
-| `07_all_three` | 11 / 11 / 9, 4 false | 11 / 11 / 9, 4 false |
+| PDF | 0.1.15 and 0.1.16 |
+|---|---|
+| `01_control` | 11 / 11 / 11, 0 false |
+| `02_header_plain` | 11 / 11 / 9, 0 false |
+| `03_header_bold` | 11 / 11 / 10, 4 false |
+| `04_captions` | 11 / 11 / 11, 0 false |
+| `08_captions_other_labels` | 11 / 11 / 11, 2 false |
+| `05_stranded` | 11 / 11 / 11, 0 false |
+| `06_stranded_low` | 10 / 10 / 9, 0 false |
+| `07_all_three` | 11 / 11 / 9, 4 false |
 
-Every row and every false section is in `results/0.1.15.json` and `results/0.1.16.json`.
+Every row and every false section is in `results/0.1.15.json` and `results/0.1.16.json`; the two releases give the
+same results.
 
-What changed in 0.1.16: a section's `page_end` no longer counts page headers, footers and page numbers. In
-`02_header_plain`, 0.1.15 gave "1.2 Safety notes" pages 1-2 and "2.3 Seal replacement" pages 3-4, because the
-header line that opens the next page lies inside the section that ends at the page break.
-
-Three gaps are open, and the library's tests keep them visible as expected failures
+Four gaps are open, and the library's tests keep them visible as expected failures
 (`packages/section-anything/tests/test_trap_set.py`):
 
 1. **A bold page header that repeats the chapter title is a section on every page** (`03_header_bold`,
@@ -85,6 +82,12 @@ Three gaps are open, and the library's tests keep them visible as expected failu
 3. **A body-size bold heading in the bottom 6% of a page is dropped** (`06_stranded_low`: "2.2.1 Grease points"
    is missing and "2.2 Lubrication" keeps its text, so its span is a page too long). Small lines in the top or
    bottom 6% of a page are read as page furniture. The 12 pt heading at the same height is found.
+4. **A running header that opens the next page stretches the page span** (`02_header_plain`: "1.2 Safety notes"
+   is given pages 1-2 and "2.3 Seal replacement" pages 3-4). A section's text runs to the next heading, so the
+   header line at the top of the next page lies inside the section that ended at the page break, and `page_end` is
+   the page of the section's last line. Leaving out lines read as page furniture was tried and not shipped: on
+   real documents those lines include body text that repeats word for word (a table that continues over several
+   pages, a paragraph repeated under many headings), and whole pages of a section's own text fell out of its range.
 
 Not covered: bookmarks or a contents page (Free would take its outline from them), unnumbered headings, headers
 with a page number in the same line, italic headers, two columns, scanned pages, other PDF writers, the model
