@@ -1,0 +1,122 @@
+# Section traps: eight small generated PDFs with parent paths and page spans
+
+A small test set for three things that go wrong when a long document is split into sections: a page header that
+repeats on every page, a numbered caption that looks like a heading, and a heading stranded on the last line of a
+page with its text on the next one. Each file has an answer key that gives, for every section, its parent path and
+its first and last page, and the score is reported per section.
+
+## Read this first
+
+- **The PDFs are made up.** One invented four-page pump manual, written by `make_pdfs.py`, in eight variants. One
+  layout, one PDF writer, numbered headings only, no bookmarks and no contents page.
+- **The set shows that a trap can bite, not how often it does on real documents.** No rate can be read from eight
+  files. Two of them (`06_stranded_low`, `08_captions_other_labels`) were added after reading Free's rules and each
+  aims at the edge of one rule.
+- **It is a regression set, not a reason to change Free's defaults.** A change to a rule needs a check on real,
+  held-out documents; this set only says whether these eight cases moved.
+
+## The files
+
+Every file has the same 11 sections on three levels ("2 Routine maintenance" > "2.2 Lubrication" > "2.2.1 Grease
+points"). Body text is 10 pt Helvetica; headings are bold at 16, 12 and 10 pt; the page is US Letter.
+
+| PDF | Trap |
+|---|---|
+| `01_control` | none |
+| `02_header_plain` | a plain 8 pt running header on every page and a "Page n" footer |
+| `03_header_bold` | a running header that repeats the chapter title in bold 11 pt, and a "Page n" footer |
+| `04_captions` | bold 11 pt captions "Figure 1: Pump assembly" and "Table 2.3 Torque settings" |
+| `08_captions_other_labels` | the same with "Diagram 1: Pump assembly" and "Photo 2: Gland nut positions" |
+| `05_stranded` | "1.2 Safety notes" (12 pt) is the last line of page 1 and "2.2.1 Grease points" (10 pt) the last line of page 2, above a 72 pt bottom margin |
+| `06_stranded_low` | the same with a 36 pt bottom margin, so both headings sit in the bottom 6% of the page |
+| `07_all_three` | the bold chapter header, the Figure and Table captions and the stranded headings (72 pt margin) together |
+
+`gold.json` holds, per file, the trap in words and one row per section: `title` (with its number), `level`,
+`parent_path` (the titles above it, outermost first), `page_start` and `page_end`. The page span is the section's
+own text: its heading up to the line before the next heading of any level. The spans are written by hand in
+`make_pdfs.py`, which checks them against the page it drew each line on.
+
+## The score
+
+`section_anything.evaluate.score_sections(gold, tree.sections)` reports for each gold section:
+
+- **found**: a predicted section has the same number and title (letter case and spacing aside);
+- **parent path right**: its `heading_path` without its own title equals the gold parent path;
+- **page span right**: its `page_start` and `page_end` both equal the gold pages.
+
+A predicted section that matches no gold section, or is a second match for one, is a **false section**. When the
+bold header and the real chapter heading have the same text on the same page, the first one in reading order
+counts as the match and the other as false, so "found" does not say which of the two was matched.
+
+## Results
+
+Free mode (no model, no API key), 11 gold sections per file, one run (Free is deterministic). Each cell is found /
+parent path right / page span right, then the number of false sections.
+
+| PDF | 0.1.15 (released) | Unreleased (`main` with the `page_end` fix) |
+|---|---|---|
+| `01_control` | 11 / 11 / 11, 0 false | 11 / 11 / 11, 0 false |
+| `02_header_plain` | 11 / 11 / 9, 0 false | 11 / 11 / **11**, 0 false |
+| `03_header_bold` | 11 / 11 / 10, 4 false | 11 / 11 / 10, 4 false |
+| `04_captions` | 11 / 11 / 11, 0 false | 11 / 11 / 11, 0 false |
+| `08_captions_other_labels` | 11 / 11 / 11, 2 false | 11 / 11 / 11, 2 false |
+| `05_stranded` | 11 / 11 / 11, 0 false | 11 / 11 / 11, 0 false |
+| `06_stranded_low` | 10 / 10 / 9, 0 false | 10 / 10 / 9, 0 false |
+| `07_all_three` | 11 / 11 / 9, 4 false | 11 / 11 / 9, 4 false |
+
+Every row and every false section is in `results/0.1.15.json` and `results/unreleased.json`.
+
+What changed after 0.1.15: a section's `page_end` no longer counts page headers, footers and page numbers. In
+`02_header_plain`, 0.1.15 gave "1.2 Safety notes" pages 1-2 and "2.3 Seal replacement" pages 3-4, because the
+header line that opens the next page lies inside the section that ends at the page break.
+
+Three gaps are open, and the library's tests keep them visible as expected failures
+(`packages/section-anything/tests/test_trap_set.py`):
+
+1. **A bold page header that repeats the chapter title is a section on every page** (`03_header_bold`,
+   `07_all_three`: four false sections each). Free removes a running header that repeats on three pages or sits in
+   the page margin in small type; this one changes with the chapter, is larger than body text and is bold. Free
+   keeps bold lines at the top of pages on purpose, because real bold subheadings open pages too. The false
+   section then takes the text under it: "2.2 Lubrication" loses its page-3 text in `03`, and both stranded
+   headings lose their text in `07`.
+2. **A bold caption whose first word is not a known caption word is a section** (`08_captions_other_labels`: two
+   false sections). "Figure 1:" and "Table 2.3" are recognised by their first word; "Diagram 1:" and "Photo 2:"
+   are not.
+3. **A body-size bold heading in the bottom 6% of a page is dropped** (`06_stranded_low`: "2.2.1 Grease points"
+   is missing and "2.2 Lubrication" keeps its text, so its span is a page too long). Small lines in the top or
+   bottom 6% of a page are read as page furniture. The 12 pt heading at the same height is found.
+
+Not covered: bookmarks or a contents page (Free would take its outline from them), unnumbered headings, headers
+with a page number in the same line, italic headers, two columns, scanned pages, other PDF writers, the model
+modes (`quick`, `standard`).
+
+## Run it
+
+Score (any environment with `section-anything` installed; a few seconds, no model, no network):
+
+```bash
+python benchmarks/section-traps/score.py
+python benchmarks/section-traps/score.py --out benchmarks/section-traps/results/my-run.json
+```
+
+The scorer ships in the library after 0.1.15. For 0.1.15 and earlier, run the script from a checkout of this
+repository: it loads `score_sections` from the repository's source file and scores the installed release's
+sections with it.
+
+Regenerate the PDFs and the answer key (the only step that needs `reportlab`, a development-only dependency that
+the library does not use):
+
+```bash
+pip install -r benchmarks/section-traps/requirements.txt
+python benchmarks/section-traps/make_pdfs.py --check   # compares a fresh build with the files kept here
+python benchmarks/section-traps/make_pdfs.py           # rewrites pdfs/ and gold.json
+```
+
+The PDFs carry no dates and no random ids; reportlab 4.5.1 and 5.1.2 write the same bytes.
+
+Tests (from `packages/section-anything`): `pytest -q tests/test_trap_set.py tests/test_evaluate.py`.
+
+## Licence
+
+The PDFs and the answer key are generated from made-up text written for this set. They are under the repository's
+Apache-2.0 licence, like the scripts.

@@ -14,6 +14,13 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   On 14 documents of this repository's corpus (12 public, 2 generated; 1,292 sections, Free), 182 sections end
   earlier (170 by one page, 12 by two) and nothing else changes. Chunk page ranges follow.
 
+### Added
+
+- `section_anything.evaluate.score_sections(gold, sections)`: for each section of an answer key, whether it was found
+  and whether its parent path and its first and last page are right, plus the false sections. A small trap set uses
+  it: eight generated PDFs with repeated page headers, captions set like headings and headings stranded at the bottom
+  of a page (`benchmarks/section-traps`; three known gaps of Free are kept there as expected test failures).
+
 ## 0.1.15 (2026-12-01)
 
 ### Changed
