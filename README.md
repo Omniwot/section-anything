@@ -323,7 +323,7 @@ run Docling, `section("report.pdf", docling=doc)` takes its layout labels as hin
 | `backend/`, `frontend/` | a demo web app: upload a PDF, see the sections highlighted ([docs/app.md](docs/app.md)) |
 | `site/` | project website and benchmark tables (`site/data/results.js`) |
 | `corpus/` | our test corpus: answer keys, results and the tools that rebuild it (no PDFs stored) |
-| `benchmarks/` | benchmarks you can rerun at no cost, with their scripts and saved results (no PDFs stored) |
+| `benchmarks/` | benchmarks you can rerun at no cost, with their scripts and saved results (no PDFs stored, except eight small generated ones) |
 | `docs/` | write-ups: [RAG on Qasper](docs/rag-qasper.md), [the Docling contribution](docs/docling-pr/), plans and a paper draft |
 
 ## Data and credits

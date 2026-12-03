@@ -1,0 +1,802 @@
+{
+ "01_control": {
+  "trap": "none",
+  "pages": 4,
+  "gold": [
+   {
+    "title": "1 Overview",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "1.1 Scope",
+    "level": 2,
+    "parent_path": [
+     "1 Overview"
+    ],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "1.2 Safety notes",
+    "level": 2,
+    "parent_path": [
+     "1 Overview"
+    ],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "2 Routine maintenance",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 2,
+    "page_end": 2
+   },
+   {
+    "title": "2.1 Daily checks",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 2,
+    "page_end": 2
+   },
+   {
+    "title": "2.2 Lubrication",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 2,
+    "page_end": 3
+   },
+   {
+    "title": "2.2.1 Grease points",
+    "level": 3,
+    "parent_path": [
+     "2 Routine maintenance",
+     "2.2 Lubrication"
+    ],
+    "page_start": 3,
+    "page_end": 3
+   },
+   {
+    "title": "2.3 Seal replacement",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 3,
+    "page_end": 3
+   },
+   {
+    "title": "3 Troubleshooting",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 4,
+    "page_end": 4
+   },
+   {
+    "title": "3.1 Low flow",
+    "level": 2,
+    "parent_path": [
+     "3 Troubleshooting"
+    ],
+    "page_start": 4,
+    "page_end": 4
+   },
+   {
+    "title": "3.2 Noise and vibration",
+    "level": 2,
+    "parent_path": [
+     "3 Troubleshooting"
+    ],
+    "page_start": 4,
+    "page_end": 4
+   }
+  ]
+ },
+ "02_header_plain": {
+  "trap": "plain 8 pt running header on every page, \"Page n\" footer",
+  "pages": 4,
+  "gold": [
+   {
+    "title": "1 Overview",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "1.1 Scope",
+    "level": 2,
+    "parent_path": [
+     "1 Overview"
+    ],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "1.2 Safety notes",
+    "level": 2,
+    "parent_path": [
+     "1 Overview"
+    ],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "2 Routine maintenance",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 2,
+    "page_end": 2
+   },
+   {
+    "title": "2.1 Daily checks",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 2,
+    "page_end": 2
+   },
+   {
+    "title": "2.2 Lubrication",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 2,
+    "page_end": 3
+   },
+   {
+    "title": "2.2.1 Grease points",
+    "level": 3,
+    "parent_path": [
+     "2 Routine maintenance",
+     "2.2 Lubrication"
+    ],
+    "page_start": 3,
+    "page_end": 3
+   },
+   {
+    "title": "2.3 Seal replacement",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 3,
+    "page_end": 3
+   },
+   {
+    "title": "3 Troubleshooting",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 4,
+    "page_end": 4
+   },
+   {
+    "title": "3.1 Low flow",
+    "level": 2,
+    "parent_path": [
+     "3 Troubleshooting"
+    ],
+    "page_start": 4,
+    "page_end": 4
+   },
+   {
+    "title": "3.2 Noise and vibration",
+    "level": 2,
+    "parent_path": [
+     "3 Troubleshooting"
+    ],
+    "page_start": 4,
+    "page_end": 4
+   }
+  ]
+ },
+ "03_header_bold": {
+  "trap": "running header that repeats the chapter title in bold 11 pt, \"Page n\" footer",
+  "pages": 4,
+  "gold": [
+   {
+    "title": "1 Overview",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "1.1 Scope",
+    "level": 2,
+    "parent_path": [
+     "1 Overview"
+    ],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "1.2 Safety notes",
+    "level": 2,
+    "parent_path": [
+     "1 Overview"
+    ],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "2 Routine maintenance",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 2,
+    "page_end": 2
+   },
+   {
+    "title": "2.1 Daily checks",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 2,
+    "page_end": 2
+   },
+   {
+    "title": "2.2 Lubrication",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 2,
+    "page_end": 3
+   },
+   {
+    "title": "2.2.1 Grease points",
+    "level": 3,
+    "parent_path": [
+     "2 Routine maintenance",
+     "2.2 Lubrication"
+    ],
+    "page_start": 3,
+    "page_end": 3
+   },
+   {
+    "title": "2.3 Seal replacement",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 3,
+    "page_end": 3
+   },
+   {
+    "title": "3 Troubleshooting",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 4,
+    "page_end": 4
+   },
+   {
+    "title": "3.1 Low flow",
+    "level": 2,
+    "parent_path": [
+     "3 Troubleshooting"
+    ],
+    "page_start": 4,
+    "page_end": 4
+   },
+   {
+    "title": "3.2 Noise and vibration",
+    "level": 2,
+    "parent_path": [
+     "3 Troubleshooting"
+    ],
+    "page_start": 4,
+    "page_end": 4
+   }
+  ]
+ },
+ "04_captions": {
+  "trap": "bold 11 pt captions \"Figure 1: Pump assembly\" and \"Table 2.3 Torque settings\"",
+  "pages": 4,
+  "gold": [
+   {
+    "title": "1 Overview",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "1.1 Scope",
+    "level": 2,
+    "parent_path": [
+     "1 Overview"
+    ],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "1.2 Safety notes",
+    "level": 2,
+    "parent_path": [
+     "1 Overview"
+    ],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "2 Routine maintenance",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 2,
+    "page_end": 2
+   },
+   {
+    "title": "2.1 Daily checks",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 2,
+    "page_end": 2
+   },
+   {
+    "title": "2.2 Lubrication",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 2,
+    "page_end": 3
+   },
+   {
+    "title": "2.2.1 Grease points",
+    "level": 3,
+    "parent_path": [
+     "2 Routine maintenance",
+     "2.2 Lubrication"
+    ],
+    "page_start": 3,
+    "page_end": 3
+   },
+   {
+    "title": "2.3 Seal replacement",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 3,
+    "page_end": 3
+   },
+   {
+    "title": "3 Troubleshooting",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 4,
+    "page_end": 4
+   },
+   {
+    "title": "3.1 Low flow",
+    "level": 2,
+    "parent_path": [
+     "3 Troubleshooting"
+    ],
+    "page_start": 4,
+    "page_end": 4
+   },
+   {
+    "title": "3.2 Noise and vibration",
+    "level": 2,
+    "parent_path": [
+     "3 Troubleshooting"
+    ],
+    "page_start": 4,
+    "page_end": 4
+   }
+  ]
+ },
+ "05_stranded": {
+  "trap": "a heading as the last line of pages 1 and 2, 72 pt bottom margin",
+  "pages": 4,
+  "gold": [
+   {
+    "title": "1 Overview",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "1.1 Scope",
+    "level": 2,
+    "parent_path": [
+     "1 Overview"
+    ],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "1.2 Safety notes",
+    "level": 2,
+    "parent_path": [
+     "1 Overview"
+    ],
+    "page_start": 1,
+    "page_end": 2
+   },
+   {
+    "title": "2 Routine maintenance",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 2,
+    "page_end": 2
+   },
+   {
+    "title": "2.1 Daily checks",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 2,
+    "page_end": 2
+   },
+   {
+    "title": "2.2 Lubrication",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 2,
+    "page_end": 2
+   },
+   {
+    "title": "2.2.1 Grease points",
+    "level": 3,
+    "parent_path": [
+     "2 Routine maintenance",
+     "2.2 Lubrication"
+    ],
+    "page_start": 2,
+    "page_end": 3
+   },
+   {
+    "title": "2.3 Seal replacement",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 3,
+    "page_end": 3
+   },
+   {
+    "title": "3 Troubleshooting",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 4,
+    "page_end": 4
+   },
+   {
+    "title": "3.1 Low flow",
+    "level": 2,
+    "parent_path": [
+     "3 Troubleshooting"
+    ],
+    "page_start": 4,
+    "page_end": 4
+   },
+   {
+    "title": "3.2 Noise and vibration",
+    "level": 2,
+    "parent_path": [
+     "3 Troubleshooting"
+    ],
+    "page_start": 4,
+    "page_end": 4
+   }
+  ]
+ },
+ "06_stranded_low": {
+  "trap": "as 05 with a 36 pt bottom margin (the headings sit in the bottom 6% of the page)",
+  "pages": 4,
+  "gold": [
+   {
+    "title": "1 Overview",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "1.1 Scope",
+    "level": 2,
+    "parent_path": [
+     "1 Overview"
+    ],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "1.2 Safety notes",
+    "level": 2,
+    "parent_path": [
+     "1 Overview"
+    ],
+    "page_start": 1,
+    "page_end": 2
+   },
+   {
+    "title": "2 Routine maintenance",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 2,
+    "page_end": 2
+   },
+   {
+    "title": "2.1 Daily checks",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 2,
+    "page_end": 2
+   },
+   {
+    "title": "2.2 Lubrication",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 2,
+    "page_end": 2
+   },
+   {
+    "title": "2.2.1 Grease points",
+    "level": 3,
+    "parent_path": [
+     "2 Routine maintenance",
+     "2.2 Lubrication"
+    ],
+    "page_start": 2,
+    "page_end": 3
+   },
+   {
+    "title": "2.3 Seal replacement",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 3,
+    "page_end": 3
+   },
+   {
+    "title": "3 Troubleshooting",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 4,
+    "page_end": 4
+   },
+   {
+    "title": "3.1 Low flow",
+    "level": 2,
+    "parent_path": [
+     "3 Troubleshooting"
+    ],
+    "page_start": 4,
+    "page_end": 4
+   },
+   {
+    "title": "3.2 Noise and vibration",
+    "level": 2,
+    "parent_path": [
+     "3 Troubleshooting"
+    ],
+    "page_start": 4,
+    "page_end": 4
+   }
+  ]
+ },
+ "07_all_three": {
+  "trap": "bold chapter running header, Figure and Table captions, stranded headings (72 pt margin)",
+  "pages": 4,
+  "gold": [
+   {
+    "title": "1 Overview",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "1.1 Scope",
+    "level": 2,
+    "parent_path": [
+     "1 Overview"
+    ],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "1.2 Safety notes",
+    "level": 2,
+    "parent_path": [
+     "1 Overview"
+    ],
+    "page_start": 1,
+    "page_end": 2
+   },
+   {
+    "title": "2 Routine maintenance",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 2,
+    "page_end": 2
+   },
+   {
+    "title": "2.1 Daily checks",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 2,
+    "page_end": 2
+   },
+   {
+    "title": "2.2 Lubrication",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 2,
+    "page_end": 2
+   },
+   {
+    "title": "2.2.1 Grease points",
+    "level": 3,
+    "parent_path": [
+     "2 Routine maintenance",
+     "2.2 Lubrication"
+    ],
+    "page_start": 2,
+    "page_end": 3
+   },
+   {
+    "title": "2.3 Seal replacement",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 3,
+    "page_end": 3
+   },
+   {
+    "title": "3 Troubleshooting",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 4,
+    "page_end": 4
+   },
+   {
+    "title": "3.1 Low flow",
+    "level": 2,
+    "parent_path": [
+     "3 Troubleshooting"
+    ],
+    "page_start": 4,
+    "page_end": 4
+   },
+   {
+    "title": "3.2 Noise and vibration",
+    "level": 2,
+    "parent_path": [
+     "3 Troubleshooting"
+    ],
+    "page_start": 4,
+    "page_end": 4
+   }
+  ]
+ },
+ "08_captions_other_labels": {
+  "trap": "bold 11 pt captions \"Diagram 1: Pump assembly\" and \"Photo 2: Gland nut positions\"",
+  "pages": 4,
+  "gold": [
+   {
+    "title": "1 Overview",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "1.1 Scope",
+    "level": 2,
+    "parent_path": [
+     "1 Overview"
+    ],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "1.2 Safety notes",
+    "level": 2,
+    "parent_path": [
+     "1 Overview"
+    ],
+    "page_start": 1,
+    "page_end": 1
+   },
+   {
+    "title": "2 Routine maintenance",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 2,
+    "page_end": 2
+   },
+   {
+    "title": "2.1 Daily checks",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 2,
+    "page_end": 2
+   },
+   {
+    "title": "2.2 Lubrication",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 2,
+    "page_end": 3
+   },
+   {
+    "title": "2.2.1 Grease points",
+    "level": 3,
+    "parent_path": [
+     "2 Routine maintenance",
+     "2.2 Lubrication"
+    ],
+    "page_start": 3,
+    "page_end": 3
+   },
+   {
+    "title": "2.3 Seal replacement",
+    "level": 2,
+    "parent_path": [
+     "2 Routine maintenance"
+    ],
+    "page_start": 3,
+    "page_end": 3
+   },
+   {
+    "title": "3 Troubleshooting",
+    "level": 1,
+    "parent_path": [],
+    "page_start": 4,
+    "page_end": 4
+   },
+   {
+    "title": "3.1 Low flow",
+    "level": 2,
+    "parent_path": [
+     "3 Troubleshooting"
+    ],
+    "page_start": 4,
+    "page_end": 4
+   },
+   {
+    "title": "3.2 Noise and vibration",
+    "level": 2,
+    "parent_path": [
+     "3 Troubleshooting"
+    ],
+    "page_start": 4,
+    "page_end": 4
+   }
+  ]
+ }
+}

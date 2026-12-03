@@ -795,6 +795,16 @@ def furniture_of(ext: Extraction) -> set[int]:
     return _cached("furniture", ext, _furniture)
 
 
+def last_text_page(ext: Extraction, first: int, last: int) -> int:
+    """Page of the last line in `first`..`last` that is not page furniture. A section's text runs to the next
+    heading, so the running header that opens the next page (and the footer before it) falls inside the section
+    that ends at the page break; those lines are not its text and do not stretch its page range."""
+    furniture = furniture_of(ext)
+    while last > first and last in furniture:
+        last -= 1
+    return ext.lines[last].page
+
+
 def detect_toc(ext: Extraction) -> Toc:
     toc = Toc()
     if not ext.lines:

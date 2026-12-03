@@ -1,0 +1,1 @@
+reportlab>=4,<6  # make_pdfs.py only (BSD). The PDFs kept here are the same bytes under 4.5.1 and 5.1.2.

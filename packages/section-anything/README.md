@@ -317,6 +317,11 @@ section-anything scanned.json                        # the Docling document itse
 - `section_anything.Section` and `TreeDict` type the sections and `to_dict()`;
   `SectionTree.json_schema()` returns the JSON Schema of the JSON output.
 - `tree.extraction` holds the lines with their boxes (PDF points), for highlighting.
+- `section_anything.evaluate.score_sections(gold, tree.sections)` scores a result against an answer key
+  that gives each section's parent path and first and last page: per gold section, whether it was found,
+  whether its parent path is right and whether its page span is right, plus the predicted sections that
+  match none. A small set of generated PDFs with such keys is in
+  [`benchmarks/section-traps`](https://github.com/Omniwot/section-anything/tree/main/benchmarks/section-traps).
 
 ### Chunks with a size cap
 
