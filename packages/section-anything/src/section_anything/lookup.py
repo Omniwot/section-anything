@@ -7,15 +7,15 @@ looked up in a table keyed by section number (exact printed form first, then the
 then the longest stored parent), and whatever is deeper than the stored section ("(b) paragraph 3")
 is located in that section's text as a character span. Label words (section, part, paragraph,
 item ...) are not matched by name: the document's own headings say which word names which depth. Only a word
-those headings print is held to its kind: "Annex VII" is not "Chapter VII" in a document with annexes, and a
-bracketed part stays in the heading that prints the cited word ("Clause 18(2)" is Clause 18, not an annex's
-"18.2"); "section" names any heading (research findings F215, F225, F226).
+those headings print is held to its kind: "Part II" is not "Chapter II" in a document with parts, and a
+bracketed part stays in the heading that prints the cited word ("Section 18(2)" is Section 18, not an appendix's
+"18.2."); "section" names any heading.
 A reference with no number is found by its title. Several candidates are ranked by the stated
 context, by the depth and label word of the heading, and a number that is unique in the document
-wins. Back matter (schedules, annexes, appendices, forms ...) repeats the main text's numbers, so a number that
-still names several sections goes to the part the citation names ("Schedule 2, item 3"), or to the main text when
-it names none (research finding F200). What is still ambiguous is returned as candidates, or handed to an optional
-`choose` callable (the place for a model call). No model is called by default (research finding F178).
+wins. Back matter (appendices, annexes, schedules, forms ...) repeats the main text's numbers, so a number that
+still names several sections goes to the part the citation names ("Appendix B, item 3"), or to the main text when
+it names none. What is still ambiguous is returned as candidates, or handed to an optional
+`choose` callable (the place for a model call). No model is called by default.
 """
 
 from __future__ import annotations
@@ -1190,26 +1190,26 @@ def lookup_section(sections: Sequence[dict[str, Any]], instruction: str, context
 
     When a section's `number` is empty but its heading carries one elsewhere, the lookup reads it from there
     (lookup side only; the tree is not changed): the start of the title ("Section 7b Monitoring" is 7b, "S1.3.1
-    Scope" is S1.3.1, "2.2.4: Calls" is 2.2.4, "Appendix A.2. Forms" is Appendix A.2, "§ 68.8 Definitions." is § 68.8,
+    Scope" is S1.3.1, "2.2.4: Calls" is 2.2.4, "Appendix A.2. Forms" is Appendix A.2, "§ 4.2 Scope." is § 4.2,
     with "§" read as the label word "section") or the start of the first body line when the siblings show the same
-    run of numbers ("35.—(1) ..."). Some forms are read only with the
-    document's support: a lettered number whose predecessor is printed ("11A. Duties" after "11", "11B Effects"
+    run of numbers ("24. Each team must ..."). Some forms are read only with the
+    document's support: a lettered number whose predecessor is printed ("11A. Backups" after "11", "11B Restores"
     after "11A"), and appendix letters printed without a dot that run on from A, three or more ("A Dataset
     Construction", "B Evaluation Protocol", "C Prompts"). The result's `section_number` and `section_title` report
     the found section as the lookup sees it; `section_numbers` gives the same for every section.
 
     Label words are not matched by name, with one limit: a word the document's headings print names only
-    headings that print it or none ("Annex VII" is not "Chapter VII" in a document with annexes, and is "none"
-    when no Annex VII is stored); "section" names any heading. A bracketed part of such a unit stays in the
-    heading that prints the word ("Clause 18(2)" is Clause 18 with the remainder (2), not a heading "18.2."
-    printed elsewhere), as does a number in brackets after the unit ("clause 1.2.3(2) (table item 1)").
+    headings that print it or none ("Part II" is not "Chapter II" in a document with parts, and is "none"
+    when no Part II is stored); "section" names any heading. A bracketed part of such a unit stays in the
+    heading that prints the word ("Section 18(2)" is Section 18 with the remainder (2), not a heading "18.2."
+    printed elsewhere), as does a number in brackets after the unit ("subsection 1.2.3(2) (table item 1)").
 
-    Back matter (schedules, annexes, appendices, exhibits, attachments, forms, enclosures) often repeats the main
+    Back matter (appendices, annexes, schedules, exhibits, attachments, forms, enclosures) often repeats the main
     text's numbers. When several sections still carry the cited number, a citation that names such a part
-    ("Schedule 2, item 3") keeps the ones inside it and one that names none keeps the one in the main text; this
+    ("Appendix B, item 3") keeps the ones inside it and one that names none keeps the one in the main text; this
     answers only when exactly one is left. A section is in back matter when it or a heading above it opens a part
-    ("SCHEDULE 2", "Appendix B", "FIRST SCHEDULE"), or, in a flat tree, when it comes after the first top-level
-    heading that opens a numbered schedule, annex or appendix (else a numbered form, exhibit, attachment or
+    ("APPENDIX C", "Attachment 2", "SECOND APPENDIX"), or, in a flat tree, when it comes after the first top-level
+    heading that opens a numbered appendix, annex or schedule (else a numbered form, exhibit, attachment or
     enclosure). A part the `context` names scopes the tie the same way."""
     return SectionIndex(sections).lookup(instruction, context, choose=choose, limit=limit)
 

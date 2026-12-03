@@ -63,6 +63,8 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   calls. On 653 questions from 200 papers, 88% to 91% of misses at a 6,000-token context are reader misses in every
   arm, and the total number of misses at 2,400 tokens is about the same with fixed chunks (340) as with section
   chunks (339 Standard, 342 Quick check).
+- The docstrings of `section_anything.lookup` and `lookup_section` use the same examples as the README ("Part II" is
+  not "Chapter II", "Section 18(2)", "Appendix B, item 3"). Text only; no code changed.
 - Both READMEs list the four input limits with their flag, Python argument and environment variable.
 
 ## 0.1.15 (2026-12-01)
