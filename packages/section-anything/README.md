@@ -70,8 +70,13 @@ API key as `quick` and stays within the same per-document cap. On READoc documen
 choose the threshold (an earlier version was scored on them once), it sent 28% of 905 arXiv papers
 to `quick` and scored 68.4, level with `quick` (68.0; +0.5, 95% CI -0.5 to +1.6) and above `free`
 (60.1); it sent 3.5% of 1,124 READMEs and scored 81.6, level with `free` (81.4) and above `quick`
-(70.8). That is 29% of `quick`'s cost on those papers and 3% on those READMEs. Other kinds of
-documents (manuals, reports and more) have not been tested on held-out documents yet.
+(70.8). That is 29% of `quick`'s cost on those papers and 3% on those READMEs. These numbers are
+one comparison, made on 2 November 2026 before `auto` shipped in 0.1.9: `free` and `auto` on the
+code as it stood then, and `quick` from the saved gpt-6-luna runs of releases 0.1.0 to 0.1.2 (not
+run again). `auto` has not been measured since, so compare the three modes within this paragraph
+and not with the [benchmark tables](#benchmarks-summary), which are release 0.1.11 (`quick` 69.9 on
+those papers and 76.3 on those READMEs). Other kinds of documents (manuals, reports and more) have
+not been tested on held-out documents yet.
 
 ### Optional collection tuning (`heading_guidance`)
 
