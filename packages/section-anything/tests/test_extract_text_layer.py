@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from section_anything.extract import ITALIC_FONT, extract
+from section_anything.extract import ITALIC_FONT, MAX_FORM_DEPTH, extract
 
 
 def _write(path: Path, objects: list[bytes], root: int) -> Path:
@@ -43,6 +43,33 @@ def _form_pdf(path: Path) -> Path:
         _stream(page_text, b"/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> "),
         _stream(logo_text, b"/Type /XObject /Subtype /Form /BBox [500 740 600 780] /Resources << /Font << /F1 4 0 R >> >> "),
         _stream(b"q /P Do Q q /L Do Q"),
+    ]
+    return _write(path, objects, 1)
+
+
+def _nested_form_pdf(path: Path, depth: int = 2, loop: bool = False) -> Path:
+    """One page whose only content draws a page-sized form, which only draws the next page-sized form,
+    `depth` forms in all; the innermost holds the page's text and a small form (a logo) with a label.
+    Stamping and re-wrapping tools write pages this way. With `loop`, the innermost form also draws
+    the outermost one again, as a damaged file can."""
+    page_text = (b"BT /F1 16 Tf 72 700 Td (1 Overview) Tj ET\nBT /F1 10 Tf 72 670 Td (The body of the section.) Tj ET\n"
+                 b"q /L Do Q" + (b" q /W Do Q" if loop else b""))
+    logo_text = b"BT /F1 8 Tf 520 760 Td (LOGO) Tj ET"
+    font = b"/Resources << /Font << /F1 4 0 R >> "
+    form = b"/Type /XObject /Subtype /Form /BBox [0 0 612 792] "
+    first, logo = 5, 5 + depth  # objects 5 .. 4 + depth are the page-sized forms, outermost first
+    wrappers = [_stream(b"q /W Do Q", form + b"/Resources << /XObject << /W %d 0 R >> >> " % (first + k + 1))
+                for k in range(depth - 1)]
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /W %d 0 R >> >>"
+        b" /Contents %d 0 R >>" % (first, logo + 1),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        *wrappers,
+        _stream(page_text, form + font + b"/XObject << /L %d 0 R /W %d 0 R >> >> " % (logo, first)),
+        _stream(logo_text, b"/Type /XObject /Subtype /Form /BBox [500 740 600 780] " + font + b">> "),
+        _stream(b"q 0 0 612 792 re W n /W Do Q"),
     ]
     return _write(path, objects, 1)
 
@@ -86,6 +113,27 @@ def test_text_in_a_page_sized_form_is_read(tmp_path):
 
 def test_text_in_a_small_form_stays_out(tmp_path):
     assert "LOGO" not in extract(_form_pdf(tmp_path / "form.pdf")).text
+
+
+def test_text_in_a_page_sized_form_inside_a_page_sized_form_is_read(tmp_path):
+    ext = extract(_nested_form_pdf(tmp_path / "nested.pdf"))
+    assert [ln.text for ln in ext.lines] == ["1 Overview", "The body of the section."]
+    assert ext.pages[0].has_text
+
+
+def test_text_in_a_small_form_inside_a_lifted_form_stays_out(tmp_path):
+    assert "LOGO" not in extract(_nested_form_pdf(tmp_path / "nested.pdf")).text
+
+
+def test_forms_are_followed_to_a_fixed_depth_only(tmp_path):
+    at_limit = extract(_nested_form_pdf(tmp_path / "limit.pdf", depth=MAX_FORM_DEPTH))
+    assert [ln.text for ln in at_limit.lines] == ["1 Overview", "The body of the section."]
+    assert extract(_nested_form_pdf(tmp_path / "deeper.pdf", depth=MAX_FORM_DEPTH + 1)).lines == []
+
+
+def test_a_form_that_draws_itself_is_read_once(tmp_path):
+    ext = extract(_nested_form_pdf(tmp_path / "loop.pdf", loop=True))
+    assert [ln.text for ln in ext.lines] == ["1 Overview", "The body of the section."]
 
 
 def test_cid_font_with_an_embedded_cmap_is_decoded(tmp_path):

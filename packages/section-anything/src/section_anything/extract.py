@@ -33,14 +33,16 @@ T = TypeVar("T")
 
 # Bump when the canonical text or the saved geometry changes. Extractions saved by an older
 # version should be redone; runs record the version their character offsets refer to.
-EXTRACTOR_VERSION = 8  # 8: tagged PDFs record their artifact lines; 7: lines record italics;
+EXTRACTOR_VERSION = 9  # 9: text in a page-sized form inside a page-sized form;
+# 8: tagged PDFs record their artifact lines; 7: lines record italics;
 # 6: text in page-sized forms and in fonts with an embedded CMap;
 # 5: deterministic reading order for equidistant boxes; 4: LaTeX bold fonts count as bold
 # Oldest version whose canonical text is identical to the current one: offsets from that version
 # on still map onto the page. Raise it only when `Extraction.text` changes. 5: lines of tied boxes
 # (table cells) can come in another order (25 of 200 READoc development documents). 6: PDFs that
-# draw their page text in a form or set it in a font with an embedded CMap gain that text.
-TEXT_COMPATIBLE_SINCE = 6
+# draw their page text in a form or set it in a font with an embedded CMap gain that text. 9: PDFs
+# that draw it in a form inside a form gain that text.
+TEXT_COMPATIBLE_SINCE = 9
 
 LAPARAMS = {
     "line_overlap": 0.5,
@@ -357,28 +359,45 @@ def _analyze(layout, laparams) -> None:
     layout.analyze(laparams)
 
 
+# How many forms deep `_lift_page_forms` looks. Stamping and re-wrapping tools add a level each time a
+# page passes through them; a form drawn inside itself by a damaged file must not be followed for ever.
+MAX_FORM_DEPTH = 8
+
+
 def _lift_page_forms(layout) -> None:
-    """Put the contents of a form that covers most of the page onto the page itself.
+    """Put the contents of a form that covers most of the page onto the page itself, also when that
+    form is inside another such form.
 
     Some publishers draw each page's text inside a form XObject (printed UK Acts from 2011-2016
     do). pdfminer returns a form as an LTFigure, and layout analysis skips text inside figures,
-    so those pages came out empty. Smaller figures (charts, logos) stay figures, so their labels
-    still don't become lines."""
+    so those pages came out empty. A lifted form's own contents are checked the same way, because
+    tools that stamp or re-wrap pages put a page-sized form inside a page-sized form (a stamp added
+    over a page that was already imported as a form), and lifting one level left the text one
+    figure down. Smaller figures (charts, logos) stay figures at every depth, so their labels still
+    don't become lines, and so does anything more than `MAX_FORM_DEPTH` forms down. One pass over
+    the page's objects, in drawing order."""
     from pdfminer.layout import LTFigure
 
     x0, y0, x1, y1 = layout.bbox
     area = (x1 - x0) * (y1 - y0)
     if area <= 0:
         return
+
+    def covers_page(obj) -> bool:
+        w = min(obj.x1, x1) - max(obj.x0, x0)
+        h = min(obj.y1, y1) - max(obj.y0, y0)
+        return w > 0 and h > 0 and w * h >= 0.5 * area
+
     objs = []
-    for obj in layout._objs:
-        if isinstance(obj, LTFigure):
-            w = min(obj.x1, x1) - max(obj.x0, x0)
-            h = min(obj.y1, y1) - max(obj.y0, y0)
-            if w > 0 and h > 0 and w * h >= 0.5 * area:
-                objs.extend(obj._objs)
-                continue
-        objs.append(obj)
+    stack = [iter(layout._objs)]  # a stack, not recursion: Python's own depth limit is never in play
+    while stack:
+        obj = next(stack[-1], None)
+        if obj is None:
+            stack.pop()
+        elif isinstance(obj, LTFigure) and len(stack) <= MAX_FORM_DEPTH and covers_page(obj):
+            stack.append(iter(obj._objs))
+        else:
+            objs.append(obj)
     layout._objs = objs
 
 
