@@ -23,6 +23,10 @@ isolates heading accuracy.
   evidence that A misses, C's answers are clearly better (+16 F1 on those 115 questions). Small
   losses elsewhere cancel this out. Asking the same excerpts a second time moves F1 by 1.5 points,
   as much as any difference between arms.
+- **Where the misses come from (added 3 December 2026).** Split by the first stage that failed, most
+  misses are reader misses: the evidence was retrieved and the answer still scored below 0.5 (88% to 91%
+  of misses at 6,000 tokens, 64% to 72% at 2,400). Section chunks have fewer retrieval misses, but the
+  total number of misses is about the same in every arm ([table](#where-the-misses-come-from-added-3-december-2026)).
 
 ## Setup
 
@@ -194,6 +198,62 @@ numbers; document title, Abstract and References left out):
 - Parent agreement is low for every arm. Qasper's names often leave out parent sections that the
   PDF prints ("Sexist Tweets" without "3 Datasets"), so this column understates everyone.
 - Even so, none of this made a difference to retrieval or answers.
+
+## Where the misses come from (added 3 December 2026)
+
+A reader asked which stage a miss comes from. Every miss was split by the first stage that failed, with the
+rules written down before counting. The table was computed from the saved per-question files of the run above;
+no model was called and nothing was run again.
+
+- **Miss:** answer F1 below 0.5 (official Qasper token F1, best over annotators).
+- **Section detection:** no gold evidence paragraph sits whole in a chunk whose section title equals the
+  Qasper section name of that paragraph (numbers dropped, case and punctuation ignored).
+- **Retrieval:** a paragraph sits in a correctly titled section, but the retrieved context does not hold any
+  evidence.
+- **Reader:** the evidence was retrieved and the answer still scored below 0.5.
+
+Qasper test v0.3, 200 papers, the 653 questions with gold evidence found in the extracted text (Docling:
+52 papers, 164 questions). Library code as of 21 October 2026. Share of misses in brackets.
+
+| Arm | Context | Questions | Misses | Section detection | Retrieval | Reader |
+|---|---|---|---|---|---|---|
+| A fixed chunks (no sections) | 6,000 | 653 | 306 | 0 (0%) | 27 (9%) | 279 (91%) |
+| A fixed chunks (no sections) | 2,400 | 653 | 340 | 1 (0%) | 123 (36%) | 216 (64%) |
+| C SA Standard | 6,000 | 653 | 324 | 25 (8%) | 14 (4%) | 285 (88%) |
+| C SA Standard | 2,400 | 653 | 339 | 26 (8%) | 78 (23%) | 235 (69%) |
+| E SA Quick check | 6,000 | 653 | 319 | 19 (6%) | 13 (4%) | 287 (90%) |
+| E SA Quick check | 2,400 | 653 | 342 | 24 (7%) | 76 (22%) | 242 (71%) |
+| D gold names (same matcher) | 6,000 | 653 | 316 | 11 (3%) | 18 (6%) | 287 (91%) |
+| D gold names (same matcher) | 2,400 | 653 | 331 | 14 (4%) | 80 (24%) | 237 (72%) |
+| B Docling (52 oldest papers) | 6,000 | 164 | 78 | 3 (4%) | 5 (6%) | 70 (90%) |
+| B Docling (52 oldest papers) | 2,400 | 164 | 86 | 3 (3%) | 25 (29%) | 58 (67%) |
+
+For arm A the first column counts evidence cut across two fixed chunks, since there are no sections. The
+Docling rows cover 52 papers and the other rows 200, so their counts are not comparable with each other.
+
+How to read it:
+
+- **Most misses are reader misses** in every arm: 88% to 91% at 6,000 tokens and 64% to 72% at 2,400. The
+  evidence was in the context and the answer still scored under 0.5. This bucket also holds right answers
+  worded differently from the references, and answer-model noise (a rerun moved F1 by 1.5 points).
+- **Retrieval misses grow as the context shrinks, and section chunks have fewer of them:** 76 to 80 at
+  2,400 tokens for arms C, D and E, against 123 for fixed chunks. **The total number of misses is still about
+  the same in every arm:** 340 for fixed chunks, 339 for Standard and 342 for Quick check at 2,400 tokens.
+  Fewer retrieval misses did not mean fewer missed questions: the other two buckets are larger by about as
+  much (for Standard, 26 + 235 against 1 + 216).
+- **Section detection is a small bucket for the Section Anything arms (6% to 8% of misses), and a title
+  mismatch did not make a miss more likely.** In arm C at 6,000 tokens, 25 of the 50 questions that failed
+  the title rule were missed (50%), against 299 of 603 that passed it (50%). Even the gold names fail the
+  rule on 27 of 653 questions, because the matcher could not place some gold names on the extracted text, so
+  a good part of this bucket is matcher noise, not heading errors.
+- **Evidence is rarely cut in two.** In arm C, 21 of 1,618 evidence paragraphs (1.3%) were not held whole by
+  any single chunk (4 at a section boundary, 8 by the size cap, 9 unclear).
+
+Limits: one dataset of short NLP papers; gold section names as Qasper's own parse gives them (they often drop
+parent sections and sometimes come from another paper version); 54 of the 707 questions have no gold evidence
+in the extracted text and are left out; figure and table captions have no gold section, so 21 questions skip
+the detection check; at 1,200 tokens no answers were generated, so no reader share exists there; the
+threshold matters (reader share at 6,000 tokens for arm C: 85% at F1 < 0.3, 88% at < 0.5, 89% at < 0.8).
 
 ## Interpretation
 

@@ -58,6 +58,11 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   2026, before `auto` shipped in 0.1.9, with `quick`'s scores from the saved runs of releases 0.1.0 to 0.1.2. That is
   why it gives `quick` 68.0 and 70.8 where the benchmark tables (release 0.1.11) give 69.9 and 76.3. No number
   changed; `auto` has not been measured since.
+- `docs/rag-qasper.md` gains a table of where the misses of the Qasper comparison come from (section detection,
+  retrieval or the reader), computed from the saved per-question files of the 21 October 2026 run with no new model
+  calls. On 653 questions from 200 papers, 88% to 91% of misses at a 6,000-token context are reader misses in every
+  arm, and the total number of misses at 2,400 tokens is about the same with fixed chunks (340) as with section
+  chunks (339 Standard, 342 Quick check).
 - Both READMEs list the four input limits with their flag, Python argument and environment variable.
 
 ## 0.1.15 (2026-12-01)
