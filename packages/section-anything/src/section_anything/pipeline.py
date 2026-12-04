@@ -40,7 +40,7 @@ from section_anything.outline_check import demote_unlisted_headings, rebound
 from section_anything.possible_misses import possible_misses
 from section_anything.strategies.base import Context, RawSection, Strategy
 from section_anything.strategies.llm_text import LlmReviewStrategy, LlmTextStrategy
-from section_anything.strategies.rules import RulesStrategy, running_heads
+from section_anything.strategies.rules import RulesStrategy, running_heads, title_block_lines
 from section_anything.structure import Toc, toc_of
 from section_anything.titles import tidy_title
 
@@ -277,7 +277,7 @@ async def run(
         sections = check.sections
         extra["outline_check"] = check.summary()
     if not strategy.uses_llm:
-        sections = drop_running_heads(sections, ext)
+        sections = drop_title_block(drop_running_heads(sections, ext), ext)
         annotate(sections, ext)  # Free's own evidence for each heading; mode "auto" decides on it
     extra["possible_misses"] = possible_misses(sections, ext, unresolved, model=strategy.uses_llm)
     show_titles(sections)
@@ -300,6 +300,17 @@ def drop_running_heads(sections: list[dict], ext: Extraction) -> list[dict]:
                             model_end=None, end_agrees=None, title_verified=None, flags=["front_matter"],
                             shown_title=None))
     return rebound(kept, ext)
+
+
+def drop_title_block(sections: list[dict], ext: Extraction) -> list[dict]:
+    """Free's sections without the lines of the first page's title block (`rules.title_block_lines`: a byline, a date
+    or a subtitle under the document's title); their lines stay in the text of the section before them. After the
+    outline check and the running heads, so every other section, its level included, is as it was with them. The
+    first section is never one of them: each stands below a larger heading."""
+    drop = title_block_lines(sections, ext)
+    if not drop:
+        return sections
+    return rebound([s for k, s in enumerate(sections) if k not in drop], ext)
 
 
 def show_titles(sections: list[dict]) -> None:
@@ -328,7 +339,7 @@ async def free_sections(ext: Extraction, settings: Settings | None = None, *, in
     mark_doc_title(sections, ext)
     if "free" in (settings or Settings()).demote_unlisted_headings:
         sections = demote_unlisted_headings(sections, ext, strict=False).sections
-    sections = drop_running_heads(sections, ext)
+    sections = drop_title_block(drop_running_heads(sections, ext), ext)
     if not internal:
         show_titles(sections)
     return sections
