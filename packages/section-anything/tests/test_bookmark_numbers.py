@@ -8,7 +8,7 @@ import asyncio
 from section_anything.extract import Extraction, Line, OutlineItem, Page
 from section_anything.llm import Usage
 from section_anything.strategies.base import Context
-from section_anything.strategies.rules import RulesStrategy
+from section_anything.strategies.rules import RulesStrategy, _word_label_number
 from section_anything.structure import anchor_bookmarks, number_parts, same_number
 
 BODY = "Ordinary body text runs here for a while and says nothing."
@@ -133,3 +133,45 @@ def test_numbered_heading_above_its_first_subsection_is_kept_at_the_outlines_dep
     # level 3 (under the document and its chapter), so "1.2" goes there too; without that it would sit at level 2.
     assert got["1.2"] == ("Sites", 3)
     assert got["1.1"] == ("Plan", 3) and got["1.2.1"] == ("Northern sites", 4)
+
+
+def _manual(labels: tuple[str, str], numbers: tuple[str, str] = ("", "")) -> Extraction:
+    """A manual whose chapters open with a label line above the title line, both in the heading type; the outline
+    names the title line."""
+    rows = []
+    for page, label, title, sub in ((1, labels[0], "PREREQUISITES", "1.1 Supported systems"),
+                                    (2, labels[1], "INSTALLATION", "2.1 Prepare environment")):
+        rows += [(page, label, 14, True, 480, 720), (page, title, 14, True, 420, 690), (page, BODY, 10, False, 72, 660),
+                 (page, BODY, 10, False, 72, 648), (page, sub, 12, True, 72, 620), (page, BODY, 10, False, 72, 600),
+                 (page, BODY, 10, False, 72, 588)]
+    ext = _ext(rows, [])
+    y = {ln.text: ln.y1 + 2 for ln in ext.lines}
+    ext.outline = [OutlineItem(1, f"{numbers[0]} Prerequisites".strip(), 1, y["PREREQUISITES"]),
+                   OutlineItem(2, "Supported systems", 1, y["1.1 Supported systems"]),
+                   OutlineItem(1, f"{numbers[1]} Installation".strip(), 2, y["INSTALLATION"]),
+                   OutlineItem(2, "Prepare environment", 2, y["2.1 Prepare environment"])]
+    return ext
+
+
+def test_number_words_of_bare_labels():
+    assert _word_label_number("ONE") == 1 and _word_label_number("Chapter Two") == 2
+    assert _word_label_number("TWENTYONE") == 21 and _word_label_number("Forty-one") == 41
+    assert _word_label_number("PART NINETEEN:") == 19 and _word_label_number("thirty") == 30
+    assert _word_label_number("ONE PREREQUISITES") is None and _word_label_number("Someone") is None
+    assert _word_label_number("Chapter") is None and _word_label_number("Tension") is None
+
+
+def test_heading_starts_at_a_label_written_as_a_number_word():
+    for labels in (("ONE", "TWO"), ("CHAPTER ONE", "CHAPTER TWO")):
+        got = {title: (line, number) for line, number, title, _level in _free(_manual(labels))}
+        assert got["Prerequisites"] == (0, labels[0]) and got["Installation"] == (7, labels[1])
+        starts = [line for line, *_ in _free(_manual(labels))]
+        assert starts == sorted(set(starts)) and 1 not in starts and 8 not in starts  # one section per chapter
+
+
+def test_number_word_label_must_agree_with_the_entrys_own_number():
+    got = {title: line for line, _number, title, _level in _free(_manual(("ONE", "TWO"), ("1", "2")))}
+    assert got["Prerequisites"] == 0 and got["Installation"] == 7
+    # "TWO" over an entry numbered 1 and "ONE" over an entry numbered 2 are not those entries' labels.
+    got = {title: line for line, _number, title, _level in _free(_manual(("TWO", "ONE"), ("1", "2")))}
+    assert got["Prerequisites"] == 1 and got["Installation"] == 8

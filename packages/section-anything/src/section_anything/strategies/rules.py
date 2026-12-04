@@ -2015,14 +2015,46 @@ def _takes_in(r: RawSection, line: Line) -> bool:
     return bool(text) and any(f" {text} " in f" {canon(t)} " for t in (r.start_marker, r.title))
 
 
+_UNITS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+_TEENS = ("ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
+_TENS = ("twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+# A bare label whose number is written as a word, alone on its line or after its kind: "ONE", "Chapter Two",
+# "TWENTY-ONE", "TWENTYONE" (one to ninety-nine).
+WORD_LABEL_ONLY = re.compile(
+    rf"^(?:(?:chapter|part|section|appendix|unit|lesson|module|book)\s+)?"
+    rf"(?:(?P<tens>{'|'.join(_TENS)})(?:[\s-]?(?P<unit>{'|'.join(_UNITS)}))?|(?P<teen>{'|'.join(_TEENS)})"
+    rf"|(?P<one>{'|'.join(_UNITS)}))[.:]?$",
+    re.I,
+)
+
+
+def _word_label_number(label: str) -> int | None:
+    """The number of a bare label written as a word ("ONE" -> 1, "Chapter Twenty-one" -> 21), or None."""
+    m = WORD_LABEL_ONLY.match(label)
+    if not m:
+        return None
+    if m.group("teen"):
+        return 10 + _TEENS.index(m.group("teen").lower())
+    if m.group("one"):
+        return 1 + _UNITS.index(m.group("one").lower())
+    return 10 * (2 + _TENS.index(m.group("tens").lower())) + (1 + _UNITS.index(m.group("unit").lower()) if m.group("unit") else 0)
+
+
 def _label_above(r: RawSection | None, a: Anchored, above: Line, line: Line) -> str | None:
     """The bare label ("Chapter 2", "APPENDIX B:") that opens the heading whose title line the outline entry `a`
     names: it stands on the line above, typography read label and title as one heading (`r`, found on that line),
-    and the entry's own number, if it has one, can be the label's ("2" for "Chapter 2")."""
+    and the entry's own number, if it has one, can be the label's ("2" for "Chapter 2"). The label's number can be
+    written as a word ("ONE", "CHAPTER TWO": `WORD_LABEL_ONLY`); the entry's own number, if it has one, must then end
+    in that number ("2" or "II-2" for "TWO")."""
     label = _label_text(above.text).strip()
-    if r is None or not LABEL_ONLY.match(label) or not _takes_in(r, line):
+    if r is None or not _takes_in(r, line):
         return None
-    return label if not a.number or same_number(a.number, label) else None
+    if LABEL_ONLY.match(label):
+        return label if not a.number or same_number(a.number, label) else None
+    word = _word_label_number(label)
+    if word is None:
+        return None
+    return label if not a.number or number_parts(a.number)[-1:] == [str(word)] else None
 
 
 def _heading_above(r: RawSection, below: RawSection, aside: bool, line: Line) -> bool:
@@ -2165,7 +2197,8 @@ class RulesStrategy(Strategy):
             elif a.line and a.line - 1 not in by_line and (
                     label := _label_above(found.get(a.line - 1), a, lines[a.line - 1], lines[a.line])):
                 # The entry names the title line of a heading that opens with a bare label on the line above
-                # ("Chapter 2" over "Methods"): the heading starts at its label and takes it as its number.
+                # ("Chapter 2" over "Methods", "TWO" over "INSTALLATION"): the heading starts at its label and
+                # takes it as its number.
                 line, number = a.line - 1, label
                 marker = f"{lines[line].text.strip()} {marker}"
             out.append(RawSection(title=a.title, level=a.level, number=number, start_marker=marker[:160], start_line=line,
