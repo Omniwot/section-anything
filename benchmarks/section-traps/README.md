@@ -53,41 +53,68 @@ counts as the match and the other as false, so "found" does not say which of the
 Free mode (no model, no API key), 11 gold sections per file, one run (Free is deterministic). Each cell is found /
 parent path right / page span right, then the number of false sections.
 
-| PDF | 0.1.15 and 0.1.16 |
-|---|---|
-| `01_control` | 11 / 11 / 11, 0 false |
-| `02_header_plain` | 11 / 11 / 9, 0 false |
-| `03_header_bold` | 11 / 11 / 10, 4 false |
-| `04_captions` | 11 / 11 / 11, 0 false |
-| `08_captions_other_labels` | 11 / 11 / 11, 2 false |
-| `05_stranded` | 11 / 11 / 11, 0 false |
-| `06_stranded_low` | 10 / 10 / 9, 0 false |
-| `07_all_three` | 11 / 11 / 9, 4 false |
+| PDF | 0.1.15 and 0.1.16 | unreleased (after 0.1.16) |
+|---|---|---|
+| `01_control` | 11 / 11 / 11, 0 false | 11 / 11 / 11, 0 false |
+| `02_header_plain` | 11 / 11 / 9, 0 false | 11 / 11 / 9, 0 false |
+| `03_header_bold` | 11 / 11 / 10, 4 false | 11 / 11 / 9, 0 false |
+| `04_captions` | 11 / 11 / 11, 0 false | 11 / 11 / 11, 0 false |
+| `08_captions_other_labels` | 11 / 11 / 11, 2 false | 11 / 11 / 11, 2 false |
+| `05_stranded` | 11 / 11 / 11, 0 false | 11 / 11 / 11, 0 false |
+| `06_stranded_low` | 10 / 10 / 9, 0 false | 10 / 10 / 9, 0 false |
+| `07_all_three` | 11 / 11 / 9, 4 false | 11 / 11 / 10, 0 false |
 
-Every row and every false section is in `results/0.1.15.json` and `results/0.1.16.json`; the two releases give the
-same results.
+Every row and every false section is in `results/0.1.15.json`, `results/0.1.16.json` (the two releases give the
+same results) and `results/unreleased.json`.
 
-Four gaps are open, and the library's tests keep them visible as expected failures
+How often each gap occurs was counted on about 2,900 real documents before any rule was changed (909 READoc arXiv
+papers, 1,124 READoc READMEs, the 641 RFCs of `benchmarks/rfc-errata-lookup`, and two smaller mixed sets of 26 and
+100 documents), with one detector per gap written before the count and a hand check of the hits. The counts are
+given with each gap below; they are what the detectors could see, not rates.
+
+**Closed after 0.1.16: a bold page header that repeats the chapter title is a section on every page**
+(`03_header_bold`, `07_all_three`: four false sections each in 0.1.16, none now). Free removes a running header
+that repeats on three pages or sits in the page margin in small type; this one changes with the chapter, is larger
+than body text and is bold, and Free keeps bold lines at the top of pages on purpose, because real bold
+subheadings open pages too. Free now drops a section when all of this holds: its heading is one line, the first
+text on its page and above the text block (higher than running text starts on any page of that size); it is set
+no more than 1 pt over the body size; no section in the same size, weight and slant starts further down a page;
+and another section has the same number and title set at least 1 pt larger. The line stays in the text.
+- On the real documents the bold form was not found (of 30 sampled sections that repeat an earlier title at the top
+  of a page, 19 were bold and none of those was a header: they were subheadings used again, table header cells and
+  title pages), but the same failure with a header in plain or italic type was (9 of the 30, in 5 documents). The
+  rule is written for both.
+- With the rule, 7 of the 2,900 documents change: 48 sections go, each read by hand and each a running head, and no
+  other section changes except the end of the section before each one. READoc heading-tree TEDS: arXiv 62.41 to
+  62.43 (905 papers, one changed), READMEs 81.60 unchanged (1,124).
+- In `03_header_bold` two page spans are now a page too long ("1.2 Safety notes" pages 1-2, "2.3 Seal replacement"
+  pages 3-4), as in `02_header_plain`: the header that opens the next page lies in the section that ended at the
+  page break (gap 3 below). In 0.1.16 the false section that started at the header hid this, and took the page-3
+  text of "2.2 Lubrication" instead, which is now right. `07_all_three` goes from 9 right spans to 10.
+
+Three gaps are open, and the library's tests keep them visible as expected failures
 (`packages/section-anything/tests/test_trap_set.py`):
 
-1. **A bold page header that repeats the chapter title is a section on every page** (`03_header_bold`,
-   `07_all_three`: four false sections each). Free removes a running header that repeats on three pages or sits in
-   the page margin in small type; this one changes with the chapter, is larger than body text and is bold. Free
-   keeps bold lines at the top of pages on purpose, because real bold subheadings open pages too. The false
-   section then takes the text under it: "2.2 Lubrication" loses its page-3 text in `03`, and both stranded
-   headings lose their text in `07`.
-2. **A bold caption whose first word is not a known caption word is a section** (`08_captions_other_labels`: two
+1. **A bold caption whose first word is not a known caption word is a section** (`08_captions_other_labels`: two
    false sections). "Figure 1:" and "Table 2.3" are recognised by their first word; "Diagram 1:" and "Photo 2:"
-   are not.
-3. **A body-size bold heading in the bottom 6% of a page is dropped** (`06_stranded_low`: "2.2.1 Grease points"
+   are not. On the real documents, 13 sections in 7 documents open with one capitalised word, a number and a colon
+   or full stop where the word is neither a caption word nor a structural one ("Chapter", "Step"), and none is a
+   caption: 9 are headings that the READoc answer keys list ("Series 1: ...", "Update 2024: ...") and 4 are bold
+   labels over their own paragraph. A rule that read this shape as a caption would have removed headings only, so
+   none was written.
+2. **A body-size bold heading in the bottom 6% of a page is dropped** (`06_stranded_low`: "2.2.1 Grease points"
    is missing and "2.2 Lubrication" keeps its text, so its span is a page too long). Small lines in the top or
-   bottom 6% of a page are read as page furniture. The 12 pt heading at the same height is found.
-4. **A running header that opens the next page stretches the page span** (`02_header_plain`: "1.2 Safety notes"
-   is given pages 1-2 and "2.3 Seal replacement" pages 3-4). A section's text runs to the next heading, so the
-   header line at the top of the next page lies inside the section that ended at the page break, and `page_end` is
-   the page of the section's last line. Leaving out lines read as page furniture was tried and not shipped: on
-   real documents those lines include body text that repeats word for word (a table that continues over several
-   pages, a paragraph repeated under many headings), and whole pages of a section's own text fell out of its range.
+   bottom 6% of a page are read as page furniture. The 12 pt heading at the same height is found. On the real
+   documents 3 bold numbered lines were dropped this way at the bottom of a page and none is a heading (a footer
+   that names the chapter, two dates under signatures); at the top of a page there are 2, both real headings that
+   open the right-hand column of a two-column paper. Too few to shape a rule on.
+3. **A running header that opens the next page stretches the page span** (`02_header_plain`: "1.2 Safety notes"
+   is given pages 1-2 and "2.3 Seal replacement" pages 3-4; the same two in `03_header_bold`, and "2.3 Seal
+   replacement" in `07_all_three`). A section's text runs to the next heading, so the header line at the top of
+   the next page lies inside the section that ended at the page break, and `page_end` is the page of the section's
+   last line. Leaving out lines read as page furniture was tried and not shipped: on real documents those lines
+   include body text that repeats word for word (a table that continues over several pages, a paragraph repeated
+   under many headings), and whole pages of a section's own text fell out of its range.
 
 Not covered: bookmarks or a contents page (Free would take its outline from them), unnumbered headings, headers
 with a page number in the same line, italic headers, two columns, scanned pages, other PDF writers, the model

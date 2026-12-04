@@ -2,9 +2,10 @@
 headers, captions set like headings and headings stranded at the bottom of a page, each with an answer key that
 gives every section's parent path and page span.
 
-`RESULTS` is what Free does today, gaps included. The four known gaps are also written as strict expected
+`RESULTS` is what Free does today, gaps included. The three known gaps are also written as strict expected
 failures: the day one is fixed, its test fails as "unexpectedly passing" (and the file's row in `RESULTS` no longer
-matches). Remove the mark, update the row and the table in the set's README together.
+matches). Remove the mark, update the row and the table in the set's README together. A fourth, the bold running
+header, was closed this way: its test now passes.
 
 The set shows that a trap can bite, not how often it does on real documents; it is not a reason by itself to
 change Free's defaults.
@@ -29,11 +30,11 @@ pytestmark = pytest.mark.skipif(not (SET / "gold.json").is_file(),
 RESULTS = {
     "01_control": (11, 11, 11, 0),
     "02_header_plain": (11, 11, 9, 0),  # gap: the running header that opens the next page stretches the page span
-    "03_header_bold": (11, 11, 10, 4),  # gap: the bold running header is a section on every page
+    "03_header_bold": (11, 11, 9, 0),  # the bold header opens no section; two page spans stretch as in 02_header_plain
     "04_captions": (11, 11, 11, 0),
     "05_stranded": (11, 11, 11, 0),
     "06_stranded_low": (10, 10, 9, 0),  # gap: the body-size heading in the bottom 6% of the page is dropped
-    "07_all_three": (11, 11, 9, 4),  # gap: the bold running header again; it also takes the stranded headings' text
+    "07_all_three": (11, 11, 10, 0),  # the bold header opens no section; one page span stretches as in 02_header_plain
     "08_captions_other_labels": (11, 11, 11, 2),  # gap: "Diagram 1:" and "Photo 2:" captions are sections
 }
 
@@ -81,12 +82,21 @@ def test_plain_running_header_does_not_stretch_page_spans():
     assert (rows["2.3 Seal replacement"]["page_start"], rows["2.3 Seal replacement"]["page_end"]) == (3, 3)
 
 
-@pytest.mark.xfail(strict=True, reason="known gap: a bold page header that repeats the chapter title becomes a "
-                                       "false section on every page (bold lines are kept on purpose: see "
-                                       "test_broad_accuracy.py)")
 @pytest.mark.parametrize("name", ["03_header_bold", "07_all_three"])
 def test_bold_running_header_is_not_a_section(name):
+    """A bold page header that repeats the chapter title, above the text block and smaller than the chapter heading,
+    opens no section (`rules.running_heads`). Bold lines at the top of a page are otherwise kept on purpose: see
+    test_broad_accuracy.py and test_running_heads.py."""
     assert _score(name)["false_sections"] == []
+
+
+@pytest.mark.xfail(strict=True, reason="known gap, as in 02_header_plain: the bold header that opens the next page "
+                                       "lies in the section that ended at the page break, so its page span runs a "
+                                       "page too far")
+def test_bold_running_header_does_not_stretch_page_spans():
+    rows = {r["title"]: r["predicted"] for r in _score("03_header_bold")["sections"]}
+    assert (rows["1.2 Safety notes"]["page_start"], rows["1.2 Safety notes"]["page_end"]) == (1, 1)
+    assert (rows["2.3 Seal replacement"]["page_start"], rows["2.3 Seal replacement"]["page_end"]) == (3, 3)
 
 
 @pytest.mark.xfail(strict=True, reason='known gap: a bold caption whose first word is outside the caption list '
