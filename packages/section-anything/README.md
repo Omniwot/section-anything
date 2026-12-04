@@ -529,8 +529,9 @@ tree.lookup("See section 2.", context="Appendix B")         # the context scopes
 The result (`section_anything.Lookup`) carries `sections` (one index; several when the step is
 ``ambiguous``; none when ``none``), `step` (``exact``, ``parent``, ``context``, ``title``,
 ``choice``, ``fallback``, ``ambiguous`` or ``none``), the cited `number`, the `remainder` with its
-span in the section's own text, ranked `candidates` (up to `limit`, default 15), a `note`, and the
-found section's `section_number` and `section_title` as the lookup sees them. What
+span in the section's own text, ranked `candidates` (up to `limit`, default 15), a `note`, the
+found section's `section_number` and `section_title` as the lookup sees them, and `is_named_section`
+(whether that section is the one named or a nearby one; see the limit below). What
 is still ambiguous is returned as candidates rather than guessed. An optional `choose(instruction,
 candidates)` callable is called with the few candidates when the rules leave several, and with
 every section when they find none, and returns a section index or None: the place for a model call
@@ -539,8 +540,28 @@ deterministic. `section_anything.lookup_section(sections, instruction)` does the
 dicts, and `SectionIndex` builds the table once for many lookups.
 
 One limit to know: when the named section is missing from the tree (a heading the tree merged into
-another or did not find), the lookup can still return a nearby section, such as the parent of the cited
-number, instead of saying it is absent, so check `step` and `candidates`.
+another or did not find), the lookup still returns a nearby section by default, such as the parent of the
+cited number. The result's `is_named_section` says which case it is: True when the one section returned is
+the section the citation names itself, False when a nearby section answers instead (and when several or none
+are returned). With `strict=True` a nearby section is not returned at all: `sections` is empty, `step` is
+``none``, `note` says so in words and `candidates` lists the nearby sections first.
+
+```python
+hit = tree.lookup("Section 4.1.2")                 # 4.1.2 is not in the tree, 4.1 is
+hit["sections"], hit["step"], hit["is_named_section"]   # ([12], 'parent', False): section 4.1, not the one named
+hit = tree.lookup("Section 4.1.2", strict=True)
+hit["sections"], hit["note"]     # ([], 'section 4.1.2 is not in the tree; nearest is 4.1')
+```
+
+A part deeper than any heading ("4.1(b)" in a document whose headings stop at 4.1) and a section the tree is
+missing look the same to the lookup, so both give False, and nothing under `strict=True`; `strict` is off by
+default for that reason. Two cases are not caught: a tree that stores another heading under the cited number (a
+contents line kept as a section) and a tree that puts a heading under the wrong parent, so that "6.1" under "7"
+reads as 7.6.1; both come back as the named section. On the RFC errata benchmark below (0.1.16 trees), every
+single section the lookup returns for the 1,705 checked numbers is marked True (1,700 of them the right section
+with its printed number and title), so `strict=True` returns the same sections there; with the right section
+deleted from the section list, 1,700 of 1,701 lookups were marked False or returned nothing, and one returned a
+section nested under the wrong parent as the named one.
 
 Measured on a fresh held-out set built before the library was run on it (pre-registered rule; measured
 on 0.1.14, and 0.1.15 scores the same): 1,152 references generated from the section tables of 46 public
