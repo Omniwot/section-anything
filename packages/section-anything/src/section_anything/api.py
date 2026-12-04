@@ -368,9 +368,9 @@ class SectionTree:
         candidates when the rules leave several and with every section when they find none, that
         returns a section index or None. `is_named_section` in the result says whether the section
         returned is the one the citation names itself or a nearby one (the stored parent of a number that
-        is not stored); ``strict=True`` returns no section in the second case, with a `note` in words
-        ("section 4.1.2 is not in the tree; nearest is 4.1") and the nearby sections first in
-        `candidates`. The lookup table is built once and kept (rebuilt when the
+        is not stored), and in the second case `note` says so in words ("section 4.1.2 is not in the
+        tree; nearest is 4.1"); ``strict=True`` then returns no section, with the same `note` and the
+        nearby sections first in `candidates`. The lookup table is built once and kept (rebuilt when the
         number of sections changes; do not edit `sections` in place between lookups)."""
         from section_anything.lookup import SectionIndex
 

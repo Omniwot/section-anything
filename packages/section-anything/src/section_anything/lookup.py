@@ -47,7 +47,8 @@ class Lookup(TypedDict):
     remainder_start: int | None  # character span of the remainder in the section's own text, when it was found
     remainder_end: int | None
     candidates: list[int]  # ranked candidate sections, best first, up to `limit`
-    note: str  # why nothing or several ("no number", "no such number", ...), or how a lettered number not stored was placed
+    note: str  # why nothing or several ("no number", "no such number", ...), how a lettered number not stored was placed,
+    # and, when a nearby section answers, that it does ("section 4.1.2 is not in the tree; nearest is 4.1")
     section_number: str  # the found section's number as the lookup sees it (stored, or recovered from its heading), or ""
     section_title: str  # the found section's title without a recovered number, or ""
     is_named_section: bool  # True: `sections` holds the one section the cited number (or title) names itself; False: a
@@ -1122,11 +1123,16 @@ class SectionIndex:
                 found = _Found([picked], "choice" if found.step == "ambiguous" else "fallback", found.remainder,
                                extra=found.ids + found.extra, used_end=found.used_end, number=found.number,
                                missed=found.missed)
+        named = self._named(instruction, found)
+        note = found.note
+        if len(found.ids) == 1 and not named and found.step != "fallback":
+            # a nearby section answers: the note says so in the words a strict lookup uses, after what it already says
+            said = self._absent(instruction, found)
+            note = f"{note}; {said}" if note else said
         out: Lookup = {"sections": list(found.ids), "step": found.step, "number": found.number, "remainder": "",
                        "remainder_start": None, "remainder_end": None,
-                       "candidates": self.rank(instruction, found, limit), "note": found.note,
-                       "section_number": "", "section_title": "",
-                       "is_named_section": self._named(instruction, found)}
+                       "candidates": self.rank(instruction, found, limit), "note": note,
+                       "section_number": "", "section_title": "", "is_named_section": named}
         if len(found.ids) == 1:
             e = self.entries[found.ids[0]]
             out["section_number"], out["section_title"] = e.number, e.title
@@ -1142,8 +1148,8 @@ class SectionIndex:
         return not self._remainder(instr, self.entries[found.ids[0]], found.remainder, found.used_end)[0]
 
     def _absent(self, instr: str, found: _Found) -> str:
-        """The note of a strict lookup whose named section is not stored: "section 4.1.2 is not in the tree; nearest
-        is 4.1"."""
+        """The note when the named section is not stored and a nearby one answers (or, in a strict lookup, would):
+        "section 4.1.2 is not in the tree; nearest is 4.1"."""
         cited = found.missed or found.number
         if len(found.ids) == 1 and found.step in NAMED_STEPS and not found.remainder and not found.missed:
             # the section is stored and the citation goes on to a paragraph of it, which is no section
@@ -1229,7 +1235,9 @@ def lookup_section(sections: Sequence[dict[str, Any]], instruction: str, context
     number in its series, a title match after the number was not found, the outer part of "item 7 of section 3"
     when no item 7 was found), and also when several sections or none are returned. A deeper part that is not a
     heading in the document ("(b)", "paragraph 3") and a section the tree is missing look the same to the lookup:
-    both give the stored parent with a remainder and False. With ``strict=True`` nothing is returned in those
+    both give the stored parent with a remainder and False. When one nearby section answers, `note` says so in
+    words ("section 4.1.2 is not in the tree; nearest is 4.1"), after any text it already carries; a section
+    that `choose` picked from every section gets no such sentence. With ``strict=True`` nothing is returned in those
     cases: `sections` is empty, `step` is ``none``, `note` says so in words ("section 4.1.2 is not in the tree;
     nearest is 4.1") and `candidates` lists the nearby sections first; `choose` is then asked only to pick among
     several sections that carry the cited number, never to pick a section for a number that is not stored. The

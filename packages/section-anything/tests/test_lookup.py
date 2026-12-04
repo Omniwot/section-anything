@@ -716,7 +716,7 @@ def test_is_named_section_is_false_for_several_sections_a_series_neighbour_and_a
     assert (r["sections"], r["step"], r["is_named_section"]) == ([1], "choice", True)  # picked among the carriers of "1"
     r = lookup_section(twice, "See 7.", choose=lambda _i, cands: cands[0]["index"])
     assert (r["step"], r["is_named_section"]) == ("fallback", False)  # picked among every section
-    series = [sec("19", "Duties", 1), sec("19A", "Records", 1), sec("19B", "Audits", 1), sec("20", "Fees", 1)]
+    series = [sec("19", "Pumps", 1), sec("19A", "Valves", 1), sec("19B", "Seals", 1), sec("20", "Filters", 1)]
     r = lookup_section(series, "See section 19D.")
     assert (r["sections"], r["step"], r["is_named_section"]) == ([2], "parent", False)
 
@@ -733,8 +733,55 @@ def test_is_named_section_is_false_when_a_title_answers_for_a_number_that_is_not
 def test_default_results_keep_their_values_when_the_named_section_is_missing():
     secs = manual()
     r = lookup_section(secs, "Refer to section 2.2.3.")
-    assert (r["sections"], r["step"], r["number"], r["remainder"], r["note"]) == ([4], "parent", "2.2.3", "(3)", "")
+    assert (r["sections"], r["step"], r["number"], r["remainder"]) == ([4], "parent", "2.2.3", "(3)")
     assert (r["section_number"], r["section_title"]) == ("2.2", "Dry storage")
+
+
+def test_default_note_says_when_a_nearby_section_answers_in_the_words_of_strict():
+    secs = manual()
+    for instruction, nearest in (("Refer to section 2.2.3.", [4]), ("Refer to section 2.2.4(b).", [5]),
+                                 ("item 7 of section 2", [2])):
+        r = lookup_section(secs, instruction)
+        strict = lookup_section(secs, instruction, strict=True)
+        assert (r["sections"], r["is_named_section"], strict["sections"]) == (nearest, False, [])
+        assert r["note"] == strict["note"] and " is not in the tree; nearest is " in r["note"]
+    assert lookup_section(secs, "Refer to section 2.2.3.")["note"] == "section 2.2.3 is not in the tree; nearest is 2.2"
+    assert lookup_section(secs, "Refer to section 2.2.4(b).")["note"] == "section 2.2.4(b) is not in the tree; nearest is 2.2.4"
+    titled = [sec("1", "Scope", 1), sec("2", "Changes since version 4.1", 1), sec("3", "Terms", 1)]
+    r = lookup_section(titled, "4.1")  # a title answers for a number that is not stored
+    assert (r["sections"], r["note"]) == ([1], "section 4.1 is not in the tree; nearest is 2")
+
+
+def test_default_note_keeps_the_text_it_already_carries():
+    series = [sec("19", "Pumps", 1), sec("19A", "Valves", 1), sec("19B", "Seals", 1), sec("20", "Filters", 1)]
+    r = lookup_section(series, "See section 19D.")
+    assert (r["sections"], r["step"], r["is_named_section"]) == ([2], "parent", False)
+    assert r["note"] == "not stored: the section before it in its series; section 19D is not in the tree; nearest is 19B"
+
+
+def test_default_note_is_unchanged_for_the_named_section_several_sections_none_and_a_fallback_pick():
+    secs = manual()
+    for instruction in ("Refer to section 2.1.", "Appendix A.1", "Check the 'Cold storage' section."):
+        r = lookup_section(secs, instruction)
+        assert (r["is_named_section"], r["note"]) == (True, "")
+    assert lookup_section(secs, "Refer to section 9.4.")["note"] == "no such number"
+    twice = [sec("1", "Scope", 1), sec("1", "Scope of the annex", 1), sec("2", "Terms", 1)]
+    assert lookup_section(twice, "See 1.")["note"] == "several sections carry this number"
+    r = lookup_section(twice, "See 1.", choose=lambda _i, cands: cands[1]["index"])
+    assert (r["step"], r["is_named_section"], r["note"]) == ("choice", True, "")
+    r = lookup_section(twice, "See 7.", choose=lambda _i, cands: cands[0]["index"])  # picked among every section
+    assert (r["step"], r["is_named_section"], r["note"]) == ("fallback", False, "")
+
+
+def test_default_note_changes_no_other_field_of_the_result():
+    secs = manual()
+    r = lookup_section(secs, "Refer to section 2.2.4(b).")
+    assert (r["sections"], r["step"], r["number"], r["remainder"]) == ([5], "parent", "2.2.4(b)", "(b)")
+    assert (r["section_number"], r["section_title"], r["candidates"][0]) == ("2.2.4", "Shelving", 5)
+    for instruction in ("Refer to section 2.2.3.", "Refer to section 2.1, paragraph 2.", "item 7 of section 2"):
+        r = lookup_section(secs, instruction)
+        assert len(r["sections"]) == 1 and r["is_named_section"] is False
+        assert r["note"] == lookup_section(secs, instruction, strict=True)["note"]
 
 
 def test_strict_returns_no_section_and_says_which_one_is_nearest():
@@ -746,7 +793,7 @@ def test_strict_returns_no_section_and_says_which_one_is_nearest():
     assert (r["remainder"], r["remainder_start"], r["section_number"], r["section_title"]) == ("", None, "", "")
     r = lookup_section(secs, "Refer to section 2.2.4(b).", strict=True)
     assert (r["sections"], r["note"]) == ([], "section 2.2.4(b) is not in the tree; nearest is 2.2.4")
-    series = [sec("19", "Duties", 1), sec("19A", "Records", 1), sec("19B", "Audits", 1), sec("20", "Fees", 1)]
+    series = [sec("19", "Pumps", 1), sec("19A", "Valves", 1), sec("19B", "Seals", 1), sec("20", "Filters", 1)]
     r = lookup_section(series, "See section 19D.", strict=True)
     assert (r["sections"], r["note"]) == ([], "section 19D is not in the tree; nearest is 19B")
 

@@ -543,12 +543,14 @@ One limit to know: when the named section is missing from the tree (a heading th
 another or did not find), the lookup still returns a nearby section by default, such as the parent of the
 cited number. The result's `is_named_section` says which case it is: True when the one section returned is
 the section the citation names itself, False when a nearby section answers instead (and when several or none
-are returned). With `strict=True` a nearby section is not returned at all: `sections` is empty, `step` is
-``none``, `note` says so in words and `candidates` lists the nearby sections first.
+are returned). When one nearby section answers, `note` says so in words too, after any text it already
+carries. With `strict=True` a nearby section is not returned at all: `sections` is empty, `step` is
+``none``, `note` carries the same words and `candidates` lists the nearby sections first.
 
 ```python
 hit = tree.lookup("Section 4.1.2")                 # 4.1.2 is not in the tree, 4.1 is
 hit["sections"], hit["step"], hit["is_named_section"]   # ([12], 'parent', False): section 4.1, not the one named
+hit["note"]                                        # 'section 4.1.2 is not in the tree; nearest is 4.1'
 hit = tree.lookup("Section 4.1.2", strict=True)
 hit["sections"], hit["note"]     # ([], 'section 4.1.2 is not in the tree; nearest is 4.1')
 ```
