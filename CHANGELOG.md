@@ -3,6 +3,35 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Fixed
+
+- **Lines of the first page's title block no longer open sections in `free` mode.** A byline, a list of names, a
+  date or a subtitle set larger than the body text under a document's title was taken as a heading. Free now drops
+  a section when all of this holds: it starts on page 1 below a heading set at least 0.5 pt larger; its line is in
+  regular weight and has no number or label, and its name is not one a first page's headings carry ("Abstract",
+  "Summary", "Contents"); no section after page 1 is set in its size, weight and slant; and neither it nor any
+  other section in that type has 40 words or more under it before the next heading. Bold headings, numbered or
+  labelled headings, a heading with a paragraph under it and the other headings in its type, a heading whose type
+  comes back on a later page, and the document's title all stay. It is a last step in Free, after the outline
+  check, so every other section and level is as before; the lines stay in the text of the section before them.
+  Measured on development documents, the same sets the rule was chosen on (909 READoc arXiv papers, 1,124 READoc
+  READMEs, the 641 RFCs of the lookup benchmark and two mixed sets of 26 and 100 documents, the last run with and
+  without bookmarks: 2,900 trees): 226 trees change and 282 sections go, all on page 1; no section is added and no
+  other section changes except where the one before a dropped line ends and, on 17 sections, its confidence.
+  READoc heading-tree TEDS: arXiv 62.43 to 64.30 (905 papers; 218 changed, 217 higher, 1 lower), READMEs 81.60 to
+  81.61 (1,124; 2 changed). Mixed set of 100, heading F1 with this repository's scorer: 0.791 to 0.791 with
+  bookmarks and 0.761 to 0.762 without (one and two trees changed; precision up, recall equal). No RFC tree
+  changes, so the lookup benchmark's output is byte-identical. Read by hand: all 6 changed documents outside the
+  arXiv set (bylines, a cover subtitle, and body lines that had been taken as headings; no real section lost) and
+  a seeded sample of 40 of the 271 sections dropped in the arXiv set (38 bylines, affiliations and dates, one
+  line of an abstract, one figure label; none a heading, and none of the 271 matches a heading in READoc's answer
+  keys). Not yet checked on documents the rule was not chosen on. Not covered: a byline in bold, a byline at body
+  size, a byline above which no larger heading was found, and a title block whose type comes back in a later
+  heading. The `quick` and `standard` modes choose their own sections; they change only in that such a line is no
+  longer put back as a strong heading the model left out.
+
 ## 0.1.17 (2026-12-04)
 
 ### Added
