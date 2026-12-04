@@ -21,8 +21,9 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 - **`strict=True`** in `lookup_section`, `SectionIndex.lookup` and `SectionTree.lookup`: no nearby section is
   returned. `sections` is empty, `step` is ``none``, `note` carries the same sentence
   and `candidates` lists the nearby sections first; `choose` is asked only to pick among several sections that carry
-  the cited number. Off by default. A part deeper than any heading ("4.1(b)") looks the same to the lookup as a
-  missing section, so `strict=True` returns nothing for it too.
+  the cited number. A part deeper than any heading looks the same to the lookup as a missing section. Off by
+  default for that reason: a reference with a part deeper than any heading, such as "4.1(b)", is answered by
+  section 4.1 today and would return nothing under `strict`.
 - Checked on the RFC errata benchmark (0.1.16 trees, 1,999 numbers): default results equal to 0.1.16 in which
   sections are returned, in `step` and in every other field, except the new field and `note`, which gains the
   sentence on the 28 results where one nearby section answers (27 parents of the cited number, one title match);
@@ -46,7 +47,8 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   about 2,900 documents (909 READoc arXiv papers, 1,124 READoc READMEs, the 641 RFCs of the lookup benchmark and
   two mixed sets of 26 and 100): 7 documents change, 48 sections go, each read by hand and each a running head, and
   no other section changes except where the one before it ends. READoc arXiv 62.41 to 62.43 (905 papers, one
-  changed); READMEs 81.60, unchanged (1,124). In the trap set (`benchmarks/section-traps`) the eight false sections
+  changed); READMEs 81.60, unchanged (1,124). On 52 further long public PDFs that the rule had not been developed
+  on, no tree changed. In the trap set (`benchmarks/section-traps`) the eight false sections
   of `03_header_bold` and `07_all_three` are gone; in `03_header_bold` two page spans now run a page too far, as in
   `02_header_plain` (the header that opens the next page lies in the section before it, a gap that stays open).
   The `quick` and `standard` modes choose their own sections; they change only in that such a line is no longer

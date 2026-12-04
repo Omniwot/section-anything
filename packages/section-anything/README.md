@@ -556,8 +556,9 @@ hit["sections"], hit["note"]     # ([], 'section 4.1.2 is not in the tree; neare
 ```
 
 A part deeper than any heading ("4.1(b)" in a document whose headings stop at 4.1) and a section the tree is
-missing look the same to the lookup, so both give False, and nothing under `strict=True`; `strict` is off by
-default for that reason. Two cases are not caught: a tree that stores another heading under the cited number (a
+missing look the same to the lookup, so both give False, and nothing under `strict=True`. `strict` is off by
+default for that reason: a reference with a part deeper than any heading, such as "4.1(b)", is answered by
+section 4.1 today and would return nothing under `strict`. Two cases are not caught: a tree that stores another heading under the cited number (a
 contents line kept as a section) and a tree that puts a heading under the wrong parent, so that "6.1" under "7"
 reads as 7.6.1; both come back as the named section. On the RFC errata benchmark below (0.1.16 trees), every
 single section the lookup returns for the 1,705 checked numbers is marked True (1,700 of them the right section
