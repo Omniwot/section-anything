@@ -283,7 +283,9 @@ def _open_runs(ext: Extraction, taken: set[int]) -> set[int]:
     four in five lines read as entries or more than two lines are running text. The list counts when it has
     `OPEN_RUN_MIN_ENTRIES` entries and the body prints
     at least `OPEN_RUN_MIN_LATER` of them again after it. The title line itself is left to the other rules (a
-    README's "Table of contents" is a heading of its own)."""
+    README's "Table of contents" is a heading of its own). A heading's number split off its title (`split_number`:
+    "1" | "Introduction") is a contents line only when its title line is one: the number of the body's first heading,
+    printed right under the list, stays with that heading."""
     lines = ext.lines
     furniture = furniture_of(ext)
     out: set[int] = set()
@@ -346,6 +348,8 @@ def _open_runs(ext: Extraction, taken: set[int]) -> set[int]:
                 keys.setdefault(key, (x.page, x.size, x.bold, _paged(x.text)))
             run.append(x.i)
             k += 1
+        listed = set(run)
+        run = [i for i in run if i + 1 in listed or not split_number(ext, lines[i])]
         if len(run) < OPEN_RUN_MIN_ENTRIES or set(run) <= taken:
             continue
         later = {_entry_key(y.text) for y in lines[k:] if y.i not in furniture}

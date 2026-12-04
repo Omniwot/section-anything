@@ -175,3 +175,59 @@ def test_number_word_label_must_agree_with_the_entrys_own_number():
     # "TWO" over an entry numbered 1 and "ONE" over an entry numbered 2 are not those entries' labels.
     got = {title: line for line, _number, title, _level in _free(_manual(("TWO", "ONE"), ("1", "2")))}
     assert got["Prerequisites"] == 1 and got["Installation"] == 8
+
+
+def _paper_with_contents() -> Extraction:
+    """A paper whose second page prints a contents list and, right under it, the first heading with its number
+    split off the title ("1" | "Introduction" on one baseline); the bookmarks carry no numbers."""
+    heads = ["1 Introduction", "2 Methodology", "3 Simulations", "4 Results", "5 Summary and Conclusions"]
+    rows = [(1, "Sound horizons in merger catalogues", 24, True, 85, 680), (1, BODY, 10, False, 85, 640),
+            (2, "Contents", 12, True, 85, 730)]
+    rows += [(2, h, 10, True, 85, 705 - 14 * k) for k, h in enumerate(heads)]
+    rows += [(2, "1", 12, True, 85, 600), (2, "Introduction", 12, True, 100, 600)]
+    rows += [(2, f"{BODY} {k}", 10, False, 85, 580 - 12 * k) for k in range(6)]
+    for page, h in enumerate(heads[1:], start=3):
+        rows += [(page, h, 12, True, 85, 720)] + [(page, f"{BODY} {page}.{k}", 10, False, 85, 700 - 12 * k) for k in range(6)]
+    ext = _ext(rows, [])
+    y = {ln.text: ln.y1 + 2 for ln in ext.lines if ln.size == 12}
+    ext.outline = [OutlineItem(1, "Introduction", 2, y["Introduction"])]
+    ext.outline += [OutlineItem(1, h.split(" ", 1)[1], page, y[h]) for page, h in enumerate(heads[1:], start=3)]
+    return ext
+
+
+def test_number_of_the_first_heading_under_a_contents_list_is_no_contents_line():
+    from section_anything.structure import toc_of
+
+    ext = _paper_with_contents()
+    number = next(ln.i for ln in ext.lines if ln.text == "1")
+    entries = {ln.i for ln in ext.lines if ln.page == 2 and ln.size == 10 and ln.bold}
+    assert entries <= toc_of(ext).lines and number not in toc_of(ext).lines
+
+
+def test_bookmark_named_in_a_contents_list_is_placed_on_the_heading_after_it():
+    from section_anything import pipeline
+
+    ext = _paper_with_contents()
+    number = next(ln.i for ln in ext.lines if ln.text == "1")
+    sections = asyncio.run(pipeline.run(ext, "rules", "", 0.0))[1]
+    got = {s["title"]: (s["first_line"], s["number"]) for s in sections}
+    assert got["Introduction"] == (number, "1")
+    assert [s["title"] for s in sections].count("Introduction") == 1
+    assert {"Methodology", "Simulations", "Results", "Summary and Conclusions"} <= set(got)
+
+
+def test_outline_heading_does_not_start_on_a_contents_line():
+    """Whatever makes the line above a contents line, the heading the outline names stays in the body: it starts
+    at its title line and is not dropped with the contents."""
+    from section_anything.structure import toc_with
+
+    ext = _paper_with_contents()
+    number = next(ln.i for ln in ext.lines if ln.text == "1")
+
+    class Listed(RulesStrategy):
+        def contents(self, ext):
+            return toc_with(ext, {number})
+
+    ctx = Context(model="", usage=Usage(), cost_cap_usd=0.0)
+    got = {s.title: (s.start_line, s.number) for s in asyncio.run(Listed().run(ext, ctx))}
+    assert got["Introduction"] == (number + 1, "")

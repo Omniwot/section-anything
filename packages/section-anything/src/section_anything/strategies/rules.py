@@ -2188,9 +2188,10 @@ class RulesStrategy(Strategy):
         side = side_notes(ext)
         stop = {r.start_line for r in rules} | set(by_line)
         found = {r.start_line: r for r in rules}
+        contents = self.contents(ext).lines  # a section that starts on a contents line is dropped (`pipeline.resolve`)
         for a in backbone:
             line, number, marker = a.line, a.number, lines[a.line].text
-            if not number and a.line and split_number(ext, lines[a.line - 1]):
+            if not number and a.line and a.line - 1 not in contents and split_number(ext, lines[a.line - 1]):
                 # A bookmark without the number names the title line; the number sits before it.
                 line, number = a.line - 1, lines[a.line - 1].text.strip()
                 marker = f"{number} {marker}"
