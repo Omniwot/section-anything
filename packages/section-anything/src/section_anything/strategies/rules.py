@@ -13,7 +13,7 @@ from collections import Counter, defaultdict
 from section_anything.docling_input import DoclingHints, hints_of
 from section_anything.extract import Extraction, Line
 from section_anything.markers import canon
-from section_anything.outline_check import LETTER_SPACED
+from section_anything.outline_check import LETTER_SPACED, is_standard_heading
 from section_anything.strategies.base import Context, RawSection, Strategy
 from section_anything.structure import (NUMBER_ALONE, TOC_TITLE, Anchored, furniture_of, listing_of, number_parts,
                                         outline_backbone, same_number, split_number, toc_of)
@@ -2043,6 +2043,69 @@ def _heading_above(r: RawSection, below: RawSection, aside: bool, line: Line) ->
         a, b = number_parts(r.number), number_parts(below.number)
         return 0 < len(a) < len(b) and b[:len(a)] == a
     return aside
+
+
+# A line of the first page's title block (`title_block_lines`): below a heading set at least this much larger, and
+# with fewer than this many words of text under it before the next heading.
+TITLE_BLOCK_SMALLER = 0.5
+TITLE_BLOCK_MAX_WORDS = 40
+
+
+def _lettered_words(text: str) -> int:
+    return sum(1 for w in text.split() if sum(c.isalpha() for c in w) >= 2)
+
+
+def title_block_lines(sections: list[dict], ext: Extraction) -> set[int]:
+    """Indexes of the resolved sections on page 1 that are lines of the title block, not headings: a byline, a list of
+    names, a date or a subtitle set larger than the body text under the document's title.
+
+    Such a section starts on page 1 below a heading set at least `TITLE_BLOCK_SMALLER` larger (the title), in regular
+    weight, with no number or label, and its name is not one a first page's headings carry ("Abstract", "Summary",
+    "Contents"). Its type (size, weight, slant) heads no section after page 1, and neither it nor any other section in
+    that type has `TITLE_BLOCK_MAX_WORDS` words or more of text under it before the next heading: the type belongs to
+    the title block alone, and nothing is written under it.
+
+    Kept, so that the short headings of a first page stay: every bold heading, every numbered or labelled one, a
+    heading whose type comes back on a later page, a heading with a paragraph under it and the other headings in its
+    type, the document's title and a line a Docling document labels as a heading."""
+    lines, furniture, hints = ext.lines, furniture_of(ext), hints_of(ext)
+    if not lines:
+        return set()
+
+    def kind(ln: Line) -> tuple[float, bool, bool]:
+        return round(ln.size, 1), ln.bold, ln.italic
+
+    later: set[tuple[float, bool, bool]] = set()  # the types of the headings after page 1
+    wordy: set[tuple[float, bool, bool]] = set()  # the types of the headings with text under them
+    first: list[tuple[int, Line, int]] = []  # page 1: section index, heading line, words under the heading
+    for k, sec in enumerate(sections):
+        if "front_matter" in sec["flags"]:
+            continue
+        ln = lines[sec["first_line"]]
+        if ln.page != 1:
+            later.add(kind(ln))
+            continue
+        own = sum(_lettered_words(o.text) for o in lines[sec["first_line"]:sec["last_line"] + 1] if o.i not in furniture)
+        under = own - _lettered_words(f"{sec.get('number') or ''} {sec.get('title') or ''}")
+        if under >= TITLE_BLOCK_MAX_WORDS:
+            wordy.add(kind(ln))
+        first.append((k, ln, under))
+    out = set()
+    largest = 0.0  # the largest heading so far on page 1
+    for k, ln, _under in first:
+        sec, text = sections[k], ln.text.strip()
+        above, largest = largest, max(largest, ln.size)
+        if (ln.bold or above < ln.size + TITLE_BLOCK_SMALLER or kind(ln) in later or kind(ln) in wordy
+                or "doc_title" in sec["flags"] or (sec.get("number") or "").strip()
+                or (hints is not None and ln.i in hints.headers)):
+            continue
+        name = f"{sec.get('title') or ''}".strip()
+        if (NUMBERING.match(text) or LABEL_ONLY.match(_label_text(text)) or STRUCTURE_LABEL.match(text)
+                or TOC_TITLE.match(text) or COVER_HEADING.match(name) or COVER_HEADING.match(text)
+                or is_standard_heading(name) or _abstract_heading(ln)):
+            continue
+        out.add(k)
+    return out
 
 
 class RulesStrategy(Strategy):
