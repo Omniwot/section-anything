@@ -32,6 +32,9 @@ from section_anything.titles import fold
 __all__ = ["Lookup", "SectionIndex", "lookup_section", "number_path", "section_numbers"]
 
 STEPS = ("exact", "parent", "context", "title", "choice", "fallback", "ambiguous", "none")
+# The steps that can answer with the section the citation names itself; "parent" and "fallback" answer with another
+# one. Whether a result is the named section is `is_named_section` (it also needs an empty remainder).
+NAMED_STEPS = ("exact", "context", "title", "choice")
 
 
 class Lookup(TypedDict):
@@ -47,6 +50,8 @@ class Lookup(TypedDict):
     note: str  # why nothing or several ("no number", "no such number", ...), or how a lettered number not stored was placed
     section_number: str  # the found section's number as the lookup sees it (stored, or recovered from its heading), or ""
     section_title: str  # the found section's title without a recovered number, or ""
+    is_named_section: bool  # True: `sections` holds the one section the cited number (or title) names itself; False: a
+    # nearby section instead (the parent of the cited number, ...), several sections, or none
 
 
 # Words an instruction may put in front of a number. They are never matched to a heading by name: the
@@ -366,6 +371,7 @@ class _Found:
     extra: list[int] = field(default_factory=list)  # other sections worth listing as candidates
     used_end: int = 0  # where the last number the lookup consumed ends in the instruction
     number: str = ""  # the cited number, as the mention that answered writes it
+    missed: str = ""  # a cited number that was not found, when something else answered (a title, the outer part)
 
 
 @dataclass
@@ -821,6 +827,7 @@ class SectionIndex:
         ids: list[int] = []
         rem: tuple[str, ...] = ()
         step = "exact"
+        missed = ""
         # a heading the citation names by its number must not print another label word when the document's headings
         # print the cited one ("Annex VII" is not "Chapter VII" in a document with annexes; `_agree`)
         if joined is None and len(cands) == 1:
@@ -868,11 +875,14 @@ class SectionIndex:
             for m in cands[1:]:
                 ids2, rem2 = self.parent_fallback(m.path, named=(_unit_len(m), len(m.path), m.label))
                 if ids2:
+                    # "item 7 of section 3" with no item 7 found: section 3 answers, and is not the part named
+                    missed = target.num
                     ids, rem, step, target, path = ids2, rem2, ("parent" if rem2 else "exact"), m, m.path
                     break
         if not ids:
             found = self._title(instr, quoted)
             if found.ids:
+                found.missed = target.num  # the cited number is not stored; a title that reads like the text answered
                 return found
             return _Found([], "none", note="no such number", extra=self._near(path), number=target.num)
         unit = self._labelled_unit(target, joined, path, ids, rem) if not from_context else None
@@ -882,7 +892,9 @@ class SectionIndex:
             kids = self._kid(ids, joined, rem)
             if kids:  # "Annex I, Clause 2": the unit's own Clause 2, as when nothing else carried the path
                 return self._finish(kids, "parent", (), target, all_ms, skip, parts)
-        return self._finish(ids, step, rem, target, all_ms, skip, parts)
+        found = self._finish(ids, step, rem, target, all_ms, skip, parts)
+        found.missed = missed
+        return found
 
     def _kid(self, ids: list[int], joined: Mention | None, rem: tuple[str, ...]) -> list[int]:
         """"In part 2: item 3" when the stored child is numbered 3.3, not 2.3: the one descendant of the single anchor
@@ -1086,7 +1098,8 @@ class SectionIndex:
     # ---- entry point
 
     def lookup(self, instruction: str, context: str | None = None, *,
-               choose: Callable[[str, list[dict[str, Any]]], int | None] | None = None, limit: int = 15) -> Lookup:
+               choose: Callable[[str, list[dict[str, Any]]], int | None] | None = None, limit: int = 15,
+               strict: bool = False) -> Lookup:
         """See `lookup_section`."""
         ctx_ms = mentions(context) if context else []
         parts = self._parts(instruction)
@@ -1095,22 +1108,51 @@ class SectionIndex:
             parts.named += in_context.named
             parts.context = in_context.found
         found = self._find(instruction, ctx_ms, parts)
+        if strict and found.ids and not self._named(instruction, found) \
+                and not (found.step == "ambiguous" and not found.remainder and not found.missed):
+            # a nearby section would answer: say that the named one is not stored, and list the nearby ones first
+            found = _Found([], "none", note=self._absent(instruction, found), extra=found.ids + found.extra,
+                           number=found.missed or found.number)
+        if strict and found.step == "none":
+            choose = None  # a pick from every section is a fallback
         if choose is not None and found.step in ("ambiguous", "none"):
             pool = found.ids if found.step == "ambiguous" else [i for i in self.entries]
             picked = choose(instruction, [self.candidate(i) for i in pool])
             if picked is not None and picked in self.entries and (found.step == "none" or picked in found.ids):
                 found = _Found([picked], "choice" if found.step == "ambiguous" else "fallback", found.remainder,
-                               extra=found.ids + found.extra, used_end=found.used_end, number=found.number)
+                               extra=found.ids + found.extra, used_end=found.used_end, number=found.number,
+                               missed=found.missed)
         out: Lookup = {"sections": list(found.ids), "step": found.step, "number": found.number, "remainder": "",
                        "remainder_start": None, "remainder_end": None,
                        "candidates": self.rank(instruction, found, limit), "note": found.note,
-                       "section_number": "", "section_title": ""}
+                       "section_number": "", "section_title": "",
+                       "is_named_section": self._named(instruction, found)}
         if len(found.ids) == 1:
             e = self.entries[found.ids[0]]
             out["section_number"], out["section_title"] = e.number, e.title
             out["remainder"], out["remainder_start"], out["remainder_end"] = self._remainder(
                 instruction, e, found.remainder, found.used_end)
         return out
+
+    def _named(self, instr: str, found: _Found) -> bool:
+        """Whether `found` is the one section the citation names itself (`Lookup.is_named_section`): one section, a
+        step that can name it, no cited number left unfound, and nothing of the citation left over as a remainder."""
+        if len(found.ids) != 1 or found.step not in NAMED_STEPS or found.remainder or found.missed:
+            return False
+        return not self._remainder(instr, self.entries[found.ids[0]], found.remainder, found.used_end)[0]
+
+    def _absent(self, instr: str, found: _Found) -> str:
+        """The note of a strict lookup whose named section is not stored: "section 4.1.2 is not in the tree; nearest
+        is 4.1"."""
+        cited = found.missed or found.number
+        if len(found.ids) == 1 and found.step in NAMED_STEPS and not found.remainder and not found.missed:
+            # the section is stored and the citation goes on to a paragraph of it, which is no section
+            rest = self._remainder(instr, self.entries[found.ids[0]], found.remainder, found.used_end)[0]
+            cited = f"{cited} {rest}".strip()
+        near = [self.entries[i].number.rstrip(".:") or f'"{self.entries[i].title}"' for i in found.ids[:3]]
+        more = len(found.ids) - len(near)
+        return (f"section {cited} is not in the tree; nearest {'is' if len(found.ids) == 1 else 'are'} "
+                + ", ".join(near) + (f" and {more} more" if more > 0 else ""))
 
     def candidate(self, i: int) -> dict[str, Any]:
         e = self.entries[i]
@@ -1164,7 +1206,7 @@ def _paragraphs(text: str, start: int = 0) -> list[tuple[int, int]]:
 
 def lookup_section(sections: Sequence[dict[str, Any]], instruction: str, context: str | None = None, *,
                    choose: Callable[[str, list[dict[str, Any]]], int | None] | None = None,
-                   limit: int = 15) -> Lookup:
+                   limit: int = 15, strict: bool = False) -> Lookup:
     """The stored section an instruction refers to (`Lookup`).
 
     `sections` are section dicts as in `SectionTree.sections` or `to_dict(text=True)`; `text` (the section's
@@ -1180,6 +1222,20 @@ def lookup_section(sections: Sequence[dict[str, Any]], instruction: str, context
     ``fallback`` (the `choose` callable picked), ``ambiguous`` (several sections, listed in `sections` and
     `candidates`) or ``none``. `remainder_start` and `remainder_end` give where the remainder's first marker
     (or the cited paragraph) is in the section's own text, when it was found.
+
+    `is_named_section` says whether the one section returned is the section the citation names itself: True when
+    its full number is stored (or its title was written) and that section is the answer; False when a nearby
+    section answers instead (the stored parent of "4.1.2" when only "4.1" is stored, the section before a lettered
+    number in its series, a title match after the number was not found, the outer part of "item 7 of section 3"
+    when no item 7 was found), and also when several sections or none are returned. A deeper part that is not a
+    heading in the document ("(b)", "paragraph 3") and a section the tree is missing look the same to the lookup:
+    both give the stored parent with a remainder and False. With ``strict=True`` nothing is returned in those
+    cases: `sections` is empty, `step` is ``none``, `note` says so in words ("section 4.1.2 is not in the tree;
+    nearest is 4.1") and `candidates` lists the nearby sections first; `choose` is then asked only to pick among
+    several sections that carry the cited number, never to pick a section for a number that is not stored. The
+    lookup cannot tell when the tree stores another heading under the cited number (a contents line kept as a
+    section, say, or a heading the tree put under the wrong parent, so that "6.1" under "7" reads as 7.6.1):
+    that comes back as the named section. The default is ``strict=False``.
 
     No model is called. `choose(instruction, candidates)` is optional: it is called with the few candidates
     when the rules leave several, and with every section when they find none, and returns the chosen
@@ -1211,7 +1267,7 @@ def lookup_section(sections: Sequence[dict[str, Any]], instruction: str, context
     ("APPENDIX C", "Attachment 2", "SECOND APPENDIX"), or, in a flat tree, when it comes after the first top-level
     heading that opens a numbered appendix, annex or schedule (else a numbered form, exhibit, attachment or
     enclosure). A part the `context` names scopes the tie the same way."""
-    return SectionIndex(sections).lookup(instruction, context, choose=choose, limit=limit)
+    return SectionIndex(sections).lookup(instruction, context, choose=choose, limit=limit, strict=strict)
 
 
 def section_numbers(sections: Sequence[dict[str, Any]]) -> list[str]:

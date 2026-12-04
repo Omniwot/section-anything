@@ -354,7 +354,8 @@ class SectionTree:
         return [r for r in self.references() if r["status"] == "resolved" and index in r["targets"]]
 
     def lookup(self, instruction: str, context: str | None = None, *,
-               choose: Callable[[str, list[dict[str, Any]]], int | None] | None = None, limit: int = 15) -> Lookup:
+               choose: Callable[[str, list[dict[str, Any]]], int | None] | None = None, limit: int = 15,
+               strict: bool = False) -> Lookup:
         """The section an instruction refers to (`section_anything.lookup_section`): "Refer to section
         2.2.4.1(b) paragraph 3", "In chapter 2: see item 4", "Check the 'Storage conditions' section".
         Returns a `Lookup` (with `section_number` and `section_title`, the found section as the lookup sees it, a
@@ -365,7 +366,11 @@ class SectionTree:
         (up to `limit`). `context` is text that sets the scope but is not the citation. Rules only,
         no model call; `choose(instruction, candidates)` is an optional callable, called with the few
         candidates when the rules leave several and with every section when they find none, that
-        returns a section index or None. The lookup table is built once and kept (rebuilt when the
+        returns a section index or None. `is_named_section` in the result says whether the section
+        returned is the one the citation names itself or a nearby one (the stored parent of a number that
+        is not stored); ``strict=True`` returns no section in the second case, with a `note` in words
+        ("section 4.1.2 is not in the tree; nearest is 4.1") and the nearby sections first in
+        `candidates`. The lookup table is built once and kept (rebuilt when the
         number of sections changes; do not edit `sections` in place between lookups)."""
         from section_anything.lookup import SectionIndex
 
@@ -373,7 +378,7 @@ class SectionTree:
         if self._lookup_index is None or self._lookup_index[0] != key:
             index = SectionIndex([{**s, "text": self.text[s["start"]:s["end"]]} for s in self.sections])
             self._lookup_index = (key, index)
-        return self._lookup_index[1].lookup(instruction, context, choose=choose, limit=limit)
+        return self._lookup_index[1].lookup(instruction, context, choose=choose, limit=limit, strict=strict)
 
     def to_unstructured_elements(self, filename: str | os.PathLike[str] | None = None) -> list[dict[str, Any]]:
         """The sections as Unstructured element dicts (its JSON format), for its `chunk_by_title`.

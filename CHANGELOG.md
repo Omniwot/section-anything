@@ -3,6 +3,27 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Added
+
+- **`is_named_section` in the lookup result.** When the cited section is not in the tree, the lookup returns a
+  nearby section, such as the stored 4.1 for a cited "4.1.2". The result now says so in one field: True when the
+  one section returned is the section the citation names itself, False when a nearby section answers instead (the
+  parent of the cited number, the section before a lettered number in its series, a title match after the number
+  was not found) and when several sections or none are returned. Every other field of the result is as in 0.1.16.
+- **`strict=True`** in `lookup_section`, `SectionIndex.lookup` and `SectionTree.lookup`: no nearby section is
+  returned. `sections` is empty, `step` is ``none``, `note` says "section 4.1.2 is not in the tree; nearest is 4.1"
+  and `candidates` lists the nearby sections first; `choose` is asked only to pick among several sections that carry
+  the cited number. Off by default. A part deeper than any heading ("4.1(b)") looks the same to the lookup as a
+  missing section, so `strict=True` returns nothing for it too.
+- Checked on the RFC errata benchmark (0.1.16 trees, 1,999 numbers): default results equal to 0.1.16 in every
+  field, the new one aside, and the benchmark's output file byte-identical. With the right section deleted from the
+  section list (1,701 numbers), 1,700 lookups were marked False or returned nothing and `strict=True` returned
+  nothing; one returned another section as the named one, a heading the tree had put under the wrong parent ("6.1"
+  under "7", read as 7.6.1). That case and a tree that stores another heading under the cited number are not
+  caught.
+
 ## 0.1.16 (2026-12-03)
 
 ### Fixed
