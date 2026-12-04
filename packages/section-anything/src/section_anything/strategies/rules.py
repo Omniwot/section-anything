@@ -1920,6 +1920,92 @@ def _read_first_label(ext: Extraction, ln: Line, text: str) -> Line | None:
     return ext.lines[j]
 
 
+# A running head that repeats a heading (`running_heads`): set no more than this much over the body size (as
+# `structure._zone_heads` asks of a running head), and at least this much smaller than the heading it repeats.
+RUNNING_HEAD_OVER_BODY = 1.0
+RUNNING_HEAD_SMALLER = 1.0
+PROSE_MIN_WORDS = 8  # a line of running text, for where the text block begins
+
+
+def _text_tops(ext: Extraction) -> dict[int, float]:
+    """Where the text block begins, per page height (in whole points): the top of the highest line of running text
+    (body size, regular weight, `PROSE_MIN_WORDS` words or more, furniture aside) on any page of that height, measured
+    from the page's bottom edge."""
+
+    def make(ext: Extraction) -> dict[int, float]:
+        body, furniture = ext.body_size(), furniture_of(ext)
+        pages = {p.n: p for p in ext.pages}
+        out: dict[int, float] = {}
+        for ln in ext.lines:
+            pg = pages.get(ln.page)
+            if (pg is None or ln.i in furniture or ln.bold or abs(ln.size - body) > 0.5
+                    or len(ln.text.split()) < PROSE_MIN_WORDS):
+                continue
+            h = round(pg.height)
+            out[h] = max(out.get(h, 0.0), ln.y1 - pg.origin_y)
+        return out
+
+    return ext.derived("text_tops", make)
+
+
+def running_heads(sections: list[dict], ext: Extraction) -> set[int]:
+    """Indexes of the resolved sections that are running heads repeating a heading of the document.
+
+    Such a section's heading is one line that is the first text on its page (no line above it, furniture aside) and
+    stands above the text block (its bottom edge above the top of the highest line of running text on any page of
+    that size, `_text_tops`), set no more than `RUNNING_HEAD_OVER_BODY` over the body size, and its number and title
+    (case and punctuation aside) are those of another section whose heading is set at least `RUNNING_HEAD_SMALLER`
+    larger: "4.2 Results on held-out data" in small italics over the pages under the 14 pt heading, a bold 11 pt
+    "2 Routine maintenance" over every page of the chapter. And its type (size, weight, slant) is a running
+    head's alone: no section set in it starts further down a page. Numbered or bold, such a line passes the
+    furniture rules when it heads only a page or two, alternate pages, or sits below the margin zone.
+
+    A heading that comes back in its own size (a subheading used under every chapter), a heading in a type that
+    also heads sections inside pages ("Installation" a second time, where a page happens to break), a heading at the
+    top of the text block, the document's title and a line a Docling document labels as a heading are not running
+    heads."""
+    lines, body, furniture = ext.lines, ext.body_size(), furniture_of(ext)
+    if not lines:
+        return set()
+    hints = hints_of(ext)
+    pages = {p.n: p for p in ext.pages}
+    tops = _text_tops(ext)
+    highest: dict[int, float] = {}  # page -> the bottom edge of its highest line
+    for o in lines:
+        if o.i not in furniture and re.search(r"[^\W_]", o.text):
+            highest[o.page] = max(highest.get(o.page, o.y0), o.y0)
+
+    def key(sec: dict) -> str:
+        return canon(f"{sec.get('number') or ''} {sec.get('title') or ''}")
+
+    def kind(ln: Line) -> tuple[float, bool, bool]:
+        return round(ln.size, 1), ln.bold, ln.italic
+
+    largest: dict[str, float] = {}  # a heading's number and title -> the largest size a section sets it in
+    inside: set[tuple[float, bool, bool]] = set()  # the types of headings that start below the top of a page
+    for sec in sections:
+        if "front_matter" in sec["flags"]:
+            continue
+        ln = lines[sec["first_line"]]
+        largest[key(sec)] = max(largest.get(key(sec), 0.0), ln.size)
+        if ln.y1 < highest.get(ln.page, ln.y0):
+            inside.add(kind(ln))
+    out = set()
+    for k, sec in enumerate(sections):
+        ln = lines[sec["first_line"]]
+        pg = pages.get(ln.page)
+        if (pg is None or "front_matter" in sec["flags"] or "doc_title" in sec["flags"]
+                or ln.size > body + RUNNING_HEAD_OVER_BODY or ln.y1 < highest.get(ln.page, ln.y0)
+                or kind(ln) in inside or (hints is not None and ln.i in hints.headers)):
+            continue
+        top = tops.get(round(pg.height))
+        name = key(sec)
+        if (top is not None and ln.y0 - pg.origin_y >= top and len(name) >= 4 and canon(ln.text) == name
+                and largest[name] >= ln.size + RUNNING_HEAD_SMALLER):
+            out.add(k)
+    return out
+
+
 class RulesStrategy(Strategy):
     # The id predates the outline sources; kept so saved runs stay readable.
     id = "rules"

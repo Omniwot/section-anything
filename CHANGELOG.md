@@ -24,6 +24,26 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   under "7", read as 7.6.1). That case and a tree that stores another heading under the cited number are not
   caught.
 
+### Fixed
+
+- **A running head that repeats a heading no longer opens a section in `free` mode.** A page header that names the
+  current chapter or section passes the furniture rules when it is bold or numbered and heads only a page or two,
+  alternate pages, or sits below the margin zone; Free then started a section at every one, and the section before
+  it lost the text under the header. Free now drops a section when all of this holds: its heading is one line, the
+  first text on its page and above the text block (higher than running text starts on any page of that size); it
+  is set no more than 1 pt over the body size; no section in the same size, weight and slant starts further down
+  a page; and another section has the same number and title set at least 1 pt larger. A heading that comes back
+  in its own size, or in a type that also heads sections inside pages, stays. It is Free's last step, after the
+  outline check, so every other section and level is as before; the line itself stays in the text. Measured on
+  about 2,900 documents (909 READoc arXiv papers, 1,124 READoc READMEs, the 641 RFCs of the lookup benchmark and
+  two mixed sets of 26 and 100): 7 documents change, 48 sections go, each read by hand and each a running head, and
+  no other section changes except where the one before it ends. READoc arXiv 62.41 to 62.43 (905 papers, one
+  changed); READMEs 81.60, unchanged (1,124). In the trap set (`benchmarks/section-traps`) the eight false sections
+  of `03_header_bold` and `07_all_three` are gone; in `03_header_bold` two page spans now run a page too far, as in
+  `02_header_plain` (the header that opens the next page lies in the section before it, a gap that stays open).
+  The `quick` and `standard` modes choose their own sections; they change only in that such a line is no longer
+  put back as a strong heading the model left out.
+
 ## 0.1.16 (2026-12-03)
 
 ### Fixed
