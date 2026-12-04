@@ -2067,7 +2067,9 @@ def title_block_lines(sections: list[dict], ext: Extraction) -> set[int]:
 
     Kept, so that the short headings of a first page stay: every bold heading, every numbered or labelled one, a
     heading whose type comes back on a later page, a heading with a paragraph under it and the other headings in its
-    type, the document's title and a line a Docling document labels as a heading."""
+    type, the document's title and a line a Docling document labels as a heading. Kept as well, whatever its type:
+    a section that starts on a line the document's own outline names, when the outline is in use (its bookmarks or
+    its contents page, `outline_backbone`). The document lists that line as a heading itself."""
     lines, furniture, hints = ext.lines, furniture_of(ext), hints_of(ext)
     if not lines:
         return set()
@@ -2105,6 +2107,9 @@ def title_block_lines(sections: list[dict], ext: Extraction) -> set[int]:
                 or is_standard_heading(name) or _abstract_heading(ln)):
             continue
         out.add(k)
+    if out:
+        listed = {a.line for a in outline_backbone(ext)[0]}
+        out = {k for k in out if sections[k]["first_line"] not in listed}
     return out
 
 

@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 
 from section_anything import pipeline
-from section_anything.extract import Extraction, Line, Page
+from section_anything.extract import Extraction, Line, OutlineItem, Page
 from section_anything.strategies.rules import title_block_lines
 
 # (page, text, size, bold, x0, y0): y0 is the bottom of the line.
@@ -146,3 +146,50 @@ def test_free_sections_drops_title_block_lines_too():
     free = asyncio.run(pipeline.free_sections(ext))
     assert "Mara Lindqvist and Tomas Okafor" not in [s["title"] for s in free]
     assert [s["id"] for s in free] == list(range(len(free)))
+
+
+def _ratings_page(outline: bool) -> Extraction:
+    """A report whose first page has a box of short rows in regular weight under a larger heading, each with one
+    word of text; with `outline`, the PDF's bookmarks list the rows."""
+    rows = [(1, "Harbour View House", 24.0, False, 34, 760), (1, "Ratings", 16.0, False, 30, 700)]
+    names = ["Is the service safe?", "Is the service effective?", "Is the service caring?", "Is the service well-led?"]
+    for k, name in enumerate(names):
+        rows.append((1, name, 15.0, False, 30, 660 - 30 * k))
+        rows.append((1, ("Good", "Adequate", "Outstanding", "Poor")[k], 13.0, True, 400, 660 - 30 * k))
+    rows.append((1, "Overall summary", 16.0, False, 30, 520))
+    rows += _prose(1, 500, 30)
+    ext = _ext(_rest(rows))
+    if outline:
+        top = {ln.text: ln.y1 + 2 for ln in ext.lines}
+        ext.outline = [OutlineItem(1, "Harbour View House", 1, top["Harbour View House"]),
+                       OutlineItem(2, "Ratings", 1, top["Ratings"]),
+                       *[OutlineItem(3, name, 1, top[name]) for name in names],
+                       OutlineItem(2, "Overall summary", 1, top["Overall summary"]),
+                       OutlineItem(2, "Method of the survey", 2, top["2 Method of the survey"]),
+                       OutlineItem(2, "Results by region", 3, top["3 Results by region"])]
+    return ext
+
+
+def test_rows_the_outline_lists_on_page_one_stay_sections():
+    names = ["Is the service safe?", "Is the service effective?", "Is the service caring?", "Is the service well-led?"]
+    titles = _titles(_ratings_page(outline=True))
+    assert all(name in titles for name in names)
+    assert "Ratings" in titles and "Overall summary" in titles
+
+
+def test_the_same_rows_without_an_outline_are_title_block_lines():
+    # The rule itself is unchanged: without an outline that names them, the rows are dropped as before.
+    ext = _ratings_page(outline=False)
+    sections = asyncio.run(pipeline.free_sections(ext))
+    titles = [s["title"] for s in sections]
+    assert "Is the service safe?" not in titles and "Is the service well-led?" not in titles
+
+
+def test_a_byline_stays_dropped_when_the_outline_does_not_name_it():
+    ext = _report([(1, "Mara Lindqvist and Tomas Okafor", 12.0, False, 180, 720)])
+    top = {ln.text: ln.y1 + 2 for ln in ext.lines}
+    ext.outline = [OutlineItem(1, "Abstract", 1, top["Abstract"]), OutlineItem(1, "Introduction", 1, top["1 Introduction"]),
+                   OutlineItem(1, "Method of the survey", 2, top["2 Method of the survey"]),
+                   OutlineItem(2, "Results by region", 3, top["3 Results by region"])]
+    titles = _titles(ext)
+    assert "Mara Lindqvist and Tomas Okafor" not in titles and "1 Introduction" in titles
