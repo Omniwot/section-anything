@@ -544,8 +544,11 @@ another or did not find), the lookup still returns a nearby section by default, 
 cited number. The result's `is_named_section` says which case it is: True when the one section returned is
 the section the citation names itself, False when a nearby section answers instead (and when several or none
 are returned). When one nearby section answers, `note` says so in words too, after any text it already
-carries. With `strict=True` a nearby section is not returned at all: `sections` is empty, `step` is
-``none``, `note` carries the same words and `candidates` lists the nearby sections first.
+carries: "section 4.1.2 is not in the tree; nearest is 4.1", or, when the cited section is stored and only a
+part below it is not a section, "paragraph 2 of section 2.1 is not a section in the tree; section 2.1 holds
+it". With `strict=True` a nearby section is not returned at all: `sections` is empty, `step` is
+``none``, `note` carries the same words (it ends "section 2.1 is the nearest" where the default says "is
+returned", when the part was not found in the section's text) and `candidates` lists the nearby sections first.
 
 ```python
 hit = tree.lookup("Section 4.1.2")                 # 4.1.2 is not in the tree, 4.1 is

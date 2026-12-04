@@ -369,8 +369,10 @@ class SectionTree:
         returns a section index or None. `is_named_section` in the result says whether the section
         returned is the one the citation names itself or a nearby one (the stored parent of a number that
         is not stored), and in the second case `note` says so in words ("section 4.1.2 is not in the
-        tree; nearest is 4.1"); ``strict=True`` then returns no section, with the same `note` and the
-        nearby sections first in `candidates`. The lookup table is built once and kept (rebuilt when the
+        tree; nearest is 4.1", or "paragraph 2 of section 2.1 is not a section in the tree; section 2.1
+        holds it" when only a part below a stored section is cited); ``strict=True`` then returns no
+        section, with a `note` in the same words and the nearby sections first in `candidates`.
+        The lookup table is built once and kept (rebuilt when the
         number of sections changes; do not edit `sections` in place between lookups)."""
         from section_anything.lookup import SectionIndex
 

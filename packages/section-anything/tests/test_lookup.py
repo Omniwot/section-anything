@@ -784,6 +784,66 @@ def test_default_note_changes_no_other_field_of_the_result():
         assert r["note"] == lookup_section(secs, instruction, strict=True)["note"]
 
 
+def stored_parts():
+    para = "The first paragraph of this section runs over more than forty characters."
+    return [sec("1", "Scope", 1), sec("2", "Storage", 1),
+            sec("2.1", "Cold storage", 2, f"{para}\n\nThe second paragraph is also longer than forty characters.\n\n(a) one\n(b) two"),
+            sec("4", "Cleaning", 1), sec("4.1", "Daily cleaning", 2, "(a) wipe the trays\n(b) rinse the racks")]
+
+
+def test_note_for_a_part_below_a_stored_section_does_not_say_the_section_is_missing():
+    secs = stored_parts()
+    for strict in (False, True):
+        r = lookup_section(secs, "section 2.1, paragraph 2", strict=strict)
+        assert r["sections"] == ([] if strict else [2]) and r["is_named_section"] is False
+        assert r["note"] == "paragraph 2 of section 2.1 is not a section in the tree; section 2.1 holds it"
+        r = lookup_section(secs, "Section 2.1, item (b)", strict=strict)
+        assert r["note"] == "(b) of section 2.1 is not a section in the tree; section 2.1 holds it"
+    # a paragraph the section's text does not have: nothing is said to hold it
+    r = lookup_section(secs, "section 2.1, paragraph 9")
+    assert (r["sections"], r["note"]) == ([2], "paragraph 9 of section 2.1 is not a section in the tree; section 2.1 is returned")
+    r = lookup_section(secs, "section 2.1, paragraph 9", strict=True)
+    assert (r["sections"], r["note"]) == ([], "paragraph 9 of section 2.1 is not a section in the tree; section 2.1 is the nearest")
+
+
+def test_note_for_a_number_that_is_not_stored_keeps_its_sentence_in_both_modes():
+    secs = stored_parts()
+    for instruction, note in (("Section 4.1(b)", "section 4.1(b) is not in the tree; nearest is 4.1"),
+                              ("Section 4.1.2", "section 4.1.2 is not in the tree; nearest is 4.1")):
+        r = lookup_section(secs, instruction)
+        assert (r["sections"], r["is_named_section"], r["note"]) == ([4], False, note)
+        r = lookup_section(secs, instruction, strict=True)
+        assert (r["sections"], r["step"], r["note"]) == ([], "none", note)
+
+
+def test_note_never_names_one_number_as_both_missing_and_nearest():
+    import re
+
+    from section_anything.lookup import _Found, _same_number
+
+    assert _same_number("2.1", "2.1.") and _same_number("B", "Appendix B") and not _same_number("4.1(b)", "4.1")
+    index = SectionIndex(stored_parts())
+    for strict in (False, True):  # an answer that carries the cited number itself, however the lookup came by it
+        for found in (_Found([2], "parent", ("2",), number="2.1"), _Found([2], "title", number="x", missed="2.1"),
+                      _Found([2], "exact", number="2.1."), _Found([1, 2], "ambiguous", ("b",), number="2")):
+            note = index._absent("see it", found, strict=strict)
+            assert "is not in the tree" not in note and "not a section in the tree" in note
+    assert index._absent("see it", _Found([1, 2], "ambiguous", ("b",), number="2"), strict=True) \
+        == "(b) of section 2 is not a section in the tree; 2 sections are nearest"
+    assert index._absent("see it", _Found([2], "title", number="x", missed="2.1")) \
+        == "a part below section 2.1 was cited that is not a section in the tree; section 2.1 is returned"
+    said = re.compile(r"section (.+) is not in the tree; nearest (?:is|are) (.+?)(?: and \d+ more)?$")
+    asked = ["section 2.1, paragraph 2", "Section 2.1, item (b)", "Section 4.1(b)", "Section 4.1.2", "item 7 of section 2",
+             "item 2 of section 2", "Section 2.1.3", "Section 2, paragraph 1", "Section 4(a)", "section 1, paragraph 3",
+             "Refer to section 2.2.3.", "Refer to section 2.2.4(b).", "Refer to section 2.1, paragraph 2.", "Appendix A.9"]
+    for secs in (stored_parts(), manual()):
+        for instruction in asked:
+            for strict in (False, True):
+                m = said.search(lookup_section(secs, instruction, strict=strict)["note"])
+                if m:
+                    assert not any(_same_number(m.group(1), near) for near in m.group(2).split(", ")), (instruction, m.group(0))
+
+
 def test_strict_returns_no_section_and_says_which_one_is_nearest():
     secs = manual()
     r = lookup_section(secs, "Refer to section 2.2.3.", strict=True)

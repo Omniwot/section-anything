@@ -47,8 +47,10 @@ class Lookup(TypedDict):
     remainder_start: int | None  # character span of the remainder in the section's own text, when it was found
     remainder_end: int | None
     candidates: list[int]  # ranked candidate sections, best first, up to `limit`
-    note: str  # why nothing or several ("no number", "no such number", ...), how a lettered number not stored was placed,
-    # and, when a nearby section answers, that it does ("section 4.1.2 is not in the tree; nearest is 4.1")
+    note: str  # why nothing or several ("no number", "no such number", ...), how a lettered number not stored was
+    # placed, and, when a nearby section answers, that it does ("section 4.1.2 is not in the tree; nearest is 4.1";
+    # "paragraph 2 of section 2.1 is not a section in the tree; section 2.1 holds it" when 2.1 is stored and only
+    # the paragraph is cited)
     section_number: str  # the found section's number as the lookup sees it (stored, or recovered from its heading), or ""
     section_title: str  # the found section's title without a recovered number, or ""
     is_named_section: bool  # True: `sections` holds the one section the cited number (or title) names itself; False: a
@@ -1112,7 +1114,8 @@ class SectionIndex:
         if strict and found.ids and not self._named(instruction, found) \
                 and not (found.step == "ambiguous" and not found.remainder and not found.missed):
             # a nearby section would answer: say that the named one is not stored, and list the nearby ones first
-            found = _Found([], "none", note=self._absent(instruction, found), extra=found.ids + found.extra,
+            found = _Found([], "none", note=self._absent(instruction, found, strict=True),
+                           extra=found.ids + found.extra,
                            number=found.missed or found.number)
         if strict and found.step == "none":
             choose = None  # a pick from every section is a fallback
@@ -1147,18 +1150,38 @@ class SectionIndex:
             return False
         return not self._remainder(instr, self.entries[found.ids[0]], found.remainder, found.used_end)[0]
 
-    def _absent(self, instr: str, found: _Found) -> str:
+    def _absent(self, instr: str, found: _Found, strict: bool = False) -> str:
         """The note when the named section is not stored and a nearby one answers (or, in a strict lookup, would):
-        "section 4.1.2 is not in the tree; nearest is 4.1"."""
-        cited = found.missed or found.number
-        if len(found.ids) == 1 and found.step in NAMED_STEPS and not found.remainder and not found.missed:
-            # the section is stored and the citation goes on to a paragraph of it, which is no section
-            rest = self._remainder(instr, self.entries[found.ids[0]], found.remainder, found.used_end)[0]
-            cited = f"{cited} {rest}".strip()
-        near = [self.entries[i].number.rstrip(".:") or f'"{self.entries[i].title}"' for i in found.ids[:3]]
-        more = len(found.ids) - len(near)
-        return (f"section {cited} is not in the tree; nearest {'is' if len(found.ids) == 1 else 'are'} "
-                + ", ".join(near) + (f" and {more} more" if more > 0 else ""))
+        "section 4.1.2 is not in the tree; nearest is 4.1". When the nearby section carries the cited number itself
+        and only a part below it is no section ("section 2.1, paragraph 2"), the note says that instead: "paragraph 2
+        of section 2.1 is not a section in the tree; section 2.1 holds it". It never names one number as both
+        missing and nearest."""
+        cited = (found.missed or found.number).strip()
+        entries = [self.entries[i] for i in found.ids]
+        names = [e.number.rstrip(".:") or f'"{e.title}"' for e in entries]
+        same = [k for k, e in enumerate(entries) if _same_number(cited, e.number) or _same_number(cited, names[k])]
+        rest, at = "", None
+        if entries and not found.missed:
+            # what the citation names below the section: "(b)", "paragraph 3"
+            rest, at, _ = self._remainder(instr, entries[same[0] if same else 0], found.remainder, found.used_end)
+        if not same and cited:
+            if len(entries) == 1 and found.step in NAMED_STEPS and not found.remainder and rest:
+                # the section is stored and the citation goes on to a paragraph of it, which is no section
+                cited = f"{cited} {rest}"
+            near = names[:3]
+            more = len(names) - len(near)
+            if not any(_same_number(cited, n) for n in near):
+                return (f"section {cited} is not in the tree; nearest {'is' if len(names) == 1 else 'are'} "
+                        + ", ".join(near) + (f" and {more} more" if more > 0 else ""))
+            same = [k for k, n in enumerate(names) if _same_number(cited, n)]
+        # the cited number is stored: what is missing is a part below it
+        name = names[same[0]] if same else (names[0] if names else cited)
+        part = f"{rest} of section {name} is" if rest else f"a part below section {name} was cited that is"
+        if len(entries) > 1:
+            return f"{part} not a section in the tree; {len(entries)} sections are nearest"
+        if rest and at is not None:
+            return f"{part} not a section in the tree; section {name} holds it"
+        return f"{part} not a section in the tree; section {name} is {'the nearest' if strict else 'returned'}"
 
     def candidate(self, i: int) -> dict[str, Any]:
         e = self.entries[i]
@@ -1210,6 +1233,14 @@ def _paragraphs(text: str, start: int = 0) -> list[tuple[int, int]]:
     return out
 
 
+def _same_number(a: str, b: str) -> bool:
+    """Whether two written numbers name the same section number ("2.1" and "2.1."; "B" and "Appendix B")."""
+    a, b = a.strip().rstrip(".:"), b.strip().rstrip(".:")
+    if not a or not b:
+        return a == b
+    return a.casefold() == b.casefold() or (bool(number_path(a)) and number_path(a) == number_path(b))
+
+
 def lookup_section(sections: Sequence[dict[str, Any]], instruction: str, context: str | None = None, *,
                    choose: Callable[[str, list[dict[str, Any]]], int | None] | None = None,
                    limit: int = 15, strict: bool = False) -> Lookup:
@@ -1237,7 +1268,11 @@ def lookup_section(sections: Sequence[dict[str, Any]], instruction: str, context
     heading in the document ("(b)", "paragraph 3") and a section the tree is missing look the same to the lookup:
     both give the stored parent with a remainder and False. When one nearby section answers, `note` says so in
     words ("section 4.1.2 is not in the tree; nearest is 4.1"), after any text it already carries; a section
-    that `choose` picked from every section gets no such sentence. With ``strict=True`` nothing is returned in those
+    that `choose` picked from every section gets no such sentence. When the cited number is stored and only a
+    part below it is not a section ("section 2.1, paragraph 2"), the note does not call the section missing:
+    "paragraph 2 of section 2.1 is not a section in the tree; section 2.1 holds it" (or "... section 2.1 is
+    returned", in a strict lookup "... is the nearest", when the part was not found in its text).
+    With ``strict=True`` nothing is returned in those
     cases: `sections` is empty, `step` is ``none``, `note` says so in words ("section 4.1.2 is not in the tree;
     nearest is 4.1") and `candidates` lists the nearby sections first; `choose` is then asked only to pick among
     several sections that carry the cited number, never to pick a section for a number that is not stored. The

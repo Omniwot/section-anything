@@ -17,9 +17,13 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   `note` now carries the sentence "section 4.1.2 is not in the tree; nearest is 4.1", after any text it already
   had (a lettered number placed in its series keeps its "not stored: ..." text, then the sentence). It was empty in
   that case before. Which section is returned does not change. A section that `choose` picked from every section
-  (step ``fallback``) gets no such sentence.
+  (step ``fallback``) gets no such sentence. When the cited number is stored and only a part below it is not a
+  section ("section 2.1, paragraph 2"), the note does not call the section missing: it reads "paragraph 2 of
+  section 2.1 is not a section in the tree; section 2.1 holds it", or "... section 2.1 is returned" when the part
+  was not found in the section's text. The note never names one number as both missing and nearest.
 - **`strict=True`** in `lookup_section`, `SectionIndex.lookup` and `SectionTree.lookup`: no nearby section is
-  returned. `sections` is empty, `step` is ``none``, `note` carries the same sentence
+  returned. `sections` is empty, `step` is ``none``, `note` carries the same sentence ("... section 2.1 is the
+  nearest" where the default says "is returned")
   and `candidates` lists the nearby sections first; `choose` is asked only to pick among several sections that carry
   the cited number. A part deeper than any heading looks the same to the lookup as a missing section. Off by
   default for that reason: a reference with a part deeper than any heading, such as "4.1(b)", is answered by
