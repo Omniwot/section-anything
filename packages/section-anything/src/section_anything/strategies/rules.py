@@ -8,15 +8,15 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_left
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from section_anything.docling_input import DoclingHints, hints_of
 from section_anything.extract import Extraction, Line
 from section_anything.markers import canon
 from section_anything.outline_check import LETTER_SPACED
 from section_anything.strategies.base import Context, RawSection, Strategy
-from section_anything.structure import (NUMBER_ALONE, TOC_TITLE, Anchored, furniture_of, listing_of, outline_backbone,
-                                        split_number, toc_of)
+from section_anything.structure import (NUMBER_ALONE, TOC_TITLE, Anchored, furniture_of, listing_of, number_parts,
+                                        outline_backbone, same_number, split_number, toc_of)
 from section_anything.titles import run_in_end
 
 NUMBERING = re.compile(
@@ -2006,6 +2006,45 @@ def running_heads(sections: list[dict], ext: Extraction) -> set[int]:
     return out
 
 
+OUTLINE_DEPTH_SHARE = 0.8  # of the outline's dotted-numbered entries that must agree on how deep a number sits
+
+
+def _takes_in(r: RawSection, line: Line) -> bool:
+    """The heading `r`, as typography read it, takes in `line`: its label, its number or a first line stands above."""
+    text = canon(line.text)
+    return bool(text) and any(f" {text} " in f" {canon(t)} " for t in (r.start_marker, r.title))
+
+
+def _label_above(r: RawSection | None, a: Anchored, above: Line, line: Line) -> str | None:
+    """The bare label ("Chapter 2", "APPENDIX B:") that opens the heading whose title line the outline entry `a`
+    names: it stands on the line above, typography read label and title as one heading (`r`, found on that line),
+    and the entry's own number, if it has one, can be the label's ("2" for "Chapter 2")."""
+    label = _label_text(above.text).strip()
+    if r is None or not LABEL_ONLY.match(label) or not _takes_in(r, line):
+        return None
+    return label if not a.number or same_number(a.number, label) else None
+
+
+def _heading_above(r: RawSection, below: RawSection, aside: bool, line: Line) -> bool:
+    """A heading found by typography on the line above an outline entry is kept as a heading of its own.
+
+    As a rule it is not: it is the entry's label, its number or its first line, or a stray line over a heading (the
+    last words of a paragraph, a list item, a caption). It is kept in two cases, and never when its printed text
+    takes in the entry's line:
+
+    - both carry a section number and the entry's continues its own: "3 Methods" above the entry "3.1 Sampling",
+      whose own outline entry could not be placed;
+    - the entry was placed only with the section numbers set aside (`Anchored.aside`) and the two numbers, if both
+      have one, are related as above. Before that rule the outline had no entry on the line, so nothing spoke
+      against the heading above it ("Appendix" on the divider page before "A Data tables")."""
+    if not canon(line.text) or _takes_in(r, line):
+        return False
+    if r.number and below.number:
+        a, b = number_parts(r.number), number_parts(below.number)
+        return 0 < len(a) < len(b) and b[:len(a)] == a
+    return aside
+
+
 class RulesStrategy(Strategy):
     # The id predates the outline sources; kept so saved runs stay readable.
     id = "rules"
@@ -2048,25 +2087,42 @@ class RulesStrategy(Strategy):
         out = []
         side = side_notes(ext)
         stop = {r.start_line for r in rules} | set(by_line)
+        found = {r.start_line: r for r in rules}
         for a in backbone:
             line, number, marker = a.line, a.number, lines[a.line].text
             if not number and a.line and split_number(ext, lines[a.line - 1]):
                 # A bookmark without the number names the title line; the number sits before it.
                 line, number = a.line - 1, lines[a.line - 1].text.strip()
                 marker = f"{number} {marker}"
+            elif a.line and a.line - 1 not in by_line and (
+                    label := _label_above(found.get(a.line - 1), a, lines[a.line - 1], lines[a.line])):
+                # The entry names the title line of a heading that opens with a bare label on the line above
+                # ("Chapter 2" over "Methods"): the heading starts at its label and takes it as its number.
+                line, number = a.line - 1, label
+                marker = f"{lines[line].text.strip()} {marker}"
             out.append(RawSection(title=a.title, level=a.level, number=number, start_marker=marker[:160], start_line=line,
                                   shown_title=_printed_beyond(ext, a, stop, side, body)))
         covered = set(by_line) | {s.start_line for s in out}
         # A title read before its label: the label's type ranks the heading (`_read_first_label`).
         label_of = {block[0]: lab for lab, block in _titles_read_first(ext).items()}
+        entry = {s.start_line: (s, a.aside) for s, a in zip(out, backbone, strict=True)}
+        # How deep the outline puts a dotted number: its entry "2.1" at level 3 (under a part and a chapter) puts
+        # an unlisted "2.1.4" at level 4.
+        shifts = Counter(s.level - s.number.rstrip(".").count(".") - 1 for s in out if SECTION_NUMBER_ONLY.fullmatch(s.number))
+        shift, share = shifts.most_common(1)[0] if shifts else (0, 0)
+        if share < OUTLINE_DEPTH_SHARE * sum(shifts.values()):
+            shift = 0
         for r in rules:
-            if r.start_line in covered or r.start_line + 1 in covered:
+            if r.start_line in covered:
                 continue
+            below = entry.get(r.start_line + 1)
+            if r.start_line + 1 in covered and (below is None or not _heading_above(r, *below, lines[r.start_line + 1])):
+                continue  # the label, number or first line of the outline entry under it, or a stray line above it
             lab = label_of.get(r.start_line)
             ln = lines[lab] if lab is not None and r.number == _label_text(lines[lab].text) else lines[r.start_line]
             dotted = re.fullmatch(r"\d+(?:\.\d+)*\.?", r.number)
             if r.start_line not in abstract:
-                r.level = r.number.rstrip(".").count(".") + 1 if dotted else level_of[_style(ln, body)]
+                r.level = max(1, r.number.rstrip(".").count(".") + 1 + shift) if dotted else level_of[_style(ln, body)]
             out.append(r)
         out.sort(key=lambda s: s.start_line)
         _abstract_levels(out, abstract)

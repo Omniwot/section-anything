@@ -1,0 +1,135 @@
+"""Bookmarks matched to heading lines with the section numbers set aside: outline writers and typesetters number a
+heading differently ("Results" for the printed "IV. RESULTS", "III-B Load" for "B. Load")."""
+
+from __future__ import annotations
+
+import asyncio
+
+from section_anything.extract import Extraction, Line, OutlineItem, Page
+from section_anything.llm import Usage
+from section_anything.strategies.base import Context
+from section_anything.strategies.rules import RulesStrategy
+from section_anything.structure import anchor_bookmarks, number_parts, same_number
+
+BODY = "Ordinary body text runs here for a while and says nothing."
+
+
+def _ext(rows: list[tuple[int, str, float, bool, float, float]], outline: list[OutlineItem]) -> Extraction:
+    """An extraction from (page, text, size, bold, x0, y0) rows, in reading order."""
+    lines, pos = [], 0
+    for i, (page, text, size, bold, x0, y0) in enumerate(rows):
+        lines.append(Line(i=i, page=page, text=text, x0=x0, y0=y0, x1=x0 + 5.5 * len(text), y1=y0 + size,
+                          size=size, bold=bold, start=pos, end=pos + len(text)))
+        pos += len(text) + 1
+    pages = [Page(n=n, width=612, height=792, origin_x=0, origin_y=0, rotation=0, has_text=True)
+             for n in range(1, max(r[0] for r in rows) + 1)]
+    return Extraction(pages, lines, "\n".join(ln.text for ln in lines), outline=outline)
+
+
+def _paper() -> list[tuple[int, str, float, bool, float, float]]:
+    return [(1, "I. INTRODUCTION", 8, False, 72, 700), (1, BODY, 10, False, 72, 680), (1, BODY, 10, False, 72, 668),
+            (1, "II. METHODS", 8, False, 72, 640), (1, BODY, 10, False, 72, 620),
+            (1, "A. Sampling", 10, False, 72, 600), (1, BODY, 10, False, 72, 580),
+            (1, "B. Computational load", 10, False, 72, 560), (1, BODY, 10, False, 72, 540),
+            (1, "1) Memory use: it grows with the number of samples taken.", 10, False, 72, 520),
+            (1, "III. RESULTS", 8, False, 72, 480), (1, "The results follow from the methods.", 10, False, 72, 460)]
+
+
+def _at(ext: Extraction, text: str) -> float:
+    return next(ln.y1 for ln in ext.lines if ln.text == text) + 2
+
+
+def test_number_parts_and_numbers_that_can_name_one_heading():
+    assert number_parts("III-B1") == ["iii", "b", "1"] and number_parts("Appendix A.2") == ["a", "2"]
+    assert same_number("III-A", "A.") and same_number("IV-B2", "2)") and same_number("Appendix B", "B.")
+    assert not same_number("3.1", "4.1") and not same_number("III-A", "B.")
+
+
+def test_bookmark_without_a_number_names_the_numbered_line():
+    ext = _ext(_paper(), [])
+    ext.outline = [OutlineItem(1, "Introduction", 1, _at(ext, "I. INTRODUCTION")), OutlineItem(1, "Methods", 1, _at(ext, "II. METHODS")),
+                   OutlineItem(1, "Results", 1, _at(ext, "III. RESULTS"))]
+    got = [(ext.lines[a.line].text, a.number, a.title, a.aside) for a in anchor_bookmarks(ext)]
+    assert got == [("I. INTRODUCTION", "I.", "Introduction", True), ("II. METHODS", "II.", "Methods", True),
+                   ("III. RESULTS", "III.", "Results", True)]
+
+
+def test_bookmark_with_its_parents_number_names_the_line_with_its_own():
+    ext = _ext(_paper(), [])
+    ext.outline = [OutlineItem(2, "II-A Sampling", 1, _at(ext, "A. Sampling")),
+                   OutlineItem(2, "II-B Computational load", 1, _at(ext, "B. Computational load"))]
+    got = [(ext.lines[a.line].text, a.number, a.title) for a in anchor_bookmarks(ext)]
+    assert got == [("A. Sampling", "A.", "Sampling"), ("B. Computational load", "B.", "Computational load")]
+
+
+def test_numbers_that_differ_do_not_name_one_heading():
+    ext = _ext(_paper(), [])
+    ext.outline = [OutlineItem(2, "II-C Sampling", 1, _at(ext, "A. Sampling"))]
+    assert anchor_bookmarks(ext) == []
+
+
+def test_bookmark_with_a_number_names_the_title_printed_alone_but_not_running_text():
+    rows = [(1, "Methods", 14, True, 72, 700), (1, BODY, 10, False, 72, 680),
+            (1, "Results are shown in the next table.", 10, False, 72, 660), (1, BODY, 10, False, 72, 640)]
+    ext = _ext(rows, [])
+    ext.outline = [OutlineItem(1, "2 Methods", 1, 716), OutlineItem(1, "3 Results", 1, 672)]
+    (a,) = anchor_bookmarks(ext)
+    assert (a.line, a.number, a.title) == (0, "2", "Methods")
+
+
+def test_line_away_from_the_bookmark_is_not_taken_unless_it_is_the_only_one():
+    rows = [(1, "Summary", 14, True, 72, 700), (1, "1. Results", 10, False, 90, 680), (1, "2. Outlook", 10, False, 90, 668),
+            (1, BODY, 10, False, 72, 640), (1, "3. Results", 12, True, 72, 400), (1, BODY, 10, False, 72, 380)]
+    ext = _ext(rows, [OutlineItem(1, "Results", 1, 414)])
+    (a,) = anchor_bookmarks(ext)
+    assert a.line == 4  # the line at the bookmark, not the list item higher up
+    ext = _ext(rows, [OutlineItem(1, "Results", 1, 200)])
+    assert anchor_bookmarks(ext) == []  # the bookmark points under both lines
+    ext = _ext(rows, [OutlineItem(1, "Outlook", 1, 790)])
+    (a,) = anchor_bookmarks(ext)
+    assert a.line == 2  # a bookmark at the top of the page: the only line it can name
+
+
+def test_line_that_names_the_bookmark_as_it_stands_keeps_it():
+    rows = [(1, "Results", 14, True, 72, 700), (1, BODY, 10, False, 72, 680), (1, "4. Results", 14, True, 72, 600),
+            (1, BODY, 10, False, 72, 580)]
+    ext = _ext(rows, [OutlineItem(1, "Results", 1, 716)])
+    (a,) = anchor_bookmarks(ext)
+    assert (a.line, a.aside) == (0, False)
+
+
+def _free(ext: Extraction) -> list[tuple[int, str, str, int]]:
+    ctx = Context(model="", usage=Usage(), cost_cap_usd=0.0)
+    out = asyncio.run(RulesStrategy().run(ext, ctx))
+    return [(s.start_line, s.number, s.title, s.level) for s in out]
+
+
+def _report() -> Extraction:
+    rows = [(1, "Chapter 1", 14, False, 72, 720), (1, "Sampling", 24, True, 72, 690), (1, BODY, 10, False, 72, 660),
+            (1, BODY, 10, False, 72, 648), (1, "1.1 Plan", 14, True, 72, 620), (1, BODY, 10, False, 72, 600),
+            (1, BODY, 10, False, 72, 588), (1, "1.2 Sites", 14, True, 72, 560), (1, "1.2.1 Northern sites", 12, True, 72, 540),
+            (1, BODY, 10, False, 72, 520), (1, BODY, 10, False, 72, 508), (1, "1.2.2 Southern sites", 12, True, 72, 480),
+            (1, BODY, 10, False, 72, 460), (1, BODY, 10, False, 72, 448),
+            (2, "Chapter 2", 14, False, 72, 720), (2, "Analysis", 24, True, 72, 690), (2, BODY, 10, False, 72, 660),
+            (2, BODY, 10, False, 72, 648), (2, "2.1 Models", 14, True, 72, 620), (2, BODY, 10, False, 72, 600),
+            (2, BODY, 10, False, 72, 588)]
+    ext = _ext(rows, [])
+    y = {ln.text: ln.y1 + 2 for ln in ext.lines}
+    ext.outline = [OutlineItem(1, "Field report", 1, 790), OutlineItem(2, "Sampling", 1, y["Sampling"]),
+                   OutlineItem(3, "Plan", 1, y["1.1 Plan"]), OutlineItem(4, "Northern sites", 1, y["1.2.1 Northern sites"]),
+                   OutlineItem(4, "Southern sites", 1, y["1.2.2 Southern sites"]), OutlineItem(2, "Analysis", 2, y["Analysis"]),
+                   OutlineItem(3, "Models", 2, y["2.1 Models"])]
+    return ext
+
+
+def test_heading_starts_at_the_bare_label_above_the_line_the_outline_names():
+    got = {title: (line, number) for line, number, title, _level in _free(_report())}
+    assert got["Sampling"] == (0, "Chapter 1") and got["Analysis"] == (14, "Chapter 2")
+
+
+def test_numbered_heading_above_its_first_subsection_is_kept_at_the_outlines_depth():
+    got = {number: (title, level) for _line, number, title, level in _free(_report())}
+    # "1.2 Sites" has no outline entry and stands on the line above the entry "1.2.1". The outline puts "1.1" at
+    # level 3 (under the document and its chapter), so "1.2" goes there too; without that it would sit at level 2.
+    assert got["1.2"] == ("Sites", 3)
+    assert got["1.1"] == ("Plan", 3) and got["1.2.1"] == ("Northern sites", 4)

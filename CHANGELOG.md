@@ -3,6 +3,34 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Changed
+
+- **`free`: bookmarks are matched to heading lines with the section numbers set aside.** A PDF's bookmarks and its
+  printed headings often number a heading differently: the bookmark reads "Results" and the page "IV. RESULTS", or
+  the bookmark "III-B Computational load" and the page "B. Computational load". Such a bookmark named no line
+  before, and when fewer than 60% of a PDF's bookmarks named a line the whole outline was left unused. A bookmark
+  now also names a line when the two agree once the number of either side, or of both, is left out; two numbers
+  left out must be able to be the same heading's ("III-B" and "B.", not "3.1" and "4.1"). Because a title without
+  its number is short, the place has to agree too: the line stands at the bookmark's position on the page, or it
+  is the only such line on the page when the bookmark gives no usable position. A line without a number has to be
+  the title and nothing more, and a bookmark that points at a contents entry or a running head is not moved to
+  another line. The section shows the number as printed and the title as the bookmark writes it.
+- **`free`, with an outline: three smaller rules that go with it.** A heading whose bare label stands on the line
+  above the line the outline names ("Chapter 2" over "Methods") starts at its label and carries it as its number.
+  A numbered heading that the outline does not place, printed directly above its own first subsection ("3 Methods"
+  above "3.1 Sampling"), is kept; it was dropped as that subsection's first line. A dotted-numbered heading that
+  the outline does not list takes the depth the outline gives such numbers (where the outline has "2.1" at level 3,
+  an unlisted "2.1.4" goes to level 4, not 3).
+- Measured on development documents, the sets these rules were built on, so the figures say what changed there and
+  not what to expect on new documents. READoc arXiv papers, n 905, heading-tree TEDS with READoc's scorer: 62.4
+  with 0.1.17, 71.7 with this change (174 papers higher, 14 lower, the largest fall 12.4 points); of the
+  254 papers in that selection whose bookmarks went unused, 200 now have them used. READoc READMEs, n 1,124, same metric: 81.60 and 81.61. Multi-genre test
+  split, n 100, this repository's heading F1: 0.791 and 0.791 with bookmarks, 0.761 and 0.761 without. Known
+  costs: the title now comes from the bookmark, which can spell it differently from the page (typewriter quotes,
+  a symbol left out), and a PDF whose own outline nests a chapter wrongly is followed into that mistake.
+
 ## 0.1.17 (2026-12-04)
 
 ### Added

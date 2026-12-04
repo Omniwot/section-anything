@@ -507,19 +507,21 @@ def _marked_furniture(ext: Extraction, furniture: set[int]) -> set[int]:
     from dataclasses import replace
 
     shadow = replace(ext)
-    shadow._derived.update(furniture=furniture, names=name_index(ext))
+    shadow._derived.update(furniture=furniture, names=name_index(ext), names_unnumbered=unnumbered_index(ext))
     named = {a.line for a in anchor_bookmarks(shadow) + anchor_toc(shadow)} | {h for _e, h in listing_pairs_of(shadow)}
     return out - (named - furniture)
 
 
 @dataclass
 class Anchored:
-    """An outline entry (bookmark or TOC entry) tied to the body line it names."""
+    """An outline entry (bookmark or TOC entry) tied to the body line it names. `aside`: the line names the entry
+    only with the section numbers set aside (`_numbers_aside`)."""
 
     line: int
     level: int
     number: str
     title: str
+    aside: bool = False
 
 
 def _joined(ext: Extraction, i: int, k: int) -> str:
@@ -560,14 +562,16 @@ class NameIndex:
 
     WORK_LIMIT = 5_000_000  # candidate checks per document; bounds adversarial PDFs
 
-    def __init__(self, ext: Extraction) -> None:
+    def __init__(self, ext: Extraction, own: list[str] | None = None) -> None:
+        """`own`, when given, is each line's canonical text as the first line of a join, in place of its whole
+        text ("" for a line that can start no join); the lines joined after it keep their whole text."""
         lines = ext.lines
         canons = [canon(ln.text) for ln in lines]
         n = len(lines)
         full: list[str] = []
         self.lens: list[tuple[int, ...]] = []
         for i in range(n):
-            j = canons[i]
+            j = canons[i] if own is None else own[i]
             lens = [len(j)]
             for k in (1, 2):
                 if i + k >= n or lines[i + k].page != lines[i].page:
@@ -617,9 +621,91 @@ def name_index(ext: Extraction) -> NameIndex:
     return _cached("names", ext, NameIndex)
 
 
+# A Roman numeral up to 39, capitals only ("CIVIL" and "MIX" are words, not numbers).
+_ROMAN_NUMBER = r"(?=[IVX])X{0,3}(?:IX|IV|V?I{0,3})"
+_NUMBER_LABEL = r"(?:(?i:chapter|part|section|appendix|annex)\s+)?"
+# The section number that opens a bookmark, in the forms outline writers use: a label with its number ("Appendix B"),
+# the parent's number joined to the entry's own ("III-A", "IV-B2", "III-C.1"), a dotted number, a Roman numeral or
+# a letter ("A", "A.1"), closed by a stop or not.
+OUTLINE_NUMBER = re.compile(
+    rf"^\s*(?P<num>{_NUMBER_LABEL}(?:{_ROMAN_NUMBER}(?:-[A-Z](?:\.?\d+)?)?|\d+(?:\.\d+)*|[A-Z](?:[.-]?\d+(?:\.\d+)*)?))"
+    r"[.:)]?\s+(?=\S)"
+)
+# The section number that opens a printed heading line: "IV.", "B.", "2.3", "1)", "A.1", "Appendix B".
+PRINTED_NUMBER = re.compile(
+    rf"^\s*(?P<num>{_NUMBER_LABEL}(?:{_ROMAN_NUMBER}|\d+(?:\.\d+)*|[A-Z](?:\.\d+)*)[.:)]?)\s+(?=\S)"
+)
+UNNUMBERED_MIN = 3  # letters and digits a title must keep once its number is set aside
+# A bookmark's position is the top of its heading or a little above it: how far above and below the top of the line,
+# in the line's font sizes, a line still counts as standing at the bookmark.
+AT_BOOKMARK_ABOVE, AT_BOOKMARK_BELOW = 4.0, 0.5
+
+
+def number_parts(num: str) -> list[str]:
+    """The parts of a section number, labels left out: "III-B1" -> iii, b, 1; "Appendix A.2" -> a, 2."""
+    return re.findall(r"[^\W\d_]+|\d+", re.sub(r"^\s*(?i:chapter|part|section|appendix|annex)\s+", "", num).casefold())
+
+
+def same_number(a: str, b: str) -> bool:
+    """Two section numbers that can name one heading: one ends with the other ("III-A" in the outline, "A." on the
+    page; "IV-B2" and "2)"). Outlines often prefix the parent's number, pages print only the heading's own."""
+    x, y = number_parts(a), number_parts(b)
+    short, long = sorted((x, y), key=len)
+    return bool(short) and long[len(long) - len(short):] == short
+
+
+def _unnumbered_index(ext: Extraction) -> NameIndex:
+    """The name index over lines that open with a section number, the number set aside."""
+    own = []
+    for ln in ext.lines:
+        m = PRINTED_NUMBER.match(ln.text)
+        own.append(canon(ln.text[m.end():]) if m else "")
+    return NameIndex(ext, own)
+
+
+def unnumbered_index(ext: Extraction) -> NameIndex:
+    return _cached("names_unnumbered", ext, _unnumbered_index)
+
+
+def _numbers_aside(ext: Extraction, title: str) -> dict[int, tuple[str, str]]:
+    """The lines a bookmark names once the section numbers are set aside, each with the number and title to show
+    there.
+
+    Outline writers and typesetters number a heading differently: a bookmark "Results" for the printed "IV.
+    RESULTS", "III-B Computational load" for "B. Computational load", "2 Methods" for an unnumbered "Methods". The
+    bookmark is compared with the line's number left out, with its own left out, and with both left out; two
+    numbers left out must be able to name the same heading (`same_number`). A line without a number has to be the
+    bookmark's title and no more: many lines of running text start with the words of a short title. The number
+    shown is the printed one when the line has one."""
+    m = OUTLINE_NUMBER.match(title)
+    bare = title[m.end():].strip() if m else ""
+    if len(canon(bare)) < UNNUMBERED_MIN:
+        m = None
+    unnumbered = unnumbered_index(ext)
+    found: dict[int, tuple[str, str]] = {}
+    if len(canon(title)) >= UNNUMBERED_MIN:
+        for i in unnumbered.lines_naming(canon(title)):
+            found[i] = (PRINTED_NUMBER.match(ext.lines[i].text).group("num").strip(), title.strip().lstrip(".:) "))
+    if m:
+        number = m.group("num").strip()
+        for i in unnumbered.lines_naming(canon(bare)):
+            printed = PRINTED_NUMBER.match(ext.lines[i].text).group("num").strip()
+            if same_number(number, printed):
+                found.setdefault(i, (printed, bare))
+        plain, size = name_index(ext), len(canon(bare))
+        for i in plain.lines_naming(canon(bare)):
+            if size in plain.lens[i]:
+                found.setdefault(i, (number, bare))
+    return found
+
+
 def anchor_bookmarks(ext: Extraction) -> list[Anchored]:
     """Bookmarks matched to a line on their target page (or the next one),
-    preferring the line nearest the bookmark's y position."""
+    preferring the line nearest the bookmark's y position.
+
+    A line can also name a bookmark with the section numbers set aside (`_numbers_aside`). Without
+    its number a title is short ("Results", "Content") and can land on the wrong line, so for such
+    a line the place has to agree as well (`_placed_aside`)."""
     toc = toc_of(ext).lines | furniture_of(ext)
     index = name_index(ext)
     out: list[Anchored] = []
@@ -634,21 +720,61 @@ def anchor_bookmarks(ext: Extraction) -> list[Anchored]:
             # "Teil 1Gemeinsame Bestimmungen": the label and title lines were joined without a space.
             title = GLUED.sub(r"\1 \2", title)
             found = index.lines_naming(canon(title))
+        aside = _numbers_aside(ext, title)
+        # A line under a line that names the bookmark as it stands is that heading's title line ("CHAPTER 3" over
+        # "Sampling methods", bookmarked "Chapter 3 - Sampling methods"), not another place for it.
+        loose = sorted(i for i in set(aside) - set(found) if i - 1 not in found and i - 2 not in found)
         best = None
         for p in (it.page, it.page + 1):
             a, b = index.page_range(p)
-            ka, kb = bisect.bisect_left(found, a), bisect.bisect_left(found, b)
-            hits = [ext.lines[i] for i in found[ka:kb] if i not in toc and i not in used]
-            if hits:
-                best = min(hits, key=lambda ln: abs(ln.y1 - it.y) if it.y is not None else ln.i)
+            named = [ext.lines[i] for i in found[bisect.bisect_left(found, a):bisect.bisect_left(found, b)]]
+            hits = [ln for ln in named if ln.i not in toc and ln.i not in used]
+            more = [ext.lines[i] for i in loose[bisect.bisect_left(loose, a):bisect.bisect_left(loose, b)]
+                    if i not in toc and i not in used]
+            more = _placed_aside(it, p, more, hits, [ln for ln in named if ln.i in toc or ln.i in used])
+            if more and hits:
+                # Both kinds stand at the bookmark. A bookmark points at the top of its heading or just above it,
+                # so a line that starts at or under the bookmark's position goes before one it points into.
+                best = min(hits + more, key=lambda ln: (it.y < ln.y1, abs(ln.y1 - it.y)))
+                break
+            if hits or more:
+                best = min(hits + more, key=lambda ln: abs(ln.y1 - it.y) if it.y is not None else ln.i)
                 break
         if best is None:
             continue
         used.add(best.i)
+        if best.i in aside and best.i not in found:
+            out.append(Anchored(best.i, it.level, *aside[best.i], aside=True))
+            continue
         m = NUMBER.match(title)
         num = m.group("num").strip() if m else ""
         out.append(Anchored(best.i, it.level, num, title[m.end():].strip() if m else title))
     return out
+
+
+def _placed_aside(it, page: int, more: list[Line], hits: list[Line], taken: list[Line]) -> list[Line]:
+    """Of the lines on `page` that name the bookmark `it` only with the numbers set aside (`more`), those whose
+    place agrees with the bookmark.
+
+    On the bookmark's own page, with a position: the lines that stand at it, their top no more than
+    `AT_BOOKMARK_ABOVE` font sizes under it and `AT_BOOKMARK_BELOW` above it. A bookmark that points higher (at the
+    top of the page its chapter opens, as many do), one without a position, or one whose heading is on the next
+    page says only which page: then the line counts when no line names the bookmark as it stands (`hits`) and it is
+    the only one of its kind on the page. Never a line when the bookmark points more closely at a line that names
+    it as it stands and is not a heading (`taken`: a contents entry, a running head, another bookmark's line): the
+    bookmark is that line's."""
+    at = it.y is not None and page == it.page
+    if at:
+        def off(ln: Line) -> tuple[bool, float]:
+            return (it.y < ln.y1, abs(ln.y1 - it.y))
+
+        more = [ln for ln in more if all(off(ln) < off(t) for t in taken)]
+        near = [ln for ln in more if -AT_BOOKMARK_BELOW * ln.size <= it.y - ln.y1 <= AT_BOOKMARK_ABOVE * ln.size]
+        if near:
+            return near
+        if any(ln.y1 > it.y for ln in more):
+            return []  # the bookmark points under the line
+    return more if len(more) == 1 and not hits else []
 
 
 def anchor_toc(ext: Extraction) -> list[Anchored]:
