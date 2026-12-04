@@ -53,7 +53,7 @@ counts as the match and the other as false, so "found" does not say which of the
 Free mode (no model, no API key), 11 gold sections per file, one run (Free is deterministic). Each cell is found /
 parent path right / page span right, then the number of false sections.
 
-| PDF | 0.1.15 and 0.1.16 | unreleased (after 0.1.16) |
+| PDF | 0.1.15 and 0.1.16 | 0.1.17 |
 |---|---|---|
 | `01_control` | 11 / 11 / 11, 0 false | 11 / 11 / 11, 0 false |
 | `02_header_plain` | 11 / 11 / 9, 0 false | 11 / 11 / 9, 0 false |
@@ -65,15 +65,15 @@ parent path right / page span right, then the number of false sections.
 | `07_all_three` | 11 / 11 / 9, 4 false | 11 / 11 / 10, 0 false |
 
 Every row and every false section is in `results/0.1.15.json`, `results/0.1.16.json` (the two releases give the
-same results) and `results/unreleased.json`.
+same results) and `results/0.1.17.json`.
 
 How often each gap occurs was counted on about 2,900 real documents before any rule was changed (909 READoc arXiv
 papers, 1,124 READoc READMEs, the 641 RFCs of `benchmarks/rfc-errata-lookup`, and two smaller mixed sets of 26 and
 100 documents), with one detector per gap written before the count and a hand check of the hits. The counts are
 given with each gap below; they are what the detectors could see, not rates.
 
-**Closed after 0.1.16: a bold page header that repeats the chapter title is a section on every page**
-(`03_header_bold`, `07_all_three`: four false sections each in 0.1.16, none now). Free removes a running header
+**Closed in 0.1.17: a bold page header that repeats the chapter title is a section on every page**
+(`03_header_bold`, `07_all_three`: four false sections each in 0.1.16, none in 0.1.17). Free removes a running header
 that repeats on three pages or sits in the page margin in small type; this one changes with the chapter, is larger
 than body text and is bold, and Free keeps bold lines at the top of pages on purpose, because real bold
 subheadings open pages too. Free now drops a section when all of this holds: its heading is one line, the first
