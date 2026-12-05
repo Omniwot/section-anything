@@ -39,6 +39,15 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   line late. The number of the first heading under a contents list, when the extraction splits it off its title
   ("1" and "Introduction"), is no longer read as the last line of that list, and a heading the outline names never
   starts on a contents line: a paper had lost its "1 Introduction", dropped as a contents line.
+- **`free`, with an outline: a heading directly above a heading the outline names stays a section in two more
+  cases.** Such a line was taken as the named heading's label, number or first line. It is now kept when it has a
+  title of its own (not a bare label such as "Part III" or "ONE") and stands beside the named heading, level with
+  it in another column ("Abstract" in the left column, "1 Introduction" in the right). Above a heading whose
+  bookmark was matched with the numbers set aside, it is also kept when it is set at least one point larger,
+  whatever the two numbers are (a part title "Section 4: ..." over the part's first section "I ..."); 0.1.17 kept
+  such a heading, since the bookmark below it was not matched then. Seen three times on documents the rules were
+  not built on: "Abstract" in two arXiv papers, and a part title in a long paper whose own bookmark for the part
+  carries a broken title.
 - **Both changes with the repairs, on documents they were not built on.** 150 arXiv papers first submitted in
   November 2026, answer keys built by READoc's method from arXiv's own HTML, the pass rule written and hashed
   before the first run: heading-tree TEDS with READoc's scorer is 60.5 with 0.1.17 and 70.0 with this version

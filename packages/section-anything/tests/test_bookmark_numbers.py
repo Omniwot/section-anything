@@ -231,3 +231,84 @@ def test_outline_heading_does_not_start_on_a_contents_line():
     ctx = Context(model="", usage=Usage(), cost_cap_usd=0.0)
     got = {s.title: (s.start_line, s.number) for s in asyncio.run(Listed().run(ext, ctx))}
     assert got["Introduction"] == (number + 1, "")
+
+
+def _two_columns(abstract_x: float = 72, abstract_y: float = 700) -> Extraction:
+    """A two-column first page: "Abstract" heads the left column and "1 Introduction" the right one at the same
+    height; the extraction reads the two headings one after the other, then the text. The outline starts at the
+    introduction."""
+    rows = [(1, "A study of sampling plans", 18, True, 72, 750), (1, "Abstract", 12, True, abstract_x, abstract_y),
+            (1, "1 Introduction", 12, True, 320, 700), (1, BODY, 10, False, 72, 680), (1, BODY, 10, False, 72, 668),
+            (1, BODY, 10, False, 320, 680), (1, BODY, 10, False, 320, 668), (1, "2 Methods", 12, True, 320, 640),
+            (1, BODY, 10, False, 320, 620), (1, BODY, 10, False, 320, 608), (2, "3 Results", 12, True, 72, 700),
+            (2, BODY, 10, False, 72, 680), (2, BODY, 10, False, 72, 668)]
+    ext = _ext(rows, [])
+    y = {ln.text: ln.y1 + 2 for ln in ext.lines}
+    ext.outline = [OutlineItem(1, "1 Introduction", 1, y["1 Introduction"]), OutlineItem(1, "2 Methods", 1, y["2 Methods"]),
+                   OutlineItem(1, "3 Results", 2, y["3 Results"])]
+    return ext
+
+
+def test_heading_level_with_an_outline_entry_in_the_next_column_is_kept():
+    got = {title: line for line, _number, title, _level in _free(_two_columns())}
+    assert got["Abstract"] == 1 and got["Introduction"] == 2
+
+
+def test_heading_straight_over_an_outline_entry_in_its_own_type_is_still_not_kept():
+    # The same line in the entry's column, over it: a stray line or a first line, as before.
+    got = {title for _line, _number, title, _level in _free(_two_columns(abstract_x=320, abstract_y=716))}
+    assert "Abstract" not in got and "Introduction" in got
+
+
+def _parts(part_size: float = 20, part: str = "Section 4: Squared-loss algorithms") -> Extraction:
+    """A part title set larger than the headings, on the line above the first section of the part; the outline names
+    that section without its letter and has no usable entry for the part."""
+    rows = [(1, "A Proofs for the first part", 14, True, 72, 720), (1, BODY, 10, False, 72, 700),
+            (1, BODY, 10, False, 72, 688), (1, "B Further proofs", 14, True, 72, 660), (1, BODY, 10, False, 72, 640),
+            (1, BODY, 10, False, 72, 628),
+            (2, "Part III", 14, True, 72, 740), (2, part, part_size, True, 72, 712),
+            (2, "I Overview of the algorithms", 14, True, 72, 680), (2, BODY, 10, False, 72, 660),
+            (2, BODY, 10, False, 72, 648), (2, "J Analysis of the objective", 14, True, 72, 620),
+            (2, BODY, 10, False, 72, 600), (2, BODY, 10, False, 72, 588)]
+    ext = _ext(rows, [])
+    y = {ln.text: ln.y1 + 2 for ln in ext.lines}
+    ext.outline = [OutlineItem(1, "Proofs for the first part", 1, y["A Proofs for the first part"]),
+                   OutlineItem(1, "Further proofs", 1, y["B Further proofs"]),
+                   OutlineItem(1, "Overview of the algorithms", 2, y["I Overview of the algorithms"]),
+                   OutlineItem(1, "Analysis of the objective", 2, y["J Analysis of the objective"])]
+    return ext
+
+
+def test_larger_part_title_above_an_outline_entry_is_kept():
+    got = {title: (line, number) for line, number, title, _level in _free(_parts())}
+    assert got["Squared-loss algorithms"] == (7, "Section 4:")
+    assert got["Overview of the algorithms"][0] == 8
+
+
+def test_heading_above_is_judged_by_its_title_place_and_size():
+    from section_anything.strategies.base import RawSection
+    from section_anything.strategies.rules import _beside, _heading_above, _own_title
+
+    def line(text: str, size: float, x0: float, y0: float, page: int = 1) -> Line:
+        return Line(i=0, page=page, text=text, x0=x0, y0=y0, x1=x0 + 5.5 * len(text), y1=y0 + size, size=size,
+                    bold=True, start=0, end=len(text))
+
+    def sec(title: str, number: str = "") -> RawSection:
+        return RawSection(title=title, level=1, number=number, start_marker=f"{number} {title}".strip(), start_line=0)
+
+    entry, below = line("I Overview", 14, 72, 680), sec("Overview", "I")
+    big, label, word = line("Section 4: Losses", 20, 72, 712), line("Part III", 20, 72, 712), line("FOUR", 20, 72, 712)
+    assert _own_title(sec("Losses", "Section 4:"), big)
+    assert not _own_title(sec("Part III"), label) and not _own_title(sec("FOUR"), word) and not _own_title(sec("", "4"), line("4", 20, 72, 712))
+    part = sec("Losses", "Section 4:")
+    assert _heading_above(part, below, True, entry, big)
+    assert not _heading_above(part, below, False, entry, big)  # only over an entry placed with the numbers set aside
+    assert not _heading_above(sec("Part III", "Part III"), below, True, entry, label)  # a bare label belongs to the heading under it
+    assert not _heading_above(part, below, True, entry, line("Section 4: Losses", 14.5, 72, 712))
+    assert not _heading_above(part, below, True, entry, line("Section 4: Losses", 20, 72, 712, page=2))
+    left, right = line("Abstract", 12, 72, 700), line("1", 12, 320, 700)
+    assert _beside(left, right) and not _beside(left, line("1", 12, 320, 660)) and not _beside(left, line("1", 12, 72, 700))
+    assert not _beside(left, line("1", 12, 320, 700, page=2))
+    assert _heading_above(sec("Abstract"), sec("Introduction", "1"), False, right, left)
+    assert not _heading_above(sec("Abstract"), sec("Introduction", "1"), False, line("1", 12, 72, 684), left)
+    assert not _heading_above(sec("Abstract 1 Introduction"), sec("Introduction", "1"), False, right, left)  # takes the line in

@@ -2057,23 +2057,53 @@ def _label_above(r: RawSection | None, a: Anchored, above: Line, line: Line) -> 
     return label if not a.number or number_parts(a.number)[-1:] == [str(word)] else None
 
 
-def _heading_above(r: RawSection, below: RawSection, aside: bool, line: Line) -> bool:
+# A heading on the line above an outline entry that was placed with the numbers set aside is set larger than the
+# entry's line by at least this much (points): it is a heading of its own, whatever its number (`_heading_above`).
+HEADING_ABOVE_LARGER = 1.0
+
+
+def _own_title(r: RawSection, above: Line) -> bool:
+    """The heading `r` on the line `above` has a title of its own: it is not a bare label ("Part III", "ONE") or a
+    bare number, which belong to the heading under them."""
+    label = _label_text(above.text).strip()
+    return bool(_lettered_words(r.title)) and not LABEL_ONLY.match(label) and _word_label_number(label) is None
+
+
+def _beside(above: Line, line: Line) -> bool:
+    """`above` comes before `line` in reading order but stands beside it on the page, not over it: the two are level
+    and share no horizontal span (the last heading of one column and the first of the next)."""
+    level = min(above.y1, line.y1) - max(above.y0, line.y0) > 0.5 * min(above.y1 - above.y0, line.y1 - line.y0)
+    return above.page == line.page and level and (above.x1 <= line.x0 or line.x1 <= above.x0)
+
+
+def _heading_above(r: RawSection, below: RawSection, aside: bool, line: Line, above: Line | None = None) -> bool:
     """A heading found by typography on the line above an outline entry is kept as a heading of its own.
 
     As a rule it is not: it is the entry's label, its number or its first line, or a stray line over a heading (the
-    last words of a paragraph, a list item, a caption). It is kept in two cases, and never when its printed text
+    last words of a paragraph, a list item, a caption). It is kept in three cases, and never when its printed text
     takes in the entry's line:
 
+    - it has a title of its own (`_own_title`) and stands beside the entry's line, not over it (`_beside`): the
+      heading that closes one column, level with the entry that opens the next ("Abstract" in the left column,
+      "1 Introduction" at the same height in the right one). A line in another column is no part of the entry;
     - both carry a section number and the entry's continues its own: "3 Methods" above the entry "3.1 Sampling",
       whose own outline entry could not be placed;
     - the entry was placed only with the section numbers set aside (`Anchored.aside`) and the two numbers, if both
       have one, are related as above. Before that rule the outline had no entry on the line, so nothing spoke
-      against the heading above it ("Appendix" on the divider page before "A Data tables")."""
+      against the heading above it ("Appendix" on the divider page before "A Data tables"). Two unrelated numbers
+      do not speak against it either when it has a title of its own and is set at least `HEADING_ABOVE_LARGER`
+      larger than the entry's line: a part title over the part's first section ("Section 4: Squared-Loss
+      Algorithms" over "I Overview"). A number or a first line is not set larger than the heading it belongs to."""
     if not canon(line.text) or _takes_in(r, line):
         return False
+    own = above is not None and _own_title(r, above)
+    if own and _beside(above, line):
+        return True
     if r.number and below.number:
         a, b = number_parts(r.number), number_parts(below.number)
-        return 0 < len(a) < len(b) and b[:len(a)] == a
+        if 0 < len(a) < len(b) and b[:len(a)] == a:
+            return True
+        return aside and own and above.page == line.page and above.size >= line.size + HEADING_ABOVE_LARGER
     return aside
 
 
@@ -2218,7 +2248,7 @@ class RulesStrategy(Strategy):
             if r.start_line in covered:
                 continue
             below = entry.get(r.start_line + 1)
-            if r.start_line + 1 in covered and (below is None or not _heading_above(r, *below, lines[r.start_line + 1])):
+            if r.start_line + 1 in covered and (below is None or not _heading_above(r, *below, lines[r.start_line + 1], lines[r.start_line])):
                 continue  # the label, number or first line of the outline entry under it, or a stray line above it
             lab = label_of.get(r.start_line)
             ln = lines[lab] if lab is not None and r.number == _label_text(lines[lab].text) else lines[r.start_line]
