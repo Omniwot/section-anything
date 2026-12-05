@@ -7,6 +7,11 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
 ### Changed
 
+- **`free`, with bookmarks: a numbered heading the bookmarks list is not taken as the first line of the heading
+  under it.** Where two numbered headings stand one above the other with no text between ("7.3.1 Global Properties"
+  over "7.3.2 Format") and the bookmark of the upper one found no line of its own (its words also stand elsewhere
+  on the page and its position does not say which line), the upper heading was dropped. It stays a section when a
+  bookmark without a line names it, as it stands or with the section numbers set aside.
 - **`free`: bookmarks are matched to heading lines with the section numbers set aside.** A PDF's bookmarks and its
   printed headings often number a heading differently: the bookmark reads "Results" and the page "IV. RESULTS", or
   the bookmark "III-B Computational load" and the page "B. Computational load". Such a bookmark named no line

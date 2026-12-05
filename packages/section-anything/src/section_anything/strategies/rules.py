@@ -16,7 +16,8 @@ from section_anything.markers import canon
 from section_anything.outline_check import LETTER_SPACED, is_standard_heading
 from section_anything.strategies.base import Context, RawSection, Strategy
 from section_anything.structure import (NUMBER_ALONE, TOC_TITLE, Anchored, furniture_of, listing_of, number_parts,
-                                        outline_backbone, same_number, split_number, toc_of)
+                                        outline_backbone, same_number, split_number, toc_of,
+                                        names_line, unplaced_bookmarks)
 from section_anything.titles import run_in_end
 
 NUMBERING = re.compile(
@@ -2107,6 +2108,15 @@ def _heading_above(r: RawSection, below: RawSection, aside: bool, line: Line, ab
     return aside
 
 
+def _listed_unplaced(ext: Extraction, r: RawSection, above: Line) -> bool:
+    """The numbered heading `r` on the line `above` is one the bookmarks list: a bookmark that found no line of its
+    own (`unplaced_bookmarks`: two lines on its page carry its words and its position does not say which) names
+    this line, as it stands or with the section numbers set aside. Such a heading is a section of its own even
+    directly above the next heading, in the same type and with no text between ("7.3.1 Global Properties" over
+    "7.3.2 Format"): it is not the label, the number or the first line of the heading under it."""
+    return bool(r.number) and _own_title(r, above) and any(names_line(ext, it, above) for it in unplaced_bookmarks(ext))
+
+
 # A line of the first page's title block (`title_block_lines`): below a heading set at least this much larger, and
 # with fewer than this many words of text under it before the next heading.
 TITLE_BLOCK_SMALLER = 0.5
@@ -2249,7 +2259,11 @@ class RulesStrategy(Strategy):
                 continue
             below = entry.get(r.start_line + 1)
             if r.start_line + 1 in covered and (below is None or not _heading_above(r, *below, lines[r.start_line + 1], lines[r.start_line])):
-                continue  # the label, number or first line of the outline entry under it, or a stray line above it
+                # the label, number or first line of the outline entry under it, or a stray line above it; not a
+                # numbered heading the bookmarks list themselves (`_listed_unplaced`)
+                if (below is None or source != "bookmarks" or _takes_in(r, lines[r.start_line + 1])
+                        or not _listed_unplaced(ext, r, lines[r.start_line])):
+                    continue
             lab = label_of.get(r.start_line)
             ln = lines[lab] if lab is not None and r.number == _label_text(lines[lab].text) else lines[r.start_line]
             dotted = re.fullmatch(r"\d+(?:\.\d+)*\.?", r.number)

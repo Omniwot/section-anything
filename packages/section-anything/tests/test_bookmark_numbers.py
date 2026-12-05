@@ -312,3 +312,32 @@ def test_heading_above_is_judged_by_its_title_place_and_size():
     assert _heading_above(sec("Abstract"), sec("Introduction", "1"), False, right, left)
     assert not _heading_above(sec("Abstract"), sec("Introduction", "1"), False, line("1", 12, 72, 684), left)
     assert not _heading_above(sec("Abstract 1 Introduction"), sec("Introduction", "1"), False, right, left)  # takes the line in
+
+
+def _theme_manual(item: str = "1. Global properties.") -> Extraction:
+    """A manual page where "7.3.1 Global properties" stands directly above "7.3.2 Format" in the same type with no
+    text between; every bookmark of the page points at the top of the page, and the words of the first also stand
+    in a numbered list item, so that bookmark finds no line of its own."""
+    rows = [(1, "7.3 Theme file manual", 14, True, 72, 720), (1, BODY, 10, False, 72, 700),
+            (1, "The theme file has two kinds of statements:", 10, False, 72, 688), (1, item, 10, False, 80, 676),
+            (1, "2. Component construction.", 10, False, 80, 664),
+            (1, "7.3.1 Global properties", 12, True, 72, 640), (1, "7.3.2 Format", 12, True, 72, 620),
+            (1, BODY, 10, False, 72, 600), (1, BODY, 10, False, 72, 588),
+            (2, "7.3.3 Global property list", 12, True, 72, 720), (2, BODY, 10, False, 72, 700), (2, BODY, 10, False, 72, 688)]
+    return _ext(rows, [OutlineItem(1, "Theme file manual", 1, 790), OutlineItem(2, "Global properties", 1, 790),
+                       OutlineItem(2, "Format", 1, 790), OutlineItem(2, "Global property list", 2, 790)])
+
+
+def test_numbered_heading_the_bookmarks_list_is_not_the_first_line_of_the_heading_under_it():
+    from section_anything.structure import unplaced_bookmarks
+
+    ext = _theme_manual()
+    assert [it.title for it in unplaced_bookmarks(ext)] == ["Global properties"]
+    got = {number: (line, title, level) for line, number, title, level in _free(ext)}
+    assert got["7.3.1"] == (5, "Global properties", 2) and got["7.3.2"] == (6, "Format", 2)
+
+
+def test_heading_over_an_outline_entry_that_no_bookmark_lists_is_still_dropped():
+    ext = _theme_manual()
+    ext.outline = [it for it in ext.outline if it.title != "Global properties"]
+    assert "7.3.1" not in {number for _line, number, _title, _level in _free(ext)}

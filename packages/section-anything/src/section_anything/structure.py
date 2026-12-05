@@ -31,7 +31,7 @@ import re
 import statistics
 from dataclasses import dataclass, field
 
-from section_anything.extract import Extraction, Line
+from section_anything.extract import Extraction, Line, OutlineItem
 from section_anything.markers import canon
 
 TOC_TITLE = re.compile(
@@ -710,9 +710,27 @@ def anchor_bookmarks(ext: Extraction) -> list[Anchored]:
     A line can also name a bookmark with the section numbers set aside (`_numbers_aside`). Without
     its number a title is short ("Results", "Content") and can land on the wrong line, so for such
     a line the place has to agree as well (`_placed_aside`)."""
+    return _anchor_bookmarks(ext)[0]
+
+
+def unplaced_bookmarks(ext: Extraction) -> list[OutlineItem]:
+    """The bookmarks `anchor_bookmarks` found no line for: no line names them, or more than one line could and the
+    bookmark's position does not say which."""
+    return _cached("bookmarks_unplaced", ext, lambda e: _anchor_bookmarks(e)[1])
+
+
+def names_line(ext: Extraction, it: OutlineItem, ln: Line) -> bool:
+    """The line `ln` names the bookmark `it`, as it stands or with the section numbers set aside, on the bookmark's
+    page or the next one."""
+    return ln.page in (it.page, it.page + 1) and bool(canon(it.title)) and (
+        ln.i in name_index(ext).lines_naming(canon(it.title)) or ln.i in _numbers_aside(ext, it.title))
+
+
+def _anchor_bookmarks(ext: Extraction) -> tuple[list[Anchored], list[OutlineItem]]:
     toc = toc_of(ext).lines | furniture_of(ext)
     index = name_index(ext)
     out: list[Anchored] = []
+    missed: list[OutlineItem] = []
     used: set[int] = set()
     for it in ext.outline:
         title = it.title
@@ -745,6 +763,7 @@ def anchor_bookmarks(ext: Extraction) -> list[Anchored]:
                 best = min(hits + more, key=lambda ln: abs(ln.y1 - it.y) if it.y is not None else ln.i)
                 break
         if best is None:
+            missed.append(it)
             continue
         used.add(best.i)
         if best.i in aside and best.i not in found:
@@ -753,7 +772,7 @@ def anchor_bookmarks(ext: Extraction) -> list[Anchored]:
         m = NUMBER.match(title)
         num = m.group("num").strip() if m else ""
         out.append(Anchored(best.i, it.level, num, title[m.end():].strip() if m else title))
-    return out
+    return out, missed
 
 
 def _placed_aside(it, page: int, more: list[Line], hits: list[Line], taken: list[Line]) -> list[Line]:
