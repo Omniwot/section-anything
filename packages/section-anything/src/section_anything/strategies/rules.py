@@ -2077,7 +2077,29 @@ def _beside(above: Line, line: Line) -> bool:
     return above.page == line.page and level and (above.x1 <= line.x0 or line.x1 <= above.x0)
 
 
-def _heading_above(r: RawSection, below: RawSection, aside: bool, line: Line, above: Line | None = None) -> bool:
+def _page_head(ext: Extraction, ln: Line) -> bool:
+    """`ln` stands where a running head stands, as `running_heads` reads it: it is the first text on its page
+    (furniture aside) and stands above the text block (its bottom edge above the top of the highest line of running
+    text on any page of that size, `_text_tops`). A chapter's own heading at the top of a page starts the text block
+    and is no such line."""
+    pg = next((p for p in ext.pages if p.n == ln.page), None)
+    top = _text_tops(ext).get(round(pg.height)) if pg is not None else None
+    if top is None or ln.y0 - pg.origin_y < top:
+        return False
+    furniture = furniture_of(ext)
+    k = ln.i
+    while k > 0 and ext.lines[k - 1].page == ln.page:
+        k -= 1
+    while k < len(ext.lines) and ext.lines[k].page == ln.page:
+        o = ext.lines[k]
+        if o.i not in furniture and o.y0 > ln.y1 and re.search(r"[^\W_]", o.text):
+            return False
+        k += 1
+    return True
+
+
+def _heading_above(r: RawSection, below: RawSection, aside: bool, line: Line, above: Line | None = None,
+                   head: bool = False) -> bool:
     """A heading found by typography on the line above an outline entry is kept as a heading of its own.
 
     As a rule it is not: it is the entry's label, its number or its first line, or a stray line over a heading (the
@@ -2088,7 +2110,9 @@ def _heading_above(r: RawSection, below: RawSection, aside: bool, line: Line, ab
       heading that closes one column, level with the entry that opens the next ("Abstract" in the left column,
       "1 Introduction" at the same height in the right one). A line in another column is no part of the entry;
     - both carry a section number and the entry's continues its own: "3 Methods" above the entry "3.1 Sampling",
-      whose own outline entry could not be placed;
+      whose own outline entry could not be placed. Not when the line stands where a running head stands (`head`,
+      `_page_head`): "Chapter 3 Methods" over the text block of a page that opens with "3.4 Sampling" repeats the
+      chapter's heading, it does not open the chapter;
     - the entry was placed only with the section numbers set aside (`Anchored.aside`) and the two numbers, if both
       have one, are related as above. Before that rule the outline had no entry on the line, so nothing spoke
       against the heading above it ("Appendix" on the divider page before "A Data tables"). Two unrelated numbers
@@ -2103,7 +2127,7 @@ def _heading_above(r: RawSection, below: RawSection, aside: bool, line: Line, ab
     if r.number and below.number:
         a, b = number_parts(r.number), number_parts(below.number)
         if 0 < len(a) < len(b) and b[:len(a)] == a:
-            return True
+            return not head
         return aside and own and above.page == line.page and above.size >= line.size + HEADING_ABOVE_LARGER
     return aside
 
@@ -2258,7 +2282,8 @@ class RulesStrategy(Strategy):
             if r.start_line in covered:
                 continue
             below = entry.get(r.start_line + 1)
-            if r.start_line + 1 in covered and (below is None or not _heading_above(r, *below, lines[r.start_line + 1], lines[r.start_line])):
+            if r.start_line + 1 in covered and (below is None or not _heading_above(
+                    r, *below, lines[r.start_line + 1], lines[r.start_line], _page_head(ext, lines[r.start_line]))):
                 # the label, number or first line of the outline entry under it, or a stray line above it; not a
                 # numbered heading the bookmarks list themselves (`_listed_unplaced`)
                 if (below is None or source != "bookmarks" or _takes_in(r, lines[r.start_line + 1])

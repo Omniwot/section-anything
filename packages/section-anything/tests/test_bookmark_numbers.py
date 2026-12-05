@@ -341,3 +341,37 @@ def test_heading_over_an_outline_entry_that_no_bookmark_lists_is_still_dropped()
     ext = _theme_manual()
     ext.outline = [it for it in ext.outline if it.title != "Global properties"]
     assert "7.3.1" not in {number for _line, number, _title, _level in _free(ext)}
+
+
+def _chapter_pages(top_line: tuple[str, float, float]) -> Extraction:
+    """Three pages of a chapter; page 3 opens with `top_line` (text, size, y0) directly above "2.3 Methods", which
+    the outline names. Running text starts at y 730 on page 2, the top of the text block."""
+    text, size, y0 = top_line
+    rows = [(1, "2 Background", 18, True, 72, 712), (1, BODY, 10, False, 72, 690), (1, BODY, 10, False, 72, 678),
+            (1, "2.1 Scope", 14, True, 72, 650), (1, BODY, 10, False, 72, 630), (1, BODY, 10, False, 72, 618),
+            (2, "The running text of this page starts at the top of the text block.", 10, False, 72, 730),
+            (2, BODY, 10, False, 72, 718), (2, "2.2 Terms", 14, True, 72, 690),
+            (2, BODY, 10, False, 72, 670), (2, BODY, 10, False, 72, 658),
+            (3, text, size, True, 72, y0), (3, "2.3 Methods", 14, True, 72, 700), (3, BODY, 10, False, 72, 680),
+            (3, BODY, 10, False, 72, 668)]
+    ext = _ext(rows, [])
+    y = {ln.text: ln.y1 + 2 for ln in ext.lines}
+    ext.outline = [OutlineItem(1, "2 Background", 1, y["2 Background"]), OutlineItem(2, "2.1 Scope", 1, y["2.1 Scope"]),
+                   OutlineItem(2, "2.2 Terms", 2, y["2.2 Terms"]), OutlineItem(2, "2.3 Methods", 3, y["2.3 Methods"])]
+    return ext
+
+
+def test_running_head_above_a_section_of_its_chapter_is_not_kept_as_its_parent_heading():
+    from section_anything.strategies.rules import _page_head
+
+    ext = _chapter_pages(("Chapter 2 Background", 10, 760))
+    assert _page_head(ext, ext.lines[11])
+    assert [line for line, _number, _title, _level in _free(ext)] == [0, 3, 8, 12]
+
+
+def test_numbered_heading_at_the_top_of_the_text_block_above_its_first_subsection_is_still_kept():
+    from section_anything.strategies.rules import _page_head
+
+    ext = _chapter_pages(("2 Results", 18, 722))  # no outline entry of its own; it opens the text block of page 3
+    assert not _page_head(ext, ext.lines[11])
+    assert [line for line, _number, _title, _level in _free(ext)] == [0, 3, 8, 11, 12]

@@ -7,6 +7,10 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
 ### Changed
 
+- **`free`, with an outline: a running head is not kept as the parent heading of the section under it.** The rule
+  that keeps a numbered heading printed directly above its own first subsection ("3 Methods" above "3.1 Sampling")
+  also kept running heads ("Chapter 3 Methods" over a page that opens with "3.4 Sampling"). It no longer applies to
+  a line that stands where a running head stands: the first text on its page, above the text block.
 - **`free`, with bookmarks: a numbered heading the bookmarks list is not taken as the first line of the heading
   under it.** Where two numbered headings stand one above the other with no text between ("7.3.1 Global Properties"
   over "7.3.2 Format") and the bookmark of the upper one found no line of its own (its words also stand elsewhere
