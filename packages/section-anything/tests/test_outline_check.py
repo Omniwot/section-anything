@@ -189,3 +189,45 @@ def test_pipeline_applies_the_check_only_in_the_chosen_modes():
     on, m_on = run(["free"])
     assert "Note" not in titles(on) and m_on["outline_check"]["reason"] == "demoted"
     assert titles(run(["standard"])[0]) == titles(off)
+
+
+def _roman_paper(third: str = "III. COMPARISON WITH REF. [25]", bookmark: str | None = "Comparison with Ref. smith2022flows",
+                 last: str = "IV. NUMERICAL METHODS") -> tuple[Extraction, list[dict]]:
+    """A paper whose outline lists its third section under a title that cannot match the printed one (a citation key
+    where the page prints "[25]"), between the bookmarks of sections II and IV; "Remark" is listed nowhere."""
+    rows = [("I. GENERAL RESULTS", 9, True), (BODY, 10, False), ("A. Equations of the model", 9, True), (BODY, 10, False),
+            ("II. ANALYTICAL INSIGHT", 9, True), (BODY, 10, False), ("Remark", 9, True), (BODY, 10, False),
+            (third, 9, True), (BODY, 10, False), (last, 9, True), (BODY, 10, False)]
+    outline = [(1, "General results", 1), (2, "Equations of the model", 1), (1, "Analytical insight", 1),
+               *([(1, bookmark, 1)] if bookmark else []), (1, "Numerical methods", 1)]
+    ext = _ext(rows, outline)
+    number = lambda t: t.split()[0]  # noqa: E731
+    return ext, _sections(ext, [(0, 1, "I."), (2, 2, "A."), (4, 1, "II."), (6, 2, ""), (8, 1, number(third)), (10, 1, number(last))])
+
+
+def test_numbered_heading_between_its_neighbours_in_the_outlines_numbering_is_listed_under_another_title():
+    ext, secs = _roman_paper()
+    res = demote_unlisted_headings(secs, ext, strict=False)
+    assert res.reason == "demoted" and titles(res.demoted) == ["Remark"]
+    assert [s["number"] for s in res.sections] == ["I.", "A.", "II.", "III.", "IV."]
+
+
+def test_numbered_heading_no_bookmark_stands_for_is_still_dropped():
+    # No bookmark between those of II and IV: the outline does not list the heading at all.
+    ext, secs = _roman_paper(bookmark=None)
+    res = demote_unlisted_headings(secs, ext, strict=False)
+    assert sorted(titles(res.demoted)) == ["COMPARISON WITH REF. [25]", "Remark"]
+    # A bookmark stands there, but the heading's number is not the one missing between its neighbours'.
+    ext, secs = _roman_paper(third="VII. COMPARISON WITH REF. [25]")
+    assert "COMPARISON WITH REF. [25]" in titles(demote_unlisted_headings(secs, ext, strict=False).demoted)
+    ext, secs = _roman_paper(last="V. NUMERICAL METHODS")
+    assert "COMPARISON WITH REF. [25]" in titles(demote_unlisted_headings(secs, ext, strict=False).demoted)
+
+
+def test_places_of_a_section_number_in_a_sequence():
+    from section_anything.outline_check import _ordinals
+
+    assert _ordinals("2.3") == {"dotted": ("2", 3)} and _ordinals("4") == {"dotted": ("", 4)}
+    assert _ordinals("IV") == {"roman": ("", 4)} and _ordinals("XIX") == {"roman": ("", 19)}
+    assert _ordinals("C") == {"roman": ("", 100), "letter": ("", 3)} and _ordinals("B") == {"letter": ("", 2)}
+    assert _ordinals(None) == {} and _ordinals("") == {}

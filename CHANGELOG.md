@@ -7,6 +7,14 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
 ### Changed
 
+- **Outline check: a numbered heading the bookmarks list under a title that cannot match is kept.** A bookmark's
+  title can differ from the printed heading beyond matching ("Comparison with Ref. ghosh2022emergent" for the
+  printed "III. Comparison with Ref. [25]"). When such a bookmark matches no section and stands, in the outline,
+  between the bookmarks of the sections numbered just before and just after ("II." and "IV."), the one unmatched
+  section between them that carries the missing number, on the bookmark's page or the next, is the bookmark's and
+  is not dropped. Whether the check acts at all, and what it does with headings no bookmark stands for, is as
+  before. In `free`, such a heading also takes the level of its two neighbours in the outline's numbering, whatever
+  its type says.
 - **`free`, with an outline: a running head is not kept as the parent heading of the section under it.** The rule
   that keeps a numbered heading printed directly above its own first subsection ("3 Methods" above "3.1 Sampling")
   also kept running heads ("Chapter 3 Methods" over a page that opens with "3.4 Sampling"). It no longer applies to

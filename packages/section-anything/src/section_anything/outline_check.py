@@ -27,7 +27,9 @@ Free's extra sections come from typography rules and are often body lines, so fo
 checks would measure the rules' noise rather than the outline; it runs without them.
 
 A section whose number belongs to a bookmark that matched nothing counts as matched (the bookmark
-title can differ from the printed one). Standard unnumbered headings (Abstract, References, ...,
+title can differ from the printed one). A numbered section is also kept when a bookmark without a
+number that matched nothing stands, in the outline, between the bookmarks of the sections numbered
+just before and just after it (``listed_by_sequence``). Standard unnumbered headings (Abstract, References, ...,
 also letter-spaced), the flagged document title and the front matter are always kept.
 
 A section matches a bookmark when its title (with or without its number) or its first line is
@@ -167,6 +169,62 @@ def match_bookmarks(body: list[dict], ext: Extraction) -> dict[int, OutlineItem]
     return claimed
 
 
+_ROMAN = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100}
+
+
+def _ordinals(num: str | None) -> dict[str, tuple[str, int]]:
+    """The places a section number can hold in a sequence, by the way it is read: as a dotted number ("2.3": third
+    under "2"), as a Roman numeral ("IV": 4) and as a letter ("C": 3). `section_number` gives the number."""
+    out: dict[str, tuple[str, int]] = {}
+    if not num:
+        return out
+    if re.fullmatch(r"\d+(?:\.\d+)*", num):
+        head, _, last = num.rpartition(".")
+        out["dotted"] = (head, int(last))
+    if re.fullmatch(r"[IVXLC]+", num):
+        vals = [_ROMAN[c] for c in num]
+        out["roman"] = ("", sum(-v if k + 1 < len(vals) and v < vals[k + 1] else v for k, v in enumerate(vals)))
+    if re.fullmatch(r"[A-Z]", num):
+        out["letter"] = ("", ord(num) - ord("A") + 1)
+    return out
+
+
+def listed_by_sequence(body: list[dict], matched: dict[int, OutlineItem], ext: Extraction) -> set[int]:
+    """Indexes (into ``body``) of numbered sections that a bookmark with a different title lists, shown by the
+    outline's own numbering.
+
+    A bookmark's title can differ from the printed heading beyond matching (a citation key in place of "[25]", a
+    formula written out), and a bookmark without a section number frees no number. Such a bookmark that matched no
+    section still has a place in the outline: between the bookmark before it and the bookmark after it at its own
+    level, with no bookmark of a higher level in between. When those two matched sections numbered N-1 and N+1 in
+    one sequence ("II." and "IV.", "2.3" and "2.5", "B" and "D") and exactly one unmatched section between them, on
+    the bookmark's page or the next, is numbered N, that section is the bookmark's."""
+    marks = ext.outline
+    section_of = {id(bm): k for k, bm in matched.items()}
+    numbers = [_ordinals(section_number(heading_text(s))) for s in body]
+    out: set[int] = set()
+    for j, bm in enumerate(marks):
+        if id(bm) in section_of or not _variants(bm.title):
+            continue
+        before = next((m for m in reversed(marks[:j]) if m.level <= bm.level), None)
+        after = next((m for m in marks[j + 1:] if m.level <= bm.level), None)
+        if (before is None or after is None or before.level != bm.level or after.level != bm.level
+                or id(before) not in section_of or id(after) not in section_of):
+            continue
+        a, b = section_of[id(before)], section_of[id(after)]
+        fits = []
+        for k in range(a + 1, b):
+            if k in matched or int(body[k].get("page_start") or 0) not in (bm.page, bm.page + 1):
+                continue
+            for kind, (head, n) in numbers[k].items():
+                if numbers[a].get(kind) == (head, n - 1) and numbers[b].get(kind) == (head, n + 1):
+                    fits.append(k)
+                    break
+        if len(fits) == 1:
+            out.add(fits[0])
+    return out
+
+
 def outline_gap(bookmarks: list[OutlineItem], n_pages: int) -> range:
     """The longest run of pages that no bookmark points to."""
     edges = [0, *sorted({bm.page for bm in bookmarks}), n_pages + 1]
@@ -237,7 +295,10 @@ def demote_unlisted_headings(sections: list[dict], ext: Extraction, *, strict: b
         if (num := section_number(bm.title)) is not None and num not in matched_numbers
     }
     unmatched = [s for k, s in enumerate(body) if k not in matched and section_number(heading_text(s)) not in free_numbers]
-    demotable = [s for s in unmatched if not _always_kept(s)]
+    # A numbered section the outline lists under a different title is not one "the outline does not list". It is
+    # kept; whether the check acts at all is decided as before.
+    listed = {id(body[k]) for k in listed_by_sequence(body, matched, ext)}
+    demotable = [s for s in unmatched if not _always_kept(s) and id(s) not in listed]
     if not demotable:
         result.reason = "nothing to demote"
     elif len({bm.level for bm in bookmarks}) < 2:

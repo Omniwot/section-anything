@@ -375,3 +375,29 @@ def test_numbered_heading_at_the_top_of_the_text_block_above_its_first_subsectio
     ext = _chapter_pages(("2 Results", 18, 722))  # no outline entry of its own; it opens the text block of page 3
     assert not _page_head(ext, ext.lines[11])
     assert [line for line, _number, _title, _level in _free(ext)] == [0, 3, 8, 11, 12]
+
+
+def test_numbered_heading_without_an_entry_takes_the_level_of_its_place_in_the_outlines_numbering():
+    # Both levels are set in one type; the outline has no usable entry for "III.", between its "II." and "IV.".
+    rows = [(1, "I. GENERAL RESULTS", 9, True, 72, 720), (1, BODY, 10, False, 72, 700),
+            (1, "A. Equations of the model", 9, True, 72, 680), (1, BODY, 10, False, 72, 660),
+            (1, "B. Boundary conditions", 9, True, 72, 640), (1, BODY, 10, False, 72, 620),
+            (1, "II. ANALYTICAL INSIGHT", 9, True, 72, 600), (1, BODY, 10, False, 72, 580),
+            (1, "A. Dimensionless variables", 9, True, 72, 560), (1, BODY, 10, False, 72, 540),
+            (1, "B. Washout condition", 9, True, 72, 520), (1, BODY, 10, False, 72, 500),
+            (2, "III. COMPARISON WITH REF. [25]", 9, True, 72, 720), (2, BODY, 10, False, 72, 700),
+            (2, "IV. NUMERICAL METHODS", 9, True, 72, 680), (2, BODY, 10, False, 72, 660),
+            (2, "A. Stochastic simulations", 9, True, 72, 640), (2, BODY, 10, False, 72, 620)]
+    ext = _ext(rows, [])
+    y = {ln.text: ln.y1 + 2 for ln in ext.lines}
+    ext.outline = [OutlineItem(1, "General results", 1, y["I. GENERAL RESULTS"]),
+                   OutlineItem(2, "Equations of the model", 1, y["A. Equations of the model"]),
+                   OutlineItem(2, "Boundary conditions", 1, y["B. Boundary conditions"]),
+                   OutlineItem(1, "Analytical insight", 1, y["II. ANALYTICAL INSIGHT"]),
+                   OutlineItem(2, "Dimensionless variables", 1, y["A. Dimensionless variables"]),
+                   OutlineItem(2, "Washout condition", 1, y["B. Washout condition"]),
+                   OutlineItem(1, "Comparison with Ref. smith2022flows", 2, y["III. COMPARISON WITH REF. [25]"]),
+                   OutlineItem(1, "Numerical methods", 2, y["IV. NUMERICAL METHODS"]),
+                   OutlineItem(2, "Stochastic simulations", 2, y["A. Stochastic simulations"])]
+    got = {number: level for _line, number, _title, level in _free(ext) if number.endswith(".") and number[0] in "IV"}
+    assert got == {"I.": 1, "II.": 1, "III.": 1, "IV.": 1}

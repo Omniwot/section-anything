@@ -13,7 +13,7 @@ from collections import Counter, defaultdict
 from section_anything.docling_input import DoclingHints, hints_of
 from section_anything.extract import Extraction, Line
 from section_anything.markers import canon
-from section_anything.outline_check import LETTER_SPACED, is_standard_heading
+from section_anything.outline_check import LETTER_SPACED, _ordinals, is_standard_heading, section_number
 from section_anything.strategies.base import Context, RawSection, Strategy
 from section_anything.structure import (NUMBER_ALONE, TOC_TITLE, Anchored, furniture_of, listing_of, number_parts,
                                         outline_backbone, same_number, split_number, toc_of,
@@ -2141,6 +2141,28 @@ def _listed_unplaced(ext: Extraction, r: RawSection, above: Line) -> bool:
     return bool(r.number) and _own_title(r, above) and any(names_line(ext, it, above) for it in unplaced_bookmarks(ext))
 
 
+def _sequence_level(r: RawSection, entries: list[tuple[int, int, dict]]) -> int | None:
+    """The level the outline's own numbering gives a numbered heading it has no entry for.
+
+    The heading is numbered N; the nearest outline entry before it that is numbered N-1 in the same way ("II."
+    before "III.", "B" before "C") has only deeper entries between it and the heading; and the next entry after the
+    heading at that entry's level is numbered N+1. The three are one sequence, so the heading stands at their level,
+    whatever its type says (the headings of two levels are often set in one type). `entries`: the outline's
+    sections in line order, each as (line, level, `outline_check._ordinals` of its number)."""
+    own = _ordinals(section_number(f"{r.number} {r.title}")) if r.number else {}
+    if not own:
+        return None
+    k = bisect_left(entries, (r.start_line,))
+    for kind, (head, n) in own.items():
+        j = next((j for j in range(k - 1, -1, -1) if entries[j][2].get(kind) == (head, n - 1)), None)
+        if j is None or any(level < entries[j][1] for _line, level, _ords in entries[j:k]):
+            continue
+        after = next((e for e in entries[k:] if e[1] <= entries[j][1]), None)
+        if after is not None and after[1] == entries[j][1] and after[2].get(kind) == (head, n + 1):
+            return entries[j][1]
+    return None
+
+
 # A line of the first page's title block (`title_block_lines`): below a heading set at least this much larger, and
 # with fewer than this many words of text under it before the next heading.
 TITLE_BLOCK_SMALLER = 0.5
@@ -2278,6 +2300,8 @@ class RulesStrategy(Strategy):
         shift, share = shifts.most_common(1)[0] if shifts else (0, 0)
         if share < OUTLINE_DEPTH_SHARE * sum(shifts.values()):
             shift = 0
+        placed = sorted(((e.start_line, e.level, _ordinals(section_number(f"{e.number} {e.title}")) if e.number else {})
+                         for e in out), key=lambda e: e[:2])  # the outline's sections, for `_sequence_level`
         for r in rules:
             if r.start_line in covered:
                 continue
@@ -2294,6 +2318,8 @@ class RulesStrategy(Strategy):
             dotted = re.fullmatch(r"\d+(?:\.\d+)*\.?", r.number)
             if r.start_line not in abstract:
                 r.level = max(1, r.number.rstrip(".").count(".") + 1 + shift) if dotted else level_of[_style(ln, body)]
+                if not dotted and (level := _sequence_level(r, placed)) is not None:
+                    r.level = level
             out.append(r)
         out.sort(key=lambda s: s.start_line)
         _abstract_levels(out, abstract)
