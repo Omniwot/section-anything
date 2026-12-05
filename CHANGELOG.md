@@ -30,6 +30,39 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   split, n 100, this repository's heading F1: 0.791 and 0.791 with bookmarks, 0.761 and 0.761 without. Known
   costs: the title now comes from the bookmark, which can spell it differently from the page (typewriter quotes,
   a symbol left out), and a PDF whose own outline nests a chapter wrongly is followed into that mistake.
+- **`free`: three repairs to this change and to the title-block fix below**, each found on documents neither was
+  built on. The title-block step never drops a section that starts on a line the document's own outline names (its
+  bookmarks or its contents page, when Free uses them): an inspection report had lost six short rows of a ratings
+  box on its first page, which its bookmarks list. A heading whose bare label is written as a number word on the
+  line above the line the outline names ("ONE", "CHAPTER TWO", "TWENTYONE") starts at that label and carries it as
+  its number, as a heading under "Chapter 2" already did: the 40 chapters of a software manual had started one
+  line late. The number of the first heading under a contents list, when the extraction splits it off its title
+  ("1" and "Introduction"), is no longer read as the last line of that list, and a heading the outline names never
+  starts on a contents line: a paper had lost its "1 Introduction", dropped as a contents line.
+- **Both changes with the repairs, on documents they were not built on.** 150 arXiv papers first submitted in
+  November 2026, answer keys built by READoc's method from arXiv's own HTML, the pass rule written and hashed
+  before the first run: heading-tree TEDS with READoc's scorer is 60.5 with 0.1.17 and 70.0 with this version
+  (+9.45 points; 95% paired bootstrap interval +6.31 to +12.83, 10,000 resamples). 110 of the 150 trees change;
+  65 papers score higher and 7 lower, none by more than 2.2 points; the three largest falls come from title text
+  (the label "Appendix A" shown as the number "A"; a bookmark that writes "Proof of lemma" for the printed "Proof
+  of Lemma 4.1"). Matched by title against the answer keys, 273 headings are gained and 3 are
+  lost; the 3 are named in the next entry. An earlier check of the same kind, before the repairs, used 200 arXiv
+  papers first submitted in September 2026 (61.1 to 70.7) and 51 long PDFs of other kinds read by hand; the
+  repairs were made after reading those results, so both sets are development documents now (the 200 papers after
+  the repairs: 70.8). On the development sets named above, both changes with the repairs give: READoc arXiv,
+  n 905, 73.1 (0.1.17: 62.4); READoc READMEs, n 1,124, 81.62 (81.60); multi-genre test split, n 100, heading F1
+  0.791 with bookmarks and 0.762 without (0.791 and 0.761). Not shown on unseen documents: long PDFs that are not
+  papers. No unused set of such documents was at hand, so the reading check that found the three repairs has not
+  been repeated on new documents.
+- **What following the outline costs.** When Free can use a PDF's bookmarks, it drops a detected heading that the
+  bookmarks do not list, and that heading's text joins the section before it. That check is not new and is not
+  changed here, but more PDFs reach it now that more bookmarks are matched. It removes mostly bylines and table or
+  algorithm lines; it also removes real headings that the document's own outline leaves out. Seen so far: in the
+  150 unseen papers, two paper titles whose bookmarks start at "Introduction" (the title's lines become front
+  matter); in the 51 development PDFs, 13 bold run-in paragraph headings in two papers ("Models.", "Querying"),
+  against 53 listed headings gained in the same two papers. One answer-key heading in the 150 papers is lost for
+  another reason, not repaired: an "Abstract" that stands level with "1 Introduction" in the other column is taken
+  as that heading's first line (the same was seen once in the 200 development papers).
 
 ### Fixed
 
@@ -53,8 +86,8 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   arXiv set (bylines, a cover subtitle, and body lines that had been taken as headings; no real section lost) and
   a seeded sample of 40 of the 271 sections dropped in the arXiv set (38 bylines, affiliations and dates, one
   line of an abstract, one figure label; none a heading, and none of the 271 matches a heading in READoc's answer
-  keys). Not yet checked on documents the rule was not chosen on. Not covered: a byline in bold, a byline at body
-  size, a byline above which no larger heading was found, and a title block whose type comes back in a later
+  keys). The check on documents the rule was not chosen on is under "Changed" above. Not covered: a byline in
+  bold, a byline at body size, a byline above which no larger heading was found, and a title block whose type comes back in a later
   heading. The `quick` and `standard` modes choose their own sections; they change only in that such a line is no
   longer put back as a strong heading the model left out.
 
