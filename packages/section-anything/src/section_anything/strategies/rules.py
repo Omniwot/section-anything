@@ -2041,17 +2041,26 @@ def _word_label_number(label: str) -> int | None:
     return 10 * (2 + _TENS.index(m.group("tens").lower())) + (1 + _UNITS.index(m.group("unit").lower()) if m.group("unit") else 0)
 
 
+# The kind of a label alone on its line, its number printed at the head of the title line under it: "Appendix" over
+# "A Data tables", "Chapter" over "2 Methods".
+KIND_ONLY = re.compile(r"^(?:chapter|part|section|appendix|annex|unit|lesson|module|book)[.:]?$", re.I)
+
+
 def _label_above(r: RawSection | None, a: Anchored, above: Line, line: Line) -> str | None:
     """The bare label ("Chapter 2", "APPENDIX B:") that opens the heading whose title line the outline entry `a`
     names: it stands on the line above, typography read label and title as one heading (`r`, found on that line),
     and the entry's own number, if it has one, can be the label's ("2" for "Chapter 2"). The label's number can be
     written as a word ("ONE", "CHAPTER TWO": `WORD_LABEL_ONLY`); the entry's own number, if it has one, must then end
-    in that number ("2" or "II-2" for "TWO")."""
+    in that number ("2" or "II-2" for "TWO"). Or the line above holds only the label's kind and the entry's line
+    opens with the number (`KIND_ONLY`: "Appendix" over "A Data tables"): the label is the two together."""
     label = _label_text(above.text).strip()
     if r is None or not _takes_in(r, line):
         return None
     if LABEL_ONLY.match(label):
         return label if not a.number or same_number(a.number, label) else None
+    if KIND_ONLY.match(label) and a.number and line.text.strip().startswith(a.number):
+        # The label's kind alone on the line above, its number at the head of the entry's own line.
+        return f"{label.rstrip('.:')} {a.number}"
     word = _word_label_number(label)
     if word is None:
         return None

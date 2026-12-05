@@ -401,3 +401,28 @@ def test_numbered_heading_without_an_entry_takes_the_level_of_its_place_in_the_o
                    OutlineItem(2, "Stochastic simulations", 2, y["A. Stochastic simulations"])]
     got = {number: level for _line, number, _title, level in _free(ext) if number.endswith(".") and number[0] in "IV"}
     assert got == {"I.": 1, "II.": 1, "III.": 1, "IV.": 1}
+
+
+def _appendix(label: str = "Appendix", first: str = "A Boundary conditions") -> Extraction:
+    """A paper whose appendix opens with the word "Appendix" alone on a line, in the heading type, above the first
+    appendix heading; the outline names that heading without its letter."""
+    rows = [(1, "1 Introduction", 14, True, 72, 720), (1, BODY, 10, False, 72, 700), (1, BODY, 10, False, 72, 688),
+            (1, "2 Methods", 14, True, 72, 660), (1, BODY, 10, False, 72, 640), (1, BODY, 10, False, 72, 628),
+            (2, label, 14, True, 72, 720), (2, first, 14, True, 72, 690), (2, BODY, 10, False, 72, 670),
+            (2, BODY, 10, False, 72, 658), (2, "B Proofs", 14, True, 72, 630), (2, BODY, 10, False, 72, 610),
+            (2, BODY, 10, False, 72, 598)]
+    ext = _ext(rows, [])
+    y = {ln.text: ln.y1 + 2 for ln in ext.lines}
+    ext.outline = [OutlineItem(1, "Introduction", 1, y["1 Introduction"]), OutlineItem(1, "Methods", 1, y["2 Methods"]),
+                   OutlineItem(1, first[2:], 2, y[first]), OutlineItem(1, "Proofs", 2, y["B Proofs"])]
+    return ext
+
+
+def test_heading_starts_at_the_kind_of_its_label_alone_on_the_line_above():
+    got = {title: (line, number) for line, number, title, _level in _free(_appendix())}
+    assert got["Boundary conditions"] == (6, "Appendix A") and got["Proofs"] == (10, "B")
+
+
+def test_line_above_that_is_no_label_kind_is_not_taken_into_the_heading():
+    got = {title: (line, number) for line, number, title, _level in _free(_appendix(label="Supplement"))}
+    assert got["Boundary conditions"] == (7, "A")

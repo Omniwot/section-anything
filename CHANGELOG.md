@@ -7,6 +7,10 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
 ### Changed
 
+- **`free`, with an outline: a heading starts at the kind of its label when that stands alone on the line above.**
+  "Appendix" on one line and "A Data tables" on the next, read as one heading by typography and named by the outline
+  on its second line, started one line late and left the word "Appendix" in the section before. It now starts at
+  the label line and carries "Appendix A" as its number, as a heading under a full label line ("Chapter 2") does.
 - **Outline check: a numbered heading the bookmarks list under a title that cannot match is kept.** A bookmark's
   title can differ from the printed heading beyond matching ("Comparison with Ref. ghosh2022emergent" for the
   printed "III. Comparison with Ref. [25]"). When such a bookmark matches no section and stands, in the outline,
