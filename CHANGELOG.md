@@ -3,7 +3,7 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## Unreleased
+## 0.1.18 (2026-12-05)
 
 `free` mode (no model) only. Two changes: many more PDFs' bookmarks can be used, and the author and date lines
 under a title on page 1 are no longer sections. The measured gain is on arXiv papers. On long PDFs with bookmarks
