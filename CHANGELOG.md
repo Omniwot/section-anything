@@ -5,29 +5,13 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
 ## Unreleased
 
+`free` mode (no model) only. Two changes: many more PDFs' bookmarks can be used, and the author and date lines
+under a title on page 1 are no longer sections. The measured gain is on arXiv papers. On long PDFs with bookmarks
+that are not papers the result was read by hand, and the bar set for that reading (no real heading lost) was not
+met: read "Known gaps" before relying on this release for such documents.
+
 ### Changed
 
-- **`free`, with an outline: a heading starts at the kind of its label when that stands alone on the line above.**
-  "Appendix" on one line and "A Data tables" on the next, read as one heading by typography and named by the outline
-  on its second line, started one line late and left the word "Appendix" in the section before. It now starts at
-  the label line and carries "Appendix A" as its number, as a heading under a full label line ("Chapter 2") does.
-- **Outline check: a numbered heading the bookmarks list under a title that cannot match is kept.** A bookmark's
-  title can differ from the printed heading beyond matching ("Comparison with Ref. ghosh2022emergent" for the
-  printed "III. Comparison with Ref. [25]"). When such a bookmark matches no section and stands, in the outline,
-  between the bookmarks of the sections numbered just before and just after ("II." and "IV."), the one unmatched
-  section between them that carries the missing number, on the bookmark's page or the next, is the bookmark's and
-  is not dropped. Whether the check acts at all, and what it does with headings no bookmark stands for, is as
-  before. In `free`, such a heading also takes the level of its two neighbours in the outline's numbering, whatever
-  its type says.
-- **`free`, with an outline: a running head is not kept as the parent heading of the section under it.** The rule
-  that keeps a numbered heading printed directly above its own first subsection ("3 Methods" above "3.1 Sampling")
-  also kept running heads ("Chapter 3 Methods" over a page that opens with "3.4 Sampling"). It no longer applies to
-  a line that stands where a running head stands: the first text on its page, above the text block.
-- **`free`, with bookmarks: a numbered heading the bookmarks list is not taken as the first line of the heading
-  under it.** Where two numbered headings stand one above the other with no text between ("7.3.1 Global Properties"
-  over "7.3.2 Format") and the bookmark of the upper one found no line of its own (its words also stand elsewhere
-  on the page and its position does not say which line), the upper heading was dropped. It stays a section when a
-  bookmark without a line names it, as it stands or with the section numbers set aside.
 - **`free`: bookmarks are matched to heading lines with the section numbers set aside.** A PDF's bookmarks and its
   printed headings often number a heading differently: the bookmark reads "Results" and the page "IV. RESULTS", or
   the bookmark "III-B Computational load" and the page "B. Computational load". Such a bookmark named no line
@@ -37,62 +21,36 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   its number is short, the place has to agree too: the line stands at the bookmark's position on the page, or it
   is the only such line on the page when the bookmark gives no usable position. A line without a number has to be
   the title and nothing more, and a bookmark that points at a contents entry or a running head is not moved to
-  another line. The section shows the number as printed and the title as the bookmark writes it.
-- **`free`, with an outline: three smaller rules that go with it.** A heading whose bare label stands on the line
-  above the line the outline names ("Chapter 2" over "Methods") starts at its label and carries it as its number.
-  A numbered heading that the outline does not place, printed directly above its own first subsection ("3 Methods"
-  above "3.1 Sampling"), is kept; it was dropped as that subsection's first line. A dotted-numbered heading that
-  the outline does not list takes the depth the outline gives such numbers (where the outline has "2.1" at level 3,
-  an unlisted "2.1.4" goes to level 4, not 3).
-- Measured on development documents, the sets these rules were built on, so the figures say what changed there and
-  not what to expect on new documents. READoc arXiv papers, n 905, heading-tree TEDS with READoc's scorer: 62.4
-  with 0.1.17, 71.7 with this change (174 papers higher, 14 lower, the largest fall 12.4 points); of the
-  254 papers in that selection whose bookmarks went unused, 200 now have them used. READoc READMEs, n 1,124, same metric: 81.60 and 81.61. Multi-genre test
-  split, n 100, this repository's heading F1: 0.791 and 0.791 with bookmarks, 0.761 and 0.761 without. Known
-  costs: the title now comes from the bookmark, which can spell it differently from the page (typewriter quotes,
-  a symbol left out), and a PDF whose own outline nests a chapter wrongly is followed into that mistake.
-- **`free`: three repairs to this change and to the title-block fix below**, each found on documents neither was
-  built on. The title-block step never drops a section that starts on a line the document's own outline names (its
-  bookmarks or its contents page, when Free uses them): an inspection report had lost six short rows of a ratings
-  box on its first page, which its bookmarks list. A heading whose bare label is written as a number word on the
-  line above the line the outline names ("ONE", "CHAPTER TWO", "TWENTYONE") starts at that label and carries it as
-  its number, as a heading under "Chapter 2" already did: the 40 chapters of a software manual had started one
-  line late. The number of the first heading under a contents list, when the extraction splits it off its title
-  ("1" and "Introduction"), is no longer read as the last line of that list, and a heading the outline names never
-  starts on a contents line: a paper had lost its "1 Introduction", dropped as a contents line.
-- **`free`, with an outline: a heading directly above a heading the outline names stays a section in two more
-  cases.** Such a line was taken as the named heading's label, number or first line. It is now kept when it has a
-  title of its own (not a bare label such as "Part III" or "ONE") and stands beside the named heading, level with
-  it in another column ("Abstract" in the left column, "1 Introduction" in the right). Above a heading whose
-  bookmark was matched with the numbers set aside, it is also kept when it is set at least one point larger,
-  whatever the two numbers are (a part title "Section 4: ..." over the part's first section "I ..."); 0.1.17 kept
-  such a heading, since the bookmark below it was not matched then. Seen three times on documents the rules were
-  not built on: "Abstract" in two arXiv papers, and a part title in a long paper whose own bookmark for the part
-  carries a broken title.
-- **Both changes with the repairs, on documents they were not built on.** 150 arXiv papers first submitted in
-  November 2026, answer keys built by READoc's method from arXiv's own HTML, the pass rule written and hashed
-  before the first run: heading-tree TEDS with READoc's scorer is 60.5 with 0.1.17 and 70.0 with this version
-  (+9.45 points; 95% paired bootstrap interval +6.31 to +12.83, 10,000 resamples). 110 of the 150 trees change;
-  65 papers score higher and 7 lower, none by more than 2.2 points; the three largest falls come from title text
-  (the label "Appendix A" shown as the number "A"; a bookmark that writes "Proof of lemma" for the printed "Proof
-  of Lemma 4.1"). Matched by title against the answer keys, 273 headings are gained and 3 are
-  lost; the 3 are named in the next entry. An earlier check of the same kind, before the repairs, used 200 arXiv
-  papers first submitted in September 2026 (61.1 to 70.7) and 51 long PDFs of other kinds read by hand; the
-  repairs were made after reading those results, so both sets are development documents now (the 200 papers after
-  the repairs: 70.8). On the development sets named above, both changes with the repairs give: READoc arXiv,
-  n 905, 73.1 (0.1.17: 62.4); READoc READMEs, n 1,124, 81.62 (81.60); multi-genre test split, n 100, heading F1
-  0.791 with bookmarks and 0.762 without (0.791 and 0.761). Not shown on unseen documents: long PDFs that are not
-  papers. No unused set of such documents was at hand, so the reading check that found the three repairs has not
-  been repeated on new documents.
-- **What following the outline costs.** When Free can use a PDF's bookmarks, it drops a detected heading that the
-  bookmarks do not list, and that heading's text joins the section before it. That check is not new and is not
-  changed here, but more PDFs reach it now that more bookmarks are matched. It removes mostly bylines and table or
-  algorithm lines; it also removes real headings that the document's own outline leaves out. Seen so far: in the
-  150 unseen papers, two paper titles whose bookmarks start at "Introduction" (the title's lines become front
-  matter); in the 51 development PDFs, 13 bold run-in paragraph headings in two papers ("Models.", "Querying"),
-  against 53 listed headings gained in the same two papers. One answer-key heading in the 150 papers is lost for
-  another reason, not repaired: an "Abstract" that stands level with "1 Introduction" in the other column is taken
-  as that heading's first line (the same was seen once in the 200 development papers).
+  another line. The section shows the number as printed and the title as the bookmark writes it. Of the 254 READoc
+  arXiv papers (of 905) whose bookmarks went unused in 0.1.17, 200 had them used with this rule alone.
+- **`free`, with an outline: where a heading starts, and its level.** A heading whose label stands on the line
+  above the line the outline names starts at its label and carries it as its number. The label can be a full one
+  ("Chapter 2" over "Methods"), a number word ("ONE", "CHAPTER TWO", "TWENTYONE"), or the kind alone ("Appendix"
+  over "A Data tables", which becomes "Appendix A"). A dotted-numbered heading that the outline does not list
+  takes the depth the outline gives such numbers (where the outline has "2.1" at level 3, an unlisted "2.1.4" goes
+  to level 4, not 3).
+- **`free`, with an outline: a heading directly above a heading the outline names is kept in more cases.** Such a
+  line was taken as the named heading's label, number or first line, and dropped. It now stays a section when it
+  is:
+  - a numbered heading printed directly above its own first subsection ("3 Methods" above "3.1 Sampling"), unless
+    it stands where a running head stands (the first text on its page, above the text block);
+  - a numbered heading that a bookmark without a line of its own names, as it stands or with the section numbers
+    set aside ("7.3.1 Global Properties" over "7.3.2 Format", where the words of the upper heading also stand
+    elsewhere on the page);
+  - a heading with a title of its own (not a bare label such as "Part III" or "ONE") that stands beside the named
+    heading, level with it in another column ("Abstract" in the left column, "1 Introduction" in the right);
+  - a heading with a title of its own set at least one point larger than a named heading whose bookmark was
+    matched with the numbers set aside (a part title over the part's first section).
+- **Outline check: a numbered heading the bookmarks list under a title that cannot match is kept.** A bookmark's
+  title can differ from the printed heading beyond matching (a broken reference in the bookmark for the printed
+  "III. Comparison with Ref. [25]"). When such a bookmark matches no section and stands, in the outline, between
+  the bookmarks of the sections numbered just before and just after ("II." and "IV."), the one unmatched section
+  between them that carries the missing number, on the bookmark's page or the next, is the bookmark's and is not
+  dropped. In `free`, such a heading also takes the level of its two neighbours in the outline's numbering.
+  Whether the check acts at all, and what it does with headings no bookmark stands for, is as before.
+- **`free`: a heading under a contents list keeps its number.** The number of the first heading under a contents
+  list, when the extraction splits it off its title ("1" and "Introduction"), is no longer read as the last line
+  of that list, and a heading the outline names never starts on a contents line.
 
 ### Fixed
 
@@ -103,23 +61,91 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   "Summary", "Contents"); no section after page 1 is set in its size, weight and slant; and neither it nor any
   other section in that type has 40 words or more under it before the next heading. Bold headings, numbered or
   labelled headings, a heading with a paragraph under it and the other headings in its type, a heading whose type
-  comes back on a later page, and the document's title all stay. It is a last step in Free, after the outline
-  check, so every other section and level is as before; the lines stay in the text of the section before them.
-  Measured on development documents, the same sets the rule was chosen on (909 READoc arXiv papers, 1,124 READoc
-  READMEs, the 641 RFCs of the lookup benchmark and two mixed sets of 26 and 100 documents, the last run with and
-  without bookmarks: 2,900 trees): 226 trees change and 282 sections go, all on page 1; no section is added and no
-  other section changes except where the one before a dropped line ends and, on 17 sections, its confidence.
-  READoc heading-tree TEDS: arXiv 62.43 to 64.30 (905 papers; 218 changed, 217 higher, 1 lower), READMEs 81.60 to
-  81.61 (1,124; 2 changed). Mixed set of 100, heading F1 with this repository's scorer: 0.791 to 0.791 with
-  bookmarks and 0.761 to 0.762 without (one and two trees changed; precision up, recall equal). No RFC tree
-  changes, so the lookup benchmark's output is byte-identical. Read by hand: all 6 changed documents outside the
-  arXiv set (bylines, a cover subtitle, and body lines that had been taken as headings; no real section lost) and
-  a seeded sample of 40 of the 271 sections dropped in the arXiv set (38 bylines, affiliations and dates, one
-  line of an abstract, one figure label; none a heading, and none of the 271 matches a heading in READoc's answer
-  keys). The check on documents the rule was not chosen on is under "Changed" above. Not covered: a byline in
-  bold, a byline at body size, a byline above which no larger heading was found, and a title block whose type comes back in a later
-  heading. The `quick` and `standard` modes choose their own sections; they change only in that such a line is no
-  longer put back as a strong heading the model left out.
+  comes back on a later page, and the document's title all stay. A section that starts on a line the document's
+  own outline names (its bookmarks or its contents page, when Free uses them) is never dropped by this step. It is
+  a last step in Free, after the outline check; the lines stay in the text of the section before them. Not
+  covered: a byline in bold, a byline at body size, a byline above which no larger heading was found, and a title
+  block whose type comes back in a later heading. The `quick` and `standard` modes choose their own sections; they
+  change only in that such a line is no longer put back as a strong heading the model left out.
+
+### Measured
+
+Scores are READoc heading-tree TEDS with READoc's scorer unless another metric is named. "Development" means the
+rules were built or repaired on those documents, so the figure says what changed there and not what to expect on
+new documents. "Unseen" means the documents were drawn after the code was fixed and scored once, with the pass
+rule written and hashed before the run.
+
+- **Development, READoc arXiv papers, n 905:** 62.43 with 0.1.17, 73.08 with 0.1.18. The bookmark change alone
+  gives 71.74 and the title-block fix alone 64.30; the two overlap, since a usable outline already removes some
+  page-1 lines.
+- **Development, READoc READMEs, n 1,124:** 81.60 and 81.62 (4 trees changed).
+- **Development, multi-genre test split, n 100, this repository's heading F1:** 0.7913 and 0.7911 with bookmarks
+  (precision 0.7357 and 0.7349, recall 0.9095 and 0.9108), 0.7614 and 0.7616 without.
+- **Development, other sets:** the trap set (`benchmarks/section-traps`) gives the same rows as 0.1.17. Of the
+  641 RFC trees of the lookup benchmark 26 change; its headline count of right answers is 1,700 of 1,705, as
+  before. Over all 2,900 development trees, 419 differ from 0.1.17.
+- **Unseen, arXiv papers, four separate draws.** Answer keys were built by READoc's method from arXiv's own HTML.
+  Each draw was scored once and then became development data for the repairs that followed, so only the fourth
+  draw was scored on the released code; the first three were measured before later repairs in this release.
+  Differences are the code as it stood at that time minus 0.1.17, with a 95% paired bootstrap interval (10,000
+  resamples).
+
+  | Draw | n | 0.1.17 | New | Difference | 95% interval | Measured |
+  |---|---|---|---|---|---|---|
+  | papers first submitted in September 2026 | 200 | 61.12 | 70.72 | +9.60 | +6.92 to +12.47 | before all repairs |
+  | November 2026 | 150 | 60.51 | 69.96 | +9.45 | +6.31 to +12.83 | after three repairs |
+  | November 2026, a second draw | 150 | 55.54 | 67.47 | +11.93 | +8.61 to +15.60 | after four repairs |
+  | October 2026 | 150 | 57.49 | 69.45 | +11.96 | +8.65 to +15.55 | on the released code |
+
+  On the fourth draw 123 of the 150 trees change: 67 papers score higher and 6 lower, the largest fall 4.62
+  points. Matched by title against the answer keys, 453 headings are gained and 3 are lost, all three the paper's
+  own title (gap (a) below). On the released code the first three draws, now development data, give 70.79, 69.99
+  and 67.51.
+- **Unseen, long PDFs with bookmarks, read by hand.** Three sets of 40 long public PDFs each: software
+  manuals, LaTeX package manuals, open textbooks, long arXiv documents and a few other long documents. No answer keys
+  exist for them, so every tree that differs from 0.1.17's was read once, from the extracted lines with their
+  type and position, the bookmarks and both trees; the pages were not rendered. The bar written beforehand was:
+  no real heading of the 0.1.17 tree lost for a reason other than the outline leaving it out, and at least 9 in
+  10 changed documents better or equal. Of 95 changed documents (33, 33 and 29), 62 were judged better, 31 equal
+  and 2 worse on balance; the second part of the bar was met in each set and the first in none (gap (b)). As
+  with the papers, each set was read once and then used for repairs, so only the third set was read on the
+  released code (29 changed: 19 better, 9 equal, 1 worse). An earlier hand read before the repairs, on 51 long
+  PDFs of mixed kinds, found 10 changed documents and 19 real headings lost in 3 of them; the first three repairs
+  came from it.
+- Not measured: answer accuracy or retrieval with the new trees; `quick` and `standard` with this release; long
+  documents that are not papers against an answer key.
+
+### Known gaps
+
+- **(a) Headings the bookmarks do not list are dropped.** When Free can use a PDF's bookmarks, it drops a detected
+  heading that the bookmarks do not list, and that heading's text joins the section before it. This check is not
+  new and is not changed here, but many more PDFs reach it now that more bookmarks are matched. It removes mostly
+  bylines and table or algorithm lines; it also removes real headings: a paper's title when the bookmarks start at
+  "Introduction" (3 of 150 papers in the fourth draw, 2 of 150 in the second; the title's lines become front
+  matter), bold run-in paragraph headings (8 in one long paper of the last hand read, which gained 117 listed
+  headings; 13 in two papers of the first), and headings of note boxes or small unlisted headings in manuals (8 in
+  three manuals across the hand reads). `SECTIONANY_DEMOTE_UNLISTED_HEADINGS='[]'` turns the check off.
+- **(b) In each hand read one real heading was still lost for another reason.** Each was a heading directly above
+  a heading the outline names, taken as that heading's first line: a part title in a long paper, then a numbered
+  heading in the GNU GRUB manual, both repaired in this release after they were found. The last one is not
+  repaired: an unnumbered part heading ("Appendices", alone on its page) in a textbook, whose bookmark points two
+  pages before the heading, so the bookmark finds no line (it is looked for on its own page and the next) and the
+  heading is dropped. Other shapes of this defect may exist that the reads did not meet.
+- **(c) A bookmark with a very short or repeated title can land on a line of running text and add a false
+  section.** A bookmark "If" placed on the word "If" in a sentence; a title the outline lists twice, whose second
+  copy lands on a definition term. In the last hand read 5 false sections were added in 4 of the 40 documents,
+  four of them this way (the fifth is a line of code; cause not traced).
+- **(d) Levels can follow a misread number.** In one textbook, 21 bold list items ("3. Vocabulary words: ...") that
+  were already false sections in 0.1.17 moved from level 3 to level 1, where each cuts its chapter: the depth rule
+  above reads the item's "3." as a top-level section number. This is the one document judged worse in the last
+  hand read.
+- **(e) The bar of no lost heading was not met in any of the four hand reads** (19 lost in 3 documents before the
+  repairs, then one in each of the three sets). The release goes out with that known: on a long PDF with
+  bookmarks, expect a better tree in most cases and check the top-level headings where a missing part or chapter
+  would matter.
+- Also: a section's title now comes from the bookmark where one is matched, and the bookmark can spell it
+  differently from the page (typewriter quotes, a symbol or a number left out); a PDF whose own outline nests a
+  chapter wrongly is followed into that mistake.
 
 ## 0.1.17 (2026-12-04)
 
