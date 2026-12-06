@@ -3,7 +3,7 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## 0.1.18 (2026-12-05)
+## 0.1.18 (2026-12-06)
 
 `free` mode (no model) only. Two changes: many more PDFs' bookmarks can be used, and the author and date lines
 under a title on page 1 are no longer sections. The measured gain is on arXiv papers. On long PDFs with bookmarks
@@ -123,8 +123,9 @@ rule written and hashed before the run.
   bylines and table or algorithm lines; it also removes real headings: a paper's title when the bookmarks start at
   "Introduction" (3 of 150 papers in the fourth draw, 2 of 150 in the second; the title's lines become front
   matter), bold run-in paragraph headings (8 in one long paper of the last hand read, which gained 117 listed
-  headings; 13 in two papers of the first), and headings of note boxes or small unlisted headings in manuals (8 in
-  three manuals across the hand reads). `SECTIONANY_DEMOTE_UNLISTED_HEADINGS='[]'` turns the check off.
+  headings; 13 in two papers of the earlier read of 51 PDFs), and headings of note boxes or small unlisted
+  headings in manuals (8 in three manuals across the hand reads). `SECTIONANY_DEMOTE_UNLISTED_HEADINGS='[]'`
+  turns the check off.
 - **(b) In each hand read one real heading was still lost for another reason.** Each was a heading directly above
   a heading the outline names, taken as that heading's first line: a part title in a long paper, then a numbered
   heading in the GNU GRUB manual, both repaired in this release after they were found. The last one is not
