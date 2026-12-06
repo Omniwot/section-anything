@@ -108,6 +108,21 @@ printed line (paragraph text left in run-in titles, wrapped titles cut, ligature
 0.1.12 fixes the first three: re-scored at no cost on the saved outputs, `standard` gains 0.83
 on these papers (95% CI +0.64 to +1.03). The scores above are 0.1.11's.
 
+**`free` in 0.1.18.** 0.1.18 matches many more PDFs' bookmarks to their heading lines (with the section
+numbers set aside) and no longer takes the author and date lines under a title on page 1 as sections. On
+the 905 papers above, `free` scores 73.1 with 0.1.18 against 62.4 with 0.1.17 (heading-tree TEDS). These
+rules were built on those papers, so 73.1 is a development figure, not a held-out one, and it is not in
+the table; `quick` and `standard` were not re-run on 0.1.18. On the 1,124 READoc READMEs, also
+development data for this release: 81.62 against 81.60. On arXiv papers never used in development, in
+four separate draws of 200, 150, 150 and 150 papers (answer keys built by READoc's method from arXiv's
+own HTML, each draw scored once), 0.1.18's rules scored +9.60, +9.45, +11.93 and +11.96 points above
+0.1.17 (95% intervals +6.92 to +12.47, +6.31 to +12.83, +8.61 to +15.60 and +8.65 to +15.55); the first
+three were measured before later repairs in the release, the fourth on the released code. On long PDFs
+with bookmarks that are not short papers (manuals, textbooks, long papers; three sets of 40, no answer
+keys), the 95 trees that changed were read by hand: 62 better, 31 equal, 2 worse, with one real heading
+lost in each set. What is lost and why is under [Limitations](#limitations) and in the
+[changelog](CHANGELOG.md).
+
 Before 0.1.11 this table read `standard` 70.0 (October), `quick` 68.0 (release 0.1.2) and `free` 60.0
 (release 0.1.5), on text extracted by earlier releases. 0.1.1 found the abstract's heading (journals often set it
 small, bold or run into the first line): +2.4 to `free` and +3.7 to `quick` in a pre-registered
@@ -309,6 +324,17 @@ run Docling, `section("report.pdf", docling=doc)` takes its layout labels as hin
   complete, it drops headings they do not list; if the bookmarks stop at the top levels, real deeper
   headings are lost (about 6% of READMEs lose more than 5 points). Turn this off with
   `SECTIONANY_DEMOTE_UNLISTED_HEADINGS='[]'`.
+- `free` with bookmarks, known gaps in 0.1.18 (it uses the bookmarks of many more PDFs than 0.1.17, so
+  more documents meet these):
+  - headings the bookmarks do not list are dropped, as for every bookmarked PDF before: paper titles
+    when the bookmarks start at "Introduction", bold run-in paragraph headings, note boxes;
+  - a real heading directly above a heading the bookmarks name can be lost. One was lost in each of
+    three hand reads of 40 long PDFs; the last, an unnumbered part heading whose bookmark points to
+    the wrong page, is not repaired;
+  - a bookmark with a very short or repeated title can land on a line of running text and add a false
+    section (5 false sections seen in 4 of 40 documents, four of them this way);
+  - in one textbook, list items that were already false sections moved to chapter level;
+  - the bar set before the hand reads, no real heading lost, was not met in any of the four rounds.
 - `quick` and `standard` send text to the provider you configure.
 
 ## Repository

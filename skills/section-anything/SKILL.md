@@ -55,7 +55,10 @@ very few sections, every heading at one level, figure captions as sections. Then
 
 - `quick` (a small model reviews only the candidate heading lines) or `standard` (a model reads the
   whole text) usually do better on papers. On 905 held-out arXiv papers (READoc heading-tree TEDS,
-  0-100, release 0.1.11): quick 69.9, standard 68.0, free 61.7. On 1,124 held-out GitHub READMEs free
+  0-100, release 0.1.11): quick 69.9, standard 68.0, free 61.7. (Free in 0.1.18 uses many more PDFs'
+  bookmarks and scores 73.1 on these papers, a development figure: its rules were built on them, and
+  quick and standard were not re-run. With bookmarks in use, Free drops headings the bookmarks do not
+  list, such as a paper's title or bold run-in paragraph headings.) On 1,124 held-out GitHub READMEs free
   scores higher (81.4 against about 76 for quick and standard), so keep free for README-like documents.
 - They need an API key in the environment (`OPENAI_API_KEY`, or `ANTHROPIC_API_KEY` with a Claude
   model) and cost about $0.07 (quick) or $0.12 (standard) per 1,000 pages with the default model.

@@ -155,6 +155,7 @@ window.SA_DATA = {
     "Quick check and Standard send text to the model provider you configure (or to a local model with Ollama).",
     "Every paid run has a hard cost cap per document; models without a known price are refused.",
     "Free drops headings that a complete-looking PDF outline does not list; when the bookmarks stop at the top levels, real deeper headings are lost (about 6% of READMEs lose more than 5 points). SECTIONANY_DEMOTE_UNLISTED_HEADINGS='[]' turns this off.",
+    "Free in release 0.1.18 uses the bookmarks of many more PDFs (READoc arXiv, 905 papers, heading-tree TEDS 62.4 with 0.1.17 and 73.1 with 0.1.18, a development figure because the rules were built on these papers; on four draws of 200, 150, 150 and 150 arXiv papers never used in development, +9.6, +9.5, +11.9 and +12.0 points over 0.1.17, the first three measured before later repairs in the release). Known gaps: headings the bookmarks do not list are dropped (paper titles, bold run-in paragraph headings, note boxes); in each of three hand reads of 40 long PDFs with bookmarks one real heading was lost, the last an unnumbered part heading whose bookmark points to the wrong page; a bookmark with a very short or repeated title can add a false section on a line of running text (5 seen in 4 of 40 documents). The tables on this page are older releases and do not include 0.1.18.",
     "Section Anything's rows in the two held-out tables are release 0.1.11 (13 November 2026); every other row we measured is from an October 2026 run."
   ]
 };
