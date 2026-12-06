@@ -95,9 +95,11 @@ Expected:
 Then open `https://huggingface.co/spaces/<HF_USERNAME>/section-anything` and check:
 
 1. Click each of the three example buttons with Mode on Free: "Visual Instruction Tuning" gives
-   25 pages and 19 sections, "Knowledge Is Flat" 13 and 26, "Thermalization, Chaos and
+   25 pages and 19 sections, "Knowledge Is Flat" 13 and 25, "Thermalization, Chaos and
    Hydrodynamics" 88 and 61, each with "(Free mode, run live on this Space ...)", the paper's
-   note, a table of the three saved runs and a JSON file.
+   note, a table of the three saved runs and a JSON file. From 0.1.18 the status line also ends
+   with "The saved Free run found N sections" (19, 26 and 61): the live run no longer matches the
+   saved 0.1.11 one in numbers, levels or, on "Knowledge Is Flat", the page-1 author line.
 2. Switch Mode to Quick check and to Standard on each example. The status line starts with
    "Saved run, section-anything 0.1.11, gpt-6-luna, 2026-11-13, cost $..." and the section counts
    are 19 and 20, 29 and 20, 62 and 70. The section text box shows text. If the status line says
