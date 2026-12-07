@@ -114,3 +114,79 @@ def test_font_names_that_are_not_strings_fail_as_before():
                     raise AssertionError(f"{bad!r} did not fail") from None
             else:
                 assert new(bad) == old(bad)
+
+
+def _old_save_bytes(ext) -> bytes:
+    """`Extraction.save` as it was, with `dataclasses.asdict`."""
+    import json
+    from dataclasses import asdict
+
+    raw = {"version": ext.version, "pages": [asdict(p) for p in ext.pages], "lines": [asdict(ln) for ln in ext.lines],
+           "outline": [asdict(o) for o in ext.outline]}
+    if ext.artifacts:
+        raw["artifacts"] = sorted([i, kind] for i, kind in ext.artifacts.items())
+    if ext.outline_cut:
+        raw["outline_cut"] = True
+    return json.dumps(raw, separators=(",", ":")).encode()
+
+
+def _sample_extraction(rng: random.Random):
+    from section_anything.extract import Extraction, Line, OutlineItem, Page
+
+    texts = ["".join(rng.choice(TRICKY + list("abc XYZ")) for _ in range(rng.randint(1, 30))) for _ in range(200)]
+    lines, cursor = [], 0
+    for i, t in enumerate(texts):
+        words = [v for k in range(rng.randint(0, 4)) for v in (k, k + 1, round(rng.uniform(0, 600), 2), rng.choice([1, 2.5]))]
+        lines.append(Line(i=i, page=i // 40 + 1, text=t, x0=rng.choice([72, 72.5]), y0=700.25, x1=500.0, y1=710,
+                          size=rng.choice([10, 10.5, 12.0]), bold=rng.random() < 0.2, start=cursor, end=cursor + len(t),
+                          words=words, italic=rng.random() < 0.1))
+        cursor += len(t) + 1
+    pages = [Page(n=k, width=612, height=792.0, origin_x=0, origin_y=-0.5, rotation=90 * (k % 2), has_text=k != 3)
+             for k in range(1, 6)]
+    outline = [OutlineItem(level=1, title="Intro ﬁ", page=1, y=None), OutlineItem(level=2, title="Ä", page=2, y=700.5)]
+    return Extraction(pages, lines, "\n".join(texts), outline=outline, artifacts={3: "Pagination", 1: ""}, outline_cut=True)
+
+
+def test_save_writes_the_bytes_asdict_wrote(tmp_path):
+    from section_anything.extract import Extraction
+
+    for seed in range(5):
+        ext = _sample_extraction(random.Random(seed))
+        ext.save(tmp_path / "x.json")
+        assert (tmp_path / "x.json").read_bytes() == _old_save_bytes(ext)
+        back = Extraction.load(tmp_path / "x.json")
+        back.save(tmp_path / "y.json")
+        assert (tmp_path / "y.json").read_bytes() == _old_save_bytes(ext)
+
+
+def test_save_of_unusual_values_is_as_before(tmp_path):
+    from dataclasses import dataclass
+
+    from section_anything.extract import Line
+
+    @dataclass
+    class Box:
+        x: float
+
+    @dataclass
+    class MarkedLine(Line):
+        mark: str = "m"
+
+    class Size(float):
+        pass
+
+    ext = _sample_extraction(random.Random(9))
+    ext.lines[0].words = (0, 3, 1.5, 2.5)  # a tuple: written as a list, as asdict did
+    ext.lines[1].size = Size(11.0)  # a float subclass
+    ext.lines[2].words = [Box(1.0)]  # a dataclass inside a list: asdict turns it into an object
+    ext.lines[3] = MarkedLine(**{k: getattr(ext.lines[3], k) for k in Line.__dataclass_fields__})
+    ext.save(tmp_path / "x.json")
+    assert (tmp_path / "x.json").read_bytes() == _old_save_bytes(ext)
+    ext.lines[4] = {"text": "not a Line"}
+    for writer in (lambda: ext.save(tmp_path / "z.json"), lambda: _old_save_bytes(ext)):
+        try:
+            writer()
+        except TypeError as e:
+            assert "dataclass" in str(e)
+        else:
+            raise AssertionError("a record that is not a dataclass was written")
