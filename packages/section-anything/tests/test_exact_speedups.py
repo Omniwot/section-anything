@@ -457,11 +457,53 @@ def test_listings_unchanged():
     assert found  # some documents do have listings
 
 
+OLD_ANCHOR_BOOKMARKS = 'def _anchor_bookmarks(ext: Extraction) -> tuple[list[Anchored], list[OutlineItem]]:\n    toc = toc_of(ext).lines | furniture_of(ext)\n    index = name_index(ext)\n    out: list[Anchored] = []\n    missed: list[OutlineItem] = []\n    used: set[int] = set()\n    for it in ext.outline:\n        title = it.title\n        want = canon(title)\n        if not want:\n            continue\n        found = index.lines_naming(want)\n        if not found and GLUED.search(title):\n            # "Teil 1Gemeinsame Bestimmungen": the label and title lines were joined without a space.\n            title = GLUED.sub(r"\\1 \\2", title)\n            found = index.lines_naming(canon(title))\n        aside = _numbers_aside(ext, title)\n        # A line under a line that names the bookmark as it stands is that heading\'s title line ("CHAPTER 3" over\n        # "Sampling methods", bookmarked "Chapter 3 - Sampling methods"), not another place for it.\n        loose = sorted(i for i in set(aside) - set(found) if i - 1 not in found and i - 2 not in found)\n        best = None\n        for p in (it.page, it.page + 1):\n            a, b = index.page_range(p)\n            named = [ext.lines[i] for i in found[bisect.bisect_left(found, a):bisect.bisect_left(found, b)]]\n            hits = [ln for ln in named if ln.i not in toc and ln.i not in used]\n            more = [ext.lines[i] for i in loose[bisect.bisect_left(loose, a):bisect.bisect_left(loose, b)]\n                    if i not in toc and i not in used]\n            more = _placed_aside(it, p, more, hits, [ln for ln in named if ln.i in toc or ln.i in used])\n            if more and hits:\n                # Both kinds stand at the bookmark. A bookmark points at the top of its heading or just above it,\n                # so a line that starts at or under the bookmark\'s position goes before one it points into.\n                best = min(hits + more, key=lambda ln: (it.y < ln.y1, abs(ln.y1 - it.y)))\n                break\n            if hits or more:\n                best = min(hits + more, key=lambda ln: abs(ln.y1 - it.y) if it.y is not None else ln.i)\n                break\n        if best is None:\n            missed.append(it)\n            continue\n        used.add(best.i)\n        if best.i in aside and best.i not in found:\n            out.append(Anchored(best.i, it.level, *aside[best.i], aside=True))\n            continue\n        m = NUMBER.match(title)\n        num = m.group("num").strip() if m else ""\n        out.append(Anchored(best.i, it.level, num, title[m.end():].strip() if m else title))\n    return out, missed\n'
+
 def _old(module, source: str, name: str):
     """A function as it was at 1938a0b, run with the module's names (the code it calls is unchanged)."""
     space = dict(vars(module))
     exec(compile(source, f"<old {name}>", "exec"), space)  # noqa: S102 — the library's own earlier code
     return space[name]
+
+
+def _bookmarked(rng: random.Random):
+    from section_anything.extract import OutlineItem
+
+    texts, style, outline = [], {}, []
+    for p in range(1, rng.randint(8, 30)):
+        for row in range(30):
+            r = rng.random()
+            if row == 0 or r < 0.06:
+                title = rng.choice(["Exercises", "Summary", "2 Methods", "Results", "III-B Load", "Chapter 3"])
+                text = rng.choice([title, title.split(" ", 1)[-1], f"{rng.randint(1, 4)}. {title.split(' ', 1)[-1]}", "B. Load"])
+                texts.append(text)
+                style[len(texts) - 1] = {"bold": True, "size": 12.0}
+                if rng.random() < 0.8:
+                    outline.append(OutlineItem(level=rng.randint(1, 2), title=title, page=p,
+                                               y=rng.choice([None, 710.0 - 14 * row + 2, 780.0])))
+            else:
+                texts.append(" ".join(rng.choice(["body", "text", "load", "methods", "of"]) for _ in range(rng.randint(3, 10))))
+    return texts, style, outline
+
+
+def test_anchor_bookmarks_unchanged():
+    from section_anything import structure
+
+    before = _old(structure, OLD_ANCHOR_BOOKMARKS, "_anchor_bookmarks")
+    placed = 0
+    for seed in range(40):
+        rng = random.Random(seed)
+        texts, style, outline = _bookmarked(rng)
+
+        def fresh(texts=texts, style=style, outline=outline):
+            ext = _lines_ext(texts, per_page=30, of=lambda i: style.get(i, {}))
+            ext.outline = list(outline)
+            return ext
+
+        got, want = structure._anchor_bookmarks(fresh()), before(fresh())
+        assert got == want
+        placed += len(got[0])
+    assert placed
 
 
 OLD_FURNITURE = 'def _furniture(ext: Extraction) -> set[int]:\n    """Running headers/footers and page numbers: text that repeats (digits\n    masked) at about the same height on many pages, or the same text at the\n    same height on three pages in a row (a header that changes with each part,\n    a table\'s repeated header row), or a running head in the margin zone that\n    names the current part or section (`_zone_heads`)."""\n    seen: dict[tuple[str, int], set[int]] = {}\n    exact: dict[tuple[str, int], set[int]] = {}\n    for ln in ext.lines:\n        band = round(ln.y0 / 12)\n        seen.setdefault((re.sub(r"\\d+", "#", ln.text.lower()), band), set()).add(ln.page)\n        exact.setdefault((ln.text.strip().lower(), band), set()).add(ln.page)\n    threshold = max(3, int(len(ext.pages) * 0.3))\n    repeated = {k for k, pages in seen.items() if len(pages) >= threshold}\n    in_a_row = {k for k, pages in exact.items() if len(pages) >= 3 and any(p + 1 in pages and p + 2 in pages for p in pages)}\n    body = ext.body_size()\n    heights = {p.n: (p.origin_y, p.height) for p in ext.pages}\n    out = set()\n    for ln in ext.lines:\n        masked = re.sub(r"\\d+", "#", ln.text.lower())\n        oy, h = heights[ln.page]\n        # Running headers whose wording changes per section ("10.1 • Cell\n        # Division") don\'t repeat, but they sit in the margin in small type.\n        in_margin = (ln.y1 - oy) > h * 0.94 or (ln.y0 - oy) < h * 0.06\n        if (\n            (masked, round(ln.y0 / 12)) in repeated\n            or (ln.text.strip().lower(), round(ln.y0 / 12)) in in_a_row\n            or re.fullmatch(r"[#\\s\\-–—|.]*(page\\s*#)?[#\\s]*", masked)\n            or (in_margin and ln.size <= body)\n        ):\n            out.add(ln.i)\n    out |= _zone_heads(ext, body, heights)\n    # A heading\'s number split off its title looks like a page number; it is furniture only\n    # when its title line is.\n    out = {i for i in out if i + 1 in out or not split_number(ext, ext.lines[i])}\n    hints = ext._derived.get("docling")  # Docling\'s page headers and footers (docling_input)\n    out = out | hints.furniture if hints is not None else out\n    return out | _marked_furniture(ext, out)\n'

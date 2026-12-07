@@ -755,8 +755,10 @@ def _anchor_bookmarks(ext: Extraction) -> tuple[list[Anchored], list[OutlineItem
             found = index.lines_naming(canon(title))
         aside = _numbers_aside(ext, title)
         # A line under a line that names the bookmark as it stands is that heading's title line ("CHAPTER 3" over
-        # "Sampling methods", bookmarked "Chapter 3 - Sampling methods"), not another place for it.
-        loose = sorted(i for i in set(aside) - set(found) if i - 1 not in found and i - 2 not in found)
+        # "Sampling methods", bookmarked "Chapter 3 - Sampling methods"), not another place for it. (`found` is sorted:
+        # membership by bisection, so many bookmarks of one title do not each copy its thousands of lines.)
+        loose = sorted(i for i in aside if not _sorted_has(found, i) and not _sorted_has(found, i - 1)
+                       and not _sorted_has(found, i - 2))
         best = None
         for p in (it.page, it.page + 1):
             a, b = index.page_range(p)
@@ -784,6 +786,12 @@ def _anchor_bookmarks(ext: Extraction) -> tuple[list[Anchored], list[OutlineItem
         num = m.group("num").strip() if m else ""
         out.append(Anchored(best.i, it.level, num, title[m.end():].strip() if m else title))
     return out, missed
+
+
+def _sorted_has(xs: list[int], v: int) -> bool:
+    """`v in xs` for an ascending list."""
+    p = bisect.bisect_left(xs, v)
+    return p < len(xs) and xs[p] == v
 
 
 def _placed_aside(it, page: int, more: list[Line], hits: list[Line], taken: list[Line]) -> list[Line]:
