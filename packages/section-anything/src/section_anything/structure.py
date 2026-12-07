@@ -439,6 +439,10 @@ def _zone_heads(ext: Extraction, body: float, heights: dict[int, tuple[float, fl
     return {i for i, k in found if (k in ok and not (BARE_HEAD.match(k) and titled(i))) or (not BARE_HEAD.match(k) and copy(i))}
 
 
+_DIGITS = re.compile(r"\d+")
+_PAGE_NUMBER_ONLY = re.compile(r"[#\s\-–—|.]*(page\s*#)?[#\s]*")  # a line of masked digits: a page number
+
+
 def _furniture(ext: Extraction) -> set[int]:
     """Running headers/footers and page numbers: text that repeats (digits
     masked) at about the same height on many pages, or the same text at the
@@ -447,26 +451,29 @@ def _furniture(ext: Extraction) -> set[int]:
     names the current part or section (`_zone_heads`)."""
     seen: dict[tuple[str, int], set[int]] = {}
     exact: dict[tuple[str, int], set[int]] = {}
+    keys: list[tuple[str, str, int]] = []  # per line: digits masked, stripped, height band (worked out once)
     for ln in ext.lines:
         band = round(ln.y0 / 12)
-        seen.setdefault((re.sub(r"\d+", "#", ln.text.lower()), band), set()).add(ln.page)
-        exact.setdefault((ln.text.strip().lower(), band), set()).add(ln.page)
+        lower = ln.text.lower()
+        key = (_DIGITS.sub("#", lower), ln.text.strip().lower(), band)
+        keys.append(key)
+        seen.setdefault((key[0], band), set()).add(ln.page)
+        exact.setdefault((key[1], band), set()).add(ln.page)
     threshold = max(3, int(len(ext.pages) * 0.3))
     repeated = {k for k, pages in seen.items() if len(pages) >= threshold}
     in_a_row = {k for k, pages in exact.items() if len(pages) >= 3 and any(p + 1 in pages and p + 2 in pages for p in pages)}
     body = ext.body_size()
     heights = {p.n: (p.origin_y, p.height) for p in ext.pages}
     out = set()
-    for ln in ext.lines:
-        masked = re.sub(r"\d+", "#", ln.text.lower())
+    for ln, (masked, stripped, band) in zip(ext.lines, keys, strict=True):
         oy, h = heights[ln.page]
         # Running headers whose wording changes per section ("10.1 • Cell
         # Division") don't repeat, but they sit in the margin in small type.
         in_margin = (ln.y1 - oy) > h * 0.94 or (ln.y0 - oy) < h * 0.06
         if (
-            (masked, round(ln.y0 / 12)) in repeated
-            or (ln.text.strip().lower(), round(ln.y0 / 12)) in in_a_row
-            or re.fullmatch(r"[#\s\-–—|.]*(page\s*#)?[#\s]*", masked)
+            (masked, band) in repeated
+            or (stripped, band) in in_a_row
+            or _PAGE_NUMBER_ONLY.fullmatch(masked)
             or (in_margin and ln.size <= body)
         ):
             out.add(ln.i)

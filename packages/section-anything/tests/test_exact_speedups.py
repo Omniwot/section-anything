@@ -455,3 +455,36 @@ def test_listings_unchanged():
         assert got == before(_lines_ext(texts, per_page=45, of=lambda i, style=style: style.get(i, {})))
         found += len(got[0])
     assert found  # some documents do have listings
+
+
+def _old(module, source: str, name: str):
+    """A function as it was at 1938a0b, run with the module's names (the code it calls is unchanged)."""
+    space = dict(vars(module))
+    exec(compile(source, f"<old {name}>", "exec"), space)  # noqa: S102 — the library's own earlier code
+    return space[name]
+
+
+OLD_FURNITURE = 'def _furniture(ext: Extraction) -> set[int]:\n    """Running headers/footers and page numbers: text that repeats (digits\n    masked) at about the same height on many pages, or the same text at the\n    same height on three pages in a row (a header that changes with each part,\n    a table\'s repeated header row), or a running head in the margin zone that\n    names the current part or section (`_zone_heads`)."""\n    seen: dict[tuple[str, int], set[int]] = {}\n    exact: dict[tuple[str, int], set[int]] = {}\n    for ln in ext.lines:\n        band = round(ln.y0 / 12)\n        seen.setdefault((re.sub(r"\\d+", "#", ln.text.lower()), band), set()).add(ln.page)\n        exact.setdefault((ln.text.strip().lower(), band), set()).add(ln.page)\n    threshold = max(3, int(len(ext.pages) * 0.3))\n    repeated = {k for k, pages in seen.items() if len(pages) >= threshold}\n    in_a_row = {k for k, pages in exact.items() if len(pages) >= 3 and any(p + 1 in pages and p + 2 in pages for p in pages)}\n    body = ext.body_size()\n    heights = {p.n: (p.origin_y, p.height) for p in ext.pages}\n    out = set()\n    for ln in ext.lines:\n        masked = re.sub(r"\\d+", "#", ln.text.lower())\n        oy, h = heights[ln.page]\n        # Running headers whose wording changes per section ("10.1 • Cell\n        # Division") don\'t repeat, but they sit in the margin in small type.\n        in_margin = (ln.y1 - oy) > h * 0.94 or (ln.y0 - oy) < h * 0.06\n        if (\n            (masked, round(ln.y0 / 12)) in repeated\n            or (ln.text.strip().lower(), round(ln.y0 / 12)) in in_a_row\n            or re.fullmatch(r"[#\\s\\-–—|.]*(page\\s*#)?[#\\s]*", masked)\n            or (in_margin and ln.size <= body)\n        ):\n            out.add(ln.i)\n    out |= _zone_heads(ext, body, heights)\n    # A heading\'s number split off its title looks like a page number; it is furniture only\n    # when its title line is.\n    out = {i for i in out if i + 1 in out or not split_number(ext, ext.lines[i])}\n    hints = ext._derived.get("docling")  # Docling\'s page headers and footers (docling_input)\n    out = out | hints.furniture if hints is not None else out\n    return out | _marked_furniture(ext, out)\n'
+
+
+def test_furniture_unchanged():
+    from section_anything import structure
+
+    before = _old(structure, OLD_FURNITURE, "_furniture")
+    marked = 0
+    for seed in range(20):
+        rng = random.Random(seed)
+        texts, style = [], {}
+        for p in range(1, rng.randint(4, 40)):
+            texts.append(rng.choice(["Annual report 2026", f"Chapter {p // 5 + 1} Methods", "Draft"]))  # a running head
+            style[len(texts) - 1] = {"size": rng.choice([8.0, 10.0])}
+            for _ in range(rng.randint(5, 27)):
+                texts.append(" ".join(rng.choice(["Body", "text", "12", "of", "Table", "x"]) for _ in range(rng.randint(1, 9))))
+            texts.append(rng.choice([f"{p}", f"Page {p} of 40", f"- {p} -", "iv"]))  # a page number
+            while len(texts) % 30:
+                texts.append("Total 12 34")  # a repeated table row
+        mk = lambda texts=texts, style=style: _lines_ext(texts, per_page=30, of=lambda i: style.get(i, {}))  # noqa: E731
+        got = structure._furniture(mk())
+        assert got == before(mk())
+        marked += len(got)
+    assert marked
