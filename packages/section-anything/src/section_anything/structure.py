@@ -894,10 +894,21 @@ def _listings(ext: Extraction) -> tuple[set[int], list[tuple[int, int]]]:
     heading_like = {
         ln.i for ln in ext.lines if ln.bold or ln.size >= body + 0.8 or NUMBER.match(ln.text.strip())
     }
+    # Each key's heading-like lines in line order, so the first copy past a line is found by bisection (a label
+    # repeated on thousands of lines made a scan per line quadratic).
     copies: dict[str, list[int]] = {}
     for i, k in keys.items():
         if i in heading_like:
             copies.setdefault(k, []).append(i)
+    order = sorted(keys)
+
+    def first_after(k: str, after: int) -> int | None:
+        """The first line holding `k`'s heading-like copy after line `after`."""
+        found = copies.get(k)
+        if not found:
+            return None
+        p = bisect.bisect_right(found, after)
+        return found[p] if p < len(found) else None
 
     lines: set[int] = set()
     pairs: list[tuple[int, int]] = []
@@ -908,7 +919,7 @@ def _listings(ext: Extraction) -> tuple[set[int], list[tuple[int, int]]]:
     def close() -> None:
         if len(entries) < LISTING_MIN_ENTRIES:
             return
-        span = sum(1 for i in keys if entries[0] <= i <= entries[-1])
+        span = bisect.bisect_right(order, entries[-1]) - bisect.bisect_left(order, entries[0])
         apart = 1 + sum(b - a > 3 for a, b in zip(later, later[1:], strict=False))
         if not (len(entries) >= LISTING_MIN_SHARE * span and later[-1] - later[0] >= LISTING_MIN_SPREAD * len(ext.lines)
                 and apart >= LISTING_MIN_APART * len(entries)):
@@ -916,9 +927,10 @@ def _listings(ext: Extraction) -> tuple[set[int], list[tuple[int, int]]]:
         # The first entries of a short list sit closer than LISTING_MIN_AHEAD to their copies: take the
         # lines before the list whose copies come after it and before the copies already matched.
         first, end, missed = entries[0], later[0], 0
-        for i in sorted((x for x in keys if x < entries[0]), reverse=True):
-            x = next((c for c in copies.get(keys[i], ()) if entries[-1] < c < end), None)
-            if x is None:
+        for p in range(bisect.bisect_left(order, entries[0]) - 1, -1, -1):
+            i = order[p]
+            x = first_after(keys[i], entries[-1])
+            if x is None or x >= end:
                 missed += 1
                 if missed > LISTING_MAX_GAP:
                     break
@@ -928,9 +940,9 @@ def _listings(ext: Extraction) -> tuple[set[int], list[tuple[int, int]]]:
         lines.update(range(first, entries[-1] + 1))
         pairs.extend(zip(entries, later, strict=True))
 
-    for i in sorted(keys):
+    for i in order:
         k = keys[i]
-        j = next((x for x in copies.get(k, ()) if x > i + LISTING_MIN_AHEAD), None) if len(k) >= 4 else None
+        j = first_after(k, i + LISTING_MIN_AHEAD) if len(k) >= 4 else None
         if j is not None and (not entries or (j > later[-1] and i < later[0])):
             entries.append(i)
             later.append(j)

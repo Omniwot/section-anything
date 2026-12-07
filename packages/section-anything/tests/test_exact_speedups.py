@@ -347,3 +347,111 @@ def test_candidates_are_worked_out_once_and_unchanged():
             want = rules._candidates(fresh(), loose=loose)
             assert [(ln.i, num) for ln, num in got] == [(ln.i, num) for ln, num in want]
             assert got == again and got is not again
+
+
+def _old_listings_module():
+    import re
+
+    from section_anything.structure import (LISTING_MAX_GAP, LISTING_MIN_AHEAD, LISTING_MIN_APART, LISTING_MIN_ENTRIES,
+                                            LISTING_MIN_SHARE, LISTING_MIN_SPREAD, NUMBER, canon, furniture_of)
+
+    def _listings_before(ext):
+        """`structure._listings` as it was at 1938a0b (a scan of a key's copies per line)."""
+        furniture = furniture_of(ext)
+        body = ext.body_size()
+        keys: dict[int, str] = {}
+        for ln in ext.lines:
+            if ln.i in furniture:
+                continue
+            t = ln.text.strip()
+            m = NUMBER.match(t)
+            t = t[m.end():] if m else t
+            if re.search(r"[^\W\d_]{2}", t):
+                keys[ln.i] = canon(t)
+        heading_like = {
+            ln.i for ln in ext.lines if ln.bold or ln.size >= body + 0.8 or NUMBER.match(ln.text.strip())
+        }
+        copies: dict[str, list[int]] = {}
+        for i, k in keys.items():
+            if i in heading_like:
+                copies.setdefault(k, []).append(i)
+
+        lines: set[int] = set()
+        pairs: list[tuple[int, int]] = []
+        entries: list[int] = []
+        later: list[int] = []
+        gap = 0
+
+        def close() -> None:
+            if len(entries) < LISTING_MIN_ENTRIES:
+                return
+            span = sum(1 for i in keys if entries[0] <= i <= entries[-1])
+            apart = 1 + sum(b - a > 3 for a, b in zip(later, later[1:], strict=False))
+            if not (len(entries) >= LISTING_MIN_SHARE * span and later[-1] - later[0] >= LISTING_MIN_SPREAD * len(ext.lines)
+                    and apart >= LISTING_MIN_APART * len(entries)):
+                return
+            # The first entries of a short list sit closer than LISTING_MIN_AHEAD to their copies: take the
+            # lines before the list whose copies come after it and before the copies already matched.
+            first, end, missed = entries[0], later[0], 0
+            for i in sorted((x for x in keys if x < entries[0]), reverse=True):
+                x = next((c for c in copies.get(keys[i], ()) if entries[-1] < c < end), None)
+                if x is None:
+                    missed += 1
+                    if missed > LISTING_MAX_GAP:
+                        break
+                    continue
+                first, end, missed = i, x, 0
+                pairs.append((i, x))
+            lines.update(range(first, entries[-1] + 1))
+            pairs.extend(zip(entries, later, strict=True))
+
+        for i in sorted(keys):
+            k = keys[i]
+            j = next((x for x in copies.get(k, ()) if x > i + LISTING_MIN_AHEAD), None) if len(k) >= 4 else None
+            if j is not None and (not entries or (j > later[-1] and i < later[0])):
+                entries.append(i)
+                later.append(j)
+                gap = 0
+            elif entries:
+                gap += 1
+                if gap > LISTING_MAX_GAP:
+                    close()
+                    entries, later, gap = [], [], 0
+        close()
+        return lines, sorted(pairs)
+
+    return _listings_before
+
+
+def test_listings_unchanged():
+    from section_anything.structure import _listings
+
+    before = _old_listings_module()
+    found = 0
+    for seed in range(25):
+        rng = random.Random(seed)
+        titles = [f"{rng.choice(['Scope', 'Method', 'Result', 'Notes', 'Annex', 'Review'])} of part {k}" for k in range(30)]
+        texts, style = [], {}
+        listed = rng.sample(titles, rng.randint(6, 25))
+        texts += listed  # a contents list without page numbers
+        heads = iter(listed if seed % 3 else [])  # most documents print the listed titles again, in order, as headings
+        for _ in range(rng.randint(200, 600)):
+            r = rng.random()
+            if r < 0.05 and (head := next(heads, None)) is not None:
+                texts.append(head)
+                style[len(texts) - 1] = {"bold": True}
+            elif r < 0.08:
+                texts.append(rng.choice(titles))
+                style[len(texts) - 1] = {"bold": True}
+            elif r < 0.12:
+                texts.append("Example")  # a repeated bold label
+                style[len(texts) - 1] = {"bold": True}
+            elif r < 0.15:
+                texts.append(f"{rng.randint(1, 9)}. {rng.choice(titles)}")
+            else:
+                texts.append(" ".join(rng.choice(["body", "text", "of", "the", "part"]) for _ in range(rng.randint(2, 12))))
+        ext = _lines_ext(texts, per_page=45, of=lambda i, style=style: style.get(i, {}))
+        got = _listings(ext)
+        assert got == before(_lines_ext(texts, per_page=45, of=lambda i, style=style: style.get(i, {})))
+        found += len(got[0])
+    assert found  # some documents do have listings
