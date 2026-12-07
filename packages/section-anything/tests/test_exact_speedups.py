@@ -622,3 +622,18 @@ def test_label_levels_unchanged():
             assert got == before(texts, **kw)
             decided += got is not None
     assert decided
+
+
+OLD_ZONE_KEY = 'def _zone_key(text: str) -> str:\n    """A running head\'s words with its section numbers masked ("Section 16A", "Part III") and a page number at either\n    end left out ("12 | Annual report"): `part # preliminary`, `section #`."""\n    t = text.strip().lower()\n    t = re.sub(rf"\\b({HEAD_LABELS})\\s+[ivxlc]+\\b", r"\\1 #", t)\n    t = re.sub(r"\\d+[a-z]{0,3}\\b", "#", t)\n    if len(re.sub(r"[#|•·.\\-–—\\s]+", " ", t).split()) >= 2:\n        t = re.sub(r"^#[\\s|•·.\\-–—]+", "", t)\n        t = re.sub(r"[\\s|•·.\\-–—]+#$", "", t) if len(re.sub(r"[#|•·.\\-–—\\s]+", " ", t).split()) >= 2 else t\n    return t.strip()\n'
+
+
+def test_zone_key_unchanged():
+    from section_anything import structure
+
+    before = _old(structure, OLD_ZONE_KEY, "_zone_key")
+    rng = random.Random(33)
+    alphabet = ["Part ", "Section ", "III", "iv ", "12", "16A", " | ", "•", "—", "-", ".", " ", "Annual", "report", "#",
+                "Chapter 4. ", "OPTIMIZATION", "\n", "x"]
+    texts = ["".join(rng.choice(alphabet) for _ in range(rng.randint(0, 8))) for _ in range(50_000)]
+    for t in texts + ["12 | Annual report", "Part 3A Preliminary", "Section 16A", "CHAPTER 4. OPTIMIZATION OF X 12"]:
+        assert structure._zone_key(t) == before(t), repr(t)

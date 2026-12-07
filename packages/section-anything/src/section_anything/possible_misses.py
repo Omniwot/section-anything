@@ -83,6 +83,9 @@ ENTRY_EVIDENCE = {
 }
 
 
+_LETTER = re.compile(r"[^\W\d_]")
+
+
 def features(sections: list[dict], ext: Extraction) -> list[dict[str, Any]]:
     """Heading-like lines no section starts at, each with its line, page, text and the evidence
     `WEIGHTS` scores."""
@@ -112,7 +115,7 @@ def features(sections: list[dict], ext: Extraction) -> list[dict[str, Any]]:
     pool = list(loose) + [
         (ln, (m.group("num").strip() if (m := NUMBERING.match(ln.text)) else ""), ln.text) for ln in lines
         if ln.i in above and ln.i not in skip and len(ln.text.split()) <= STANDALONE_WORDS
-        and len(re.findall(r"[^\W\d_]", ln.text)) >= 3 and not CAPTION.match(ln.text)
+        and len(_LETTER.findall(ln.text)) >= 3 and not CAPTION.match(ln.text)
     ]
     loose_lines = {ln.i for ln, _, _ in loose}
     out = []

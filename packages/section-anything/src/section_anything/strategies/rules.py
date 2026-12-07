@@ -778,6 +778,9 @@ def _number_key(text: str) -> str:
     return m.group(1) if m else ""
 
 
+_ASCII_LETTER = re.compile(r"[A-Za-z]")
+
+
 def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
     """Lines that look like headings, with their numbering prefix ("" if none).
     `loose` widens recall for an LLM to filter afterwards; TOC lines are
@@ -889,7 +892,7 @@ def _candidates(ext: Extraction, loose: bool) -> list[tuple[Line, str]]:
         styled = ln.size >= body + bump or (ln.bold and ln.size >= body - 0.3) or ln.i in titles
         # A bare "§ 97" set like a heading has no letters: a section with no title, or a repealed one.
         bare_label = styled and bool(LABEL_ONLY.match(_label_text(text)))
-        if not re.search(r"[A-Za-z]", text) and not bare_label:
+        if not _ASCII_LETTER.search(text) and not bare_label:
             continue
         if _abstract_heading(ln):
             out.append((ln, ""))

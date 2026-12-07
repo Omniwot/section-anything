@@ -371,17 +371,23 @@ HEAD_LABELS = (r"(?:part|chapter|schedule|section|division|subdivision|annex|ann
 ZONE_TOP, ZONE_BOTTOM = 0.14, 0.08  # the page's top and bottom margin zones, as shares of its height
 ZONE_MIN_PAGES = 3
 BARE_HEAD = re.compile(rf"^(?:{HEAD_LABELS}|§+)\.?\s*#$")
+# `_zone_key`'s patterns, compiled once (it runs for every line in the page margins).
+_ZONE_LABEL_ROMAN = re.compile(rf"\b({HEAD_LABELS})\s+[ivxlc]+\b")
+_ZONE_NUMBER = re.compile(r"\d+[a-z]{0,3}\b")
+_ZONE_MARKS = re.compile(r"[#|•·.\-–—\s]+")
+_ZONE_LEADING_NUMBER = re.compile(r"^#[\s|•·.\-–—]+")
+_ZONE_TRAILING_NUMBER = re.compile(r"[\s|•·.\-–—]+#$")
 
 
 def _zone_key(text: str) -> str:
     """A running head's words with its section numbers masked ("Section 16A", "Part III") and a page number at either
     end left out ("12 | Annual report"): `part # preliminary`, `section #`."""
     t = text.strip().lower()
-    t = re.sub(rf"\b({HEAD_LABELS})\s+[ivxlc]+\b", r"\1 #", t)
-    t = re.sub(r"\d+[a-z]{0,3}\b", "#", t)
-    if len(re.sub(r"[#|•·.\-–—\s]+", " ", t).split()) >= 2:
-        t = re.sub(r"^#[\s|•·.\-–—]+", "", t)
-        t = re.sub(r"[\s|•·.\-–—]+#$", "", t) if len(re.sub(r"[#|•·.\-–—\s]+", " ", t).split()) >= 2 else t
+    t = _ZONE_LABEL_ROMAN.sub(r"\1 #", t)
+    t = _ZONE_NUMBER.sub("#", t)
+    if len(_ZONE_MARKS.sub(" ", t).split()) >= 2:
+        t = _ZONE_LEADING_NUMBER.sub("", t)
+        t = _ZONE_TRAILING_NUMBER.sub("", t) if len(_ZONE_MARKS.sub(" ", t).split()) >= 2 else t
     return t.strip()
 
 
@@ -891,6 +897,7 @@ LISTING_MIN_SHARE = 0.5  # of the lines with letters from the first entry to the
 LISTING_MIN_AHEAD = 30  # lines between an entry and its later copy
 LISTING_MIN_SPREAD = 0.15  # of the document's lines, from the first later copy to the last
 LISTING_MIN_APART = 0.5  # share of consecutive later copies more than 3 lines apart
+_TWO_LETTERS = re.compile(r"[^\W\d_]{2}")
 
 
 def detect_listings(ext: Extraction) -> set[int]:
@@ -907,7 +914,7 @@ def _listings(ext: Extraction) -> tuple[set[int], list[tuple[int, int]]]:
         t = ln.text.strip()
         m = NUMBER.match(t)
         t = t[m.end():] if m else t
-        if re.search(r"[^\W\d_]{2}", t):
+        if _TWO_LETTERS.search(t):
             keys[ln.i] = canon(t)
     heading_like = {
         ln.i for ln in ext.lines if ln.bold or ln.size >= body + 0.8 or NUMBER.match(ln.text.strip())
