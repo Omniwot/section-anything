@@ -45,6 +45,10 @@ TOC_TITLE = re.compile(
 )
 # "Title .... 12", "Title . . . 12", "Title … 12", "Title   12"
 PAGE_REF = re.compile(r"^(?P<body>.*?\S)\s*(?P<lead>(?:\.\s?){2,}|…+|·{2,}|_{2,})?\s*(?P<page>\d{1,4}|[ivxlc]{1,7})$", re.I)
+# The end a `PAGE_REF` match needs: a digit or a Roman numeral's letter last, or just before a final line break. Most
+# lines end otherwise, and `_page_number_runs` does not try `PAGE_REF` on them (searched from two characters before
+# the end only).
+PAGE_REF_END = re.compile(r"[\divxlc]\n?\Z", re.I)
 # The number that opens a contents entry or a bookmark: a label with its number, dotted or not ("Appendix B.3"), the
 # section sign with its number or range ("§ 4.12", "§§ 4.12–4.14"), a multi-level number, closed by a colon or not
 # ("2.1.4:"), a Roman numeral or a letter.
@@ -134,7 +138,7 @@ def _page_number_runs(ext: Extraction) -> list[list[int]]:
     runs: list[list[int]] = []
     cur: list[int] = []
     for ln in ext.lines:
-        m = PAGE_REF.match(ln.text)
+        m = PAGE_REF.match(ln.text) if PAGE_REF_END.search(ln.text, len(ln.text) - 2) else None
         entry_like = m and len(ln.text.split()) <= 18 and re.search(r"[A-Za-z]", m.group("body"))
         if entry_like:
             cur.append(ln.i)

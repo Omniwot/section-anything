@@ -217,3 +217,75 @@ def test_fast_canon_equals_the_character_loop_on_mixed_text():
                                                   "ﬁ-\nnal", "İstanbul", "MASSE ß ẞ", "x_y", "a\xad\nb"]:
         assert _canon_text(text) == _canon(text)[0], repr(text)
         assert canon(text) == _canon(text)[0], repr(text)
+
+
+def test_page_ref_end_check_never_skips_a_match():
+    from section_anything.structure import PAGE_REF, PAGE_REF_END
+
+    rng = random.Random(5)
+    alphabet = list("ivxlcIVXLCabz019 .…·_\n\t") + ["٣", "²", "Ⅻ", "ı", "İ", "K", " "]
+    texts = ["".join(rng.choice(alphabet) for _ in range(rng.randint(0, 14))) for _ in range(200_000)]
+    texts += ["Scope ..... 4", "Intro 12\n", "Preface vii", "Preface VII\n\n", "1", "\n5", "x\n", "Part ٣"]
+    for t in texts:
+        if PAGE_REF.match(t):
+            assert PAGE_REF_END.search(t, len(t) - 2), repr(t)
+
+
+def _page_number_runs_before(ext):
+    """`structure._page_number_runs` as it was, without the end check."""
+    import re
+
+    from section_anything.structure import PAGE_REF
+
+    runs, cur = [], []
+    for ln in ext.lines:
+        m = PAGE_REF.match(ln.text)
+        entry_like = m and len(ln.text.split()) <= 18 and re.search(r"[A-Za-z]", m.group("body"))
+        if entry_like:
+            cur.append(ln.i)
+            continue
+        if cur:
+            runs.append(cur)
+        cur = []
+    if cur:
+        runs.append(cur)
+    out = []
+    for run in runs:
+        ms = [PAGE_REF.match(ext.lines[i].text) for i in run]
+        leaders = sum(bool(m.group("lead")) for m in ms)
+        nums = [int(m.group("page")) for m in ms if m.group("page").isdigit()]
+        rising = sum(b >= a for a, b in zip(nums, nums[1:], strict=False))
+        if leaders >= 3 or (len(run) >= 6 and rising >= 0.8 * (len(nums) - 1)):
+            out.append(run)
+    return out
+
+
+def _lines_ext(texts, per_page=40, **style):
+    from section_anything.extract import Extraction, Line, Page
+
+    lines, cursor = [], 0
+    for i, t in enumerate(texts):
+        st = style.get("of", lambda i: {})(i)
+        lines.append(Line(i=i, page=i // per_page + 1, text=t, x0=72.0, y0=700.0 - 14 * (i % per_page), x1=400.0,
+                          y1=710.0 - 14 * (i % per_page), size=st.get("size", 10.0), bold=st.get("bold", False),
+                          start=cursor, end=cursor + len(t), italic=st.get("italic", False)))
+        cursor += len(t) + 1
+    pages = [Page(n=k, width=612.0, height=792.0, origin_x=0.0, origin_y=0.0, rotation=0, has_text=True)
+             for k in range(1, (len(texts) - 1) // per_page + 2)]
+    return Extraction(pages, lines, "\n".join(texts))
+
+
+def test_page_number_runs_unchanged():
+    from section_anything.structure import _page_number_runs
+
+    rng = random.Random(8)
+    for _ in range(30):
+        texts = []
+        for _ in range(400):
+            kind = rng.random()
+            if kind < 0.4:
+                texts.append(f"{rng.choice(['1.2', '3', 'A', ''])} Entry {rng.randint(1, 99)} {'.' * rng.randint(0, 9)} {rng.choice(['12', 'iv', 'x', '7a', '1000'])}")
+            else:
+                texts.append(" ".join(rng.choice(["word", "Text", "of", "the", "4", "iv", "..."]) for _ in range(rng.randint(1, 12))))
+        ext = _lines_ext(texts)
+        assert _page_number_runs(ext) == _page_number_runs_before(ext)
