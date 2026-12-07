@@ -1272,8 +1272,9 @@ def _label_levels(texts: list[str], *, numbers_count: bool, min_share: float,
     kind set in its style, when there is one, instead of going under the last labeled heading."""
     parsed = [_label_kind(t) for t in texts]
     # A label that occurs once ("PART 385 OF THE CODE ...", a cross-reference that opens a line) says
-    # nothing about the structure; its line counts as unlabeled.
-    once = {k for k, _, _ in parsed if k not in TOP_KINDS and sum(x == k for x, _, _ in parsed) == 1}
+    # nothing about the structure; its line counts as unlabeled. (Counted once, not once per heading.)
+    count = Counter(k for k, _, _ in parsed)
+    once = {k for k, _, _ in parsed if k not in TOP_KINDS and count[k] == 1}
     parsed = [(None, "", 0) if k in once else (k, n, d) for k, n, d in parsed]
     kinds = [k for k, _, _ in parsed]
     labeled = [k for k in kinds if k is not None]
