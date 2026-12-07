@@ -328,8 +328,9 @@ section-anything scanned.json                        # the Docling document itse
 `tree.chunks(max_chars=2000, min_chars=200, overlap_chars=0, length=len, prefix=False, lead_in=False)`
 returns section-aware chunks in reading order, each a `Chunk` with `text`, `heading_path` (outermost
 heading down to the chunk's section), `section_index`, `chunk_index` (within the section),
-`page_start`, `page_end`, `lead_in` ("" unless asked for, see below) and `prefixed_text` (the heading path on top:
-`"3 Safety > 3.2 Storage\n\n..."`).
+`page_start`, `page_end` (the pages of the chunk's sections), `text_page_start`, `text_page_end` (the pages of
+the chunk's own text), `start`, `end` (that text's character span in `tree.text`), `lead_in` ("" unless asked
+for, see below) and `prefixed_text` (the heading path on top: `"3 Safety > 3.2 Storage\n\n..."`).
 
 ```python
 tree = section_anything.section("report.pdf")
@@ -347,6 +348,12 @@ for chunk in tree.chunks(max_chars=1500):
   parent's, and the sections' own headings are in its text.
 - A heading with no body of its own is one chunk whose text is the heading, so a PDF of headings
   gives chunks rather than nothing.
+- `page_start` and `page_end` are the pages of the chunk's sections, so every piece of a long
+  section gets the whole section's pages. `text_page_start` and `text_page_end` are the pages its own
+  text is printed on (not the heading path, the repeated overlap or the lead-in): a piece in the
+  middle of a 40-page chapter gets its one or two pages. `start` and `end` give the same text's span in
+  `tree.text`. A merged section's heading counts as printed on its heading lines. Both are None for
+  `chunk_sections` on plain section dicts, whose text carries no positions.
 - `overlap_chars` > 0 repeats that much of the previous chunk's tail (from a word boundary) at
   the start of the next chunk of the same section; chunks stay within `max_chars`.
 - `length` measures `max_chars`, `min_chars` and `overlap_chars`: `len` by default, or a token

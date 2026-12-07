@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import pytest
+from conftest import body, write_pdf
+
 import section_anything
 from section_anything.chunking import Chunk, chunk_sections
 
@@ -142,6 +145,128 @@ def test_tree_chunks_use_reflowed_bodies(paper_pdf):
     small = tree.chunks(max_chars=200, min_chars=0)
     assert len(small) > len(chunks) and all(len(c.text) <= 200 for c in small)
     assert tree.chunks(max_chars=200, min_chars=0) == small
+
+
+# --- The pages and the character span of a chunk's own text ---
+
+OLD_FIELDS = ("text", "heading_path", "section_index", "chunk_index", "page_start", "page_end", "referenced", "lead_in")
+
+
+def _norm(text: str) -> str:
+    return "".join(ch for ch in text.lower() if ch.isalnum())
+
+
+def _on_pages(tree, first: int, last: int) -> str:
+    return "".join(_norm(ln.text) for ln in tree.extraction.lines if first <= ln.page <= last)
+
+
+@pytest.fixture
+def long_pdf(tmp_path):
+    """A title, a section that runs over three pages (body lines that wrap, so paragraphs cross the
+    page breaks), two short sections on page 3 and a heading with no body on page 4."""
+    words = "Each line of this paragraph runs on to the next line without ending its sentence and"
+    lines = [(f"{words} line {k} goes", 10, False) for k in range(14)]
+    return write_pdf(tmp_path / "long.pdf", [
+        [("A Long Report", 20, True), ("1 Introduction", 14, True), *body(4), *lines[:6]],
+        [*lines[6:12], *body(6)],
+        [*lines[12:], *body(3), ("2 Methods", 14, True), ("2.1 Data", 12, True), ("Short data note.", 10, False),
+         ("2.2 Tools", 12, True), ("Short tools note.", 10, False)],
+        [("3 Results", 14, True)],
+    ])
+
+
+def test_tree_chunks_know_the_pages_and_span_of_their_own_text(long_pdf):
+    tree = section_anything.section(long_pdf, mode="free")
+    chunks = tree.chunks(max_chars=400, min_chars=0)
+    intro = [c for c in chunks if c.heading_path == ["1 Introduction"]]
+    assert len(intro) > 3 and all((c.page_start, c.page_end) == (1, 3) for c in intro)  # today's fields: the section's
+    assert intro[0].text_page_start == 1 and intro[-1].text_page_end == 3
+    assert any(c.text_page_end - c.text_page_start < 2 for c in intro)  # a piece claims fewer pages than its section
+    for c in chunks:
+        assert c.page_start <= c.text_page_start <= c.text_page_end <= c.page_end
+        assert _norm(c.text) in _on_pages(tree, c.text_page_start, c.text_page_end)  # the text is on the pages claimed
+        assert _norm(c.text) not in _on_pages(tree, c.text_page_start + 1, c.text_page_end)  # and needs the first one
+        assert _norm(c.text) not in _on_pages(tree, c.text_page_start, c.text_page_end - 1)  # and the last one
+        assert _norm(tree.text[c.start:c.end]) == _norm(c.text)  # the span holds the text and nothing else
+        assert tree.text[c.start] == c.text[0] and tree.text[c.end - 1] == c.text[-1]
+    crossing = [c for c in intro if c.text_page_start < c.text_page_end]
+    assert crossing  # a paragraph that crosses a page break gives two pages
+
+
+def test_merged_and_heading_only_chunks_take_their_heading_lines(long_pdf):
+    tree = section_anything.section(long_pdf, mode="free")
+    chunks = tree.chunks(max_chars=2000, min_chars=200)
+    merged = next(c for c in chunks if c.text.startswith("2.1 Data"))
+    assert merged.text == "2.1 Data\n\nShort data note.\n\n2.2 Tools\n\nShort tools note."
+    assert (merged.text_page_start, merged.text_page_end) == (3, 3)
+    assert tree.text[merged.start:merged.end].split("\n")[0] == "2.1 Data"  # from the first heading line
+    results = next(c for c in chunks if c.text == "3 Results")  # a heading with no body
+    assert (results.text_page_start, results.text_page_end) == (4, 4)
+    assert tree.text[results.start:results.end] == "3 Results"
+
+
+def test_new_fields_change_nothing_else(long_pdf):
+    from section_anything.export import heading_text, section_bodies
+    from section_anything.structure import furniture_of
+
+    tree = section_anything.section(long_pdf, mode="free")
+    bodies = section_bodies(tree.extraction, tree.resolved, furniture_of(tree.extraction))
+    secs = [{**s, "text": "\n".join(p for p in ("" if "front_matter" in s["flags"] else heading_text(s), "\n\n".join(b)) if p)}
+            for s, b in zip(tree.sections, bodies, strict=True)]
+    for options in ({}, {"max_chars": 300, "min_chars": 0}, {"max_chars": 300, "overlap_chars": 80, "lead_in": True},
+                    {"max_chars": 500, "prefix": True}):
+        plain = chunk_sections(secs, **options)  # sections as plain dicts: no positions
+        placed = tree.chunks(**options)
+        assert [[getattr(c, f) for f in OLD_FIELDS] for c in placed] == [[getattr(c, f) for f in OLD_FIELDS] for c in plain]
+        assert all((c.text_page_start, c.text_page_end, c.start, c.end) == (None,) * 4 for c in plain)
+        assert all(None not in (c.text_page_start, c.text_page_end, c.start, c.end) for c in placed)
+
+
+def test_overlap_and_prefix_leave_out_what_is_not_the_chunks_own_text(long_pdf):
+    tree = section_anything.section(long_pdf, mode="free")
+    own = tree.chunks(max_chars=300, min_chars=0)
+    overlapping = tree.chunks(max_chars=300, min_chars=0, overlap_chars=120)
+    prefixed = tree.chunks(max_chars=300, min_chars=0, prefix=True)
+    assert [(c.text_page_start, c.text_page_end, c.start, c.end) for c in prefixed] == \
+        [(c.text_page_start, c.text_page_end, c.start, c.end) for c in own]
+    for c in overlapping:
+        if c.chunk_index:  # its text starts with the previous chunk's tail, which its span leaves out
+            own = _norm(tree.text[c.start:c.end])
+            assert _norm(c.text).endswith(own) and len(own) < len(_norm(c.text))
+            assert any(c.text[n - 1].isspace() and c.text[n] == tree.text[c.start] and _norm(c.text[n:]) == own
+                       for n in range(1, len(c.text)))  # the own text starts after the tail, at the span's start
+
+
+def test_chunk_sections_alone_has_no_positions():
+    chunks = chunk_sections([sec("1", "Intro", 1, paragraphs(6), pages=(2, 5))], max_chars=320, min_chars=0)
+    assert all((c.page_start, c.page_end) == (2, 5) for c in chunks)
+    assert all((c.text_page_start, c.text_page_end, c.start, c.end) == (None, None, None, None) for c in chunks)
+
+
+def test_text_source_maps_every_character_to_its_line():
+    from section_anything.chunking import _text_source
+    from section_anything.export import reflow_paragraphs
+    from section_anything.extract import Line
+
+    rows = [(1, "The first line ends with a hyphen-", 700), (1, "ated word and goes on", 688),
+            (2, " to the next page, where it ends.", 760), (2, "A second paragraph starts here.", 700)]
+    lines, pos = [], 0
+    for i, (page, text, y) in enumerate(rows):
+        lines.append(Line(i=i, page=page, text=text, x0=72, y0=y, x1=72 + 5 * len(text), y1=y + 10, size=10, bold=False,
+                          start=pos, end=pos + len(text)))
+        pos += len(text) + 1
+    doc = "\n".join(ln.text for ln in lines)
+    paras = reflow_paragraphs(lines)
+    assert [p.text for p in paras] == ["The first line ends with a hyphenated word and goes on to the next page, where it ends.",
+                                       "A second paragraph starts here."]
+    text = "1 Intro\n" + "\n\n".join(p.text for p in paras)
+    source = _text_source("1 Intro", [], paras)
+    assert source.heading is None and source.runs[0].lo == len("1 Intro\n")
+    for run in source.runs:
+        for j in range(run.lo, run.hi):
+            if not text[j].isspace():
+                assert doc[run.start + j - run.lo] == text[j]
+    assert [r.page for r in source.runs] == [1, 1, 2, 2]
 
 
 # --- Lead-in carry: a chunk that starts inside a list carries the line that introduces the list ---

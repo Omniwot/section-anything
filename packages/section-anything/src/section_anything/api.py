@@ -46,7 +46,7 @@ from section_anything.errors import (
     too_many_pages,
     too_much_text,
 )
-from section_anything.export import heading_boxes, heading_text, markdown_hashes, section_bodies
+from section_anything.export import heading_boxes, heading_text, markdown_hashes, section_bodies, section_parts
 from section_anything.extract import Extraction
 from section_anything.isolate import PdfInput, extract_pdf
 from section_anything.llm import Usage
@@ -419,29 +419,35 @@ class SectionTree:
         `max_chars` is split on paragraph breaks, then sentence ends, then cut; sibling sections
         under `min_chars` are merged; a heading with no body is one chunk of its own. Every
         `Chunk` has `text`, `heading_path`, `section_index`, `chunk_index`, `page_start` and
-        `page_end`, and `prefixed_text` ("3 Safety > 3.2 Storage\n\n..."); with `prefix`, `text`
-        is that. Sizes are in units of `length` (`len`; pass a token counter to cap by tokens).
+        `page_end` (the pages of the chunk's sections), `text_page_start` and `text_page_end` (the
+        pages of the chunk's own text), `start` and `end` (that text's span in `self.text`), and
+        `prefixed_text` ("3 Safety > 3.2 Storage\n\n..."); with `prefix`, `text` is that. Sizes are
+        in units of `length` (`len`; pass a token counter to cap by tokens).
         Off by default: with `expand_references` > 0, each chunk lists in `referenced` up to that many
         of the sections its text refers to (`references()`, resolved links only), each cut at
         `reference_chars` characters. With `lead_in=True` (off by default), a chunk that starts
         inside a list carries the line that introduces the list in `lead_in` (also in
         `prefixed_text`); by default `lead_in` is "" and `prefixed_text` is path and text alone."""
-        from section_anything.chunking import chunk_sections
+        from section_anything.chunking import _text_source, _TextSource, chunk_sections
 
+        sources: list[_TextSource | None] | None = None  # where each section's text is printed, for the chunks' own pages
         if self.extraction is not None and self.resolved:
             from section_anything.structure import furniture_of
 
-            bodies = section_bodies(self.extraction, self.resolved, furniture_of(self.extraction))
-            secs = []
-            for sec, paras in zip(self.sections, bodies, strict=True):
+            parts = section_parts(self.extraction, self.resolved, furniture_of(self.extraction))
+            secs, sources = [], []
+            for sec, (head_lines, paras) in zip(self.sections, parts, strict=True):
                 head = "" if "front_matter" in sec["flags"] else heading_text(sec)
-                secs.append({**sec, "text": "\n".join(p for p in (head, "\n\n".join(paras)) if p)})
+                body = "\n\n".join(para.text for para in paras)  # as `section_bodies` gives them
+                secs.append({**sec, "text": "\n".join(p for p in (head, body) if p)})
+                sources.append(_text_source(head, head_lines, paras))
         else:
             secs = [{**s, "text": self.text[s["start"]:s["end"]]} for s in self.sections]
         return chunk_sections(secs, max_chars=max_chars, min_chars=min_chars, overlap_chars=overlap_chars,
                               length=length, prefix=prefix, expand_references=expand_references,
                               reference_chars=reference_chars,
-                              references=self.references() if expand_references else None, lead_in=lead_in)
+                              references=self.references() if expand_references else None, lead_in=lead_in,
+                              _sources=sources)
 
     @staticmethod
     def json_schema() -> dict:
