@@ -352,7 +352,8 @@ for chunk in tree.chunks(max_chars=1500):
   section gets the whole section's pages. `text_page_start` and `text_page_end` are the pages its own
   text is printed on (not the heading path, the repeated overlap or the lead-in): a piece in the
   middle of a 40-page chapter gets its one or two pages. `start` and `end` give the same text's span in
-  `tree.text`. A merged section's heading counts as printed on its heading lines. Both are None for
+  `tree.text`. A merged section's heading counts as printed on its heading lines; a heading whose
+  section has no line of its own takes its section's pages, with no span. Both are None for
   `chunk_sections` on plain section dicts, whose text carries no positions.
 - `overlap_chars` > 0 repeats that much of the previous chunk's tail (from a word boundary) at
   the start of the next chunk of the same section; chunks stay within `max_chars`.

@@ -237,6 +237,17 @@ def test_overlap_and_prefix_leave_out_what_is_not_the_chunks_own_text(long_pdf):
                        for n in range(1, len(c.text)))  # the own text starts after the tail, at the span's start
 
 
+def test_a_chunk_with_no_text_on_a_line_takes_its_sections_pages():
+    from section_anything.chunking import _Run, _TextSource
+
+    sections = [sec("1", "Intro", 1, pages=(3, 3)), sec("2", "Methods", 1, "Body text of the methods.", pages=(3, 4))]
+    body = _TextSource([_Run(len("2 Methods\n"), len(sections[1]["text"]), 4, 100, 125)])
+    chunks = chunk_sections(sections, min_chars=0, _sources=[_TextSource([]), body])  # "1 Intro" has no line of its own
+    assert [c.text for c in chunks] == ["1 Intro", "Body text of the methods."]
+    assert (chunks[0].text_page_start, chunks[0].text_page_end, chunks[0].start, chunks[0].end) == (3, 3, None, None)
+    assert (chunks[1].text_page_start, chunks[1].text_page_end, chunks[1].start, chunks[1].end) == (4, 4, 100, 125)
+
+
 def test_chunk_sections_alone_has_no_positions():
     chunks = chunk_sections([sec("1", "Intro", 1, paragraphs(6), pages=(2, 5))], max_chars=320, min_chars=0)
     assert all((c.page_start, c.page_end) == (2, 5) for c in chunks)

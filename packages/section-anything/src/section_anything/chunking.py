@@ -105,9 +105,10 @@ class Chunk:
     leaves out). A heading the chunk's text holds (a merged section's, or the heading of a section
     with no body) counts as printed on its heading lines. They come from `SectionTree.chunks`; they are
     None for chunks of sections passed to `chunk_sections` as plain dicts, whose text carries no
-    positions, and for a chunk none of whose text is on a line of the PDF (a heading with no line).
-    `page_start` / `page_end` do not change: for a piece of a long section they can be several pages
-    wider than `text_page_start` / `text_page_end`."""
+    positions. A chunk none of whose text is on a line of its own (the heading of a section that
+    starts on the same line as the next one) gets its sections' pages and no span (`start` / `end`
+    None). `page_start` / `page_end` do not change: for a piece of a long section they can be several
+    pages wider than `text_page_start` / `text_page_end`."""
 
     text: str
     heading_path: list[str] = field(default_factory=list)
@@ -392,8 +393,11 @@ def _chunk(secs: list[dict[str, Any]], bodies: list[str], *, max_chars: int, min
         his = [r.hi for r in runs]
         for n, (piece, at, shown, stop) in enumerate(pieces):
             chunk = Chunk(piece, path, k, n, page_start, page_end)
-            if runs:
-                chunk.text_page_start, chunk.text_page_end, chunk.start, chunk.end = _place(runs, his, at, stop)
+            if placed is not None:
+                first, last, chunk.start, chunk.end = _place(runs, his, at, stop)
+                if first is None:  # none of its text is on a line (a heading whose section has no line of its own)
+                    first, last = page_start, page_end
+                chunk.text_page_start, chunk.text_page_end = first, last
             if lead_in and n:
                 chunk.lead_in = _lead_in(text, at, max(b for b in bounds if b <= at), piece[:shown])
             if mine:
