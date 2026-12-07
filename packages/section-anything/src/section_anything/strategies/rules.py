@@ -1104,7 +1104,14 @@ def side_notes(ext: Extraction) -> set[int]:
     """References printed smaller beside a bare structural label, on its row and to its right: a UK
     Act sets the section that brings a schedule in next to the schedule's label ("SCHEDULE 1" ...
     "Section 5"). They belong to the label's heading block; they are neither headings nor the
-    label's title, and the heading starts at the label."""
+    label's title, and the heading starts at the label.
+
+    Worked out once per extraction (Free asks several times); each call gets its own copy."""
+    derived = getattr(ext, "derived", None)
+    return set(derived("side_notes", _side_notes)) if derived is not None else _side_notes(ext)
+
+
+def _side_notes(ext: Extraction) -> set[int]:
     skip = furniture_of(ext) | toc_of(ext).lines
     by_page: dict[int, list[Line]] = defaultdict(list)
     for ln in ext.lines:

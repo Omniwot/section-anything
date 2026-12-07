@@ -266,9 +266,10 @@ def _lines_ext(texts, per_page=40, **style):
     lines, cursor = [], 0
     for i, t in enumerate(texts):
         st = style.get("of", lambda i: {})(i)
-        lines.append(Line(i=i, page=i // per_page + 1, text=t, x0=72.0, y0=700.0 - 14 * (i % per_page), x1=400.0,
-                          y1=710.0 - 14 * (i % per_page), size=st.get("size", 10.0), bold=st.get("bold", False),
-                          start=cursor, end=cursor + len(t), italic=st.get("italic", False)))
+        row = i % per_page - (1 if st.get("beside") and i % per_page else 0)  # "beside": on the previous line's row
+        lines.append(Line(i=i, page=i // per_page + 1, text=t, x0=st.get("x0", 72.0), y0=700.0 - 14 * row,
+                          x1=st.get("x1", 400.0), y1=710.0 - 14 * row, size=st.get("size", 10.0),
+                          bold=st.get("bold", False), start=cursor, end=cursor + len(t), italic=st.get("italic", False)))
         cursor += len(t) + 1
     pages = [Page(n=k, width=612.0, height=792.0, origin_x=0.0, origin_y=0.0, rotation=0, has_text=True)
              for k in range(1, (len(texts) - 1) // per_page + 2)]
@@ -289,3 +290,44 @@ def test_page_number_runs_unchanged():
                 texts.append(" ".join(rng.choice(["word", "Text", "of", "the", "4", "iv", "..."]) for _ in range(rng.randint(1, 12))))
         ext = _lines_ext(texts)
         assert _page_number_runs(ext) == _page_number_runs_before(ext)
+
+
+def _act_like_texts(rng: random.Random) -> tuple[list[str], dict]:
+    """Lines of a made-up Act or manual: labels with references beside them, numbered and bold headings, contents
+    entries, body text."""
+    texts, style = [], {}
+    for _ in range(rng.randint(150, 400)):
+        r = rng.random()
+        if r < 0.06:
+            texts.append(rng.choice(["SCHEDULE 1", "PART 2", "Chapter 3", "§ 4", "Article 5", "ANNEX II"]))
+            style[len(texts) - 1] = {"size": 11.0, "bold": rng.random() < 0.5, "x1": 160.0}
+            if rng.random() < 0.5:
+                texts.append(f"Section {rng.randint(1, 40)}")  # a reference printed beside the label
+                style[len(texts) - 1] = {"size": 8.0, "x0": 420.0, "x1": 480.0, "beside": True}
+        elif r < 0.15:
+            texts.append(f"{rng.randint(1, 9)}.{rng.randint(1, 9)} {rng.choice(['Scope', 'Methods', 'Results', 'Notes'])}")
+            style[len(texts) - 1] = {"size": rng.choice([10.0, 12.0]), "bold": rng.random() < 0.7}
+        elif r < 0.2:
+            texts.append(f"{rng.choice(['Introduction', 'Scope', 'Index'])} {'.' * rng.randint(2, 8)} {rng.randint(1, 300)}")
+        else:
+            texts.append(" ".join(rng.choice(["the", "text", "of", "Act", "4", "applies", "to", "(a)", "and"])
+                                  for _ in range(rng.randint(3, 16))))
+    return texts, style
+
+
+def test_side_notes_are_worked_out_once_and_unchanged():
+    from section_anything.strategies import rules
+
+    found = 0
+    for seed in range(12):
+        rng = random.Random(seed)
+        texts, style = _act_like_texts(rng)
+        fresh = lambda texts=texts, style=style: _lines_ext(texts, per_page=30, of=lambda i: style.get(i, {}))  # noqa: E731
+        ext = fresh()
+        side = rules.side_notes(ext)
+        assert side == rules._side_notes(fresh())
+        found += len(side)
+        side.add(-1)  # a caller's changes stay with its copy
+        assert -1 not in rules.side_notes(ext)
+    assert found  # the made-up documents do have side notes
+
