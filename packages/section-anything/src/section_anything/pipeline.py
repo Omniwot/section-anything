@@ -102,6 +102,16 @@ def _assign(raw: list[RawSection], ext: Extraction, loc: Locator, toc: Toc) -> t
     cands = [_candidates(r, ext, loc, toc) for r in raw]
     dropped = {"toc": 0, "duplicate": 0, "unanchored": 0}
     claimed: list[int] = []
+    # Offsets within 3 of a claimed one, while every claimed offset is an int: then "more than 3 from every claimed
+    # offset" is one lookup instead of a scan of all of them (thousands of sections made that quadratic).
+    blocked: set[int] = set()
+    ints = True
+
+    def unclaimed(s: int) -> bool:
+        if ints and type(s) is int:
+            return s not in blocked
+        return all(abs(s - c) > 3 for c in claimed)
+
     placed = []
     for i in sorted(range(len(raw)), key=lambda k: (len(cands[k]) or 10**9, k)):
         if not cands[i]:
@@ -111,11 +121,15 @@ def _assign(raw: list[RawSection], ext: Extraction, loc: Locator, toc: Toc) -> t
         if not free:
             dropped["toc"] += 1
             continue
-        pick = next(((s, f) for s, f in free if all(abs(s - c) > 3 for c in claimed)), None)
+        pick = next(((s, f) for s, f in free if unclaimed(s)), None)
         if pick is None:
             dropped["duplicate"] += 1
             continue
         claimed.append(pick[0])
+        if type(pick[0]) is int:
+            blocked.update(range(pick[0] - 3, pick[0] + 4))
+        else:
+            ints = False
         placed.append((pick[0], raw[i], list(pick[1]) + list(raw[i].flags)))
     placed.sort(key=lambda t: t[0])
     return placed, dropped

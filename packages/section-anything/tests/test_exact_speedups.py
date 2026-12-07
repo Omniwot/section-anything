@@ -551,3 +551,26 @@ def test_furniture_unchanged():
         assert got == before(mk())
         marked += len(got)
     assert marked
+
+
+OLD_ASSIGN = 'def _assign(raw: list[RawSection], ext: Extraction, loc: Locator, toc: Toc) -> tuple[list, dict]:\n    """Give each proposal one start offset no other proposal holds."""\n    cands = [_candidates(r, ext, loc, toc) for r in raw]\n    dropped = {"toc": 0, "duplicate": 0, "unanchored": 0}\n    claimed: list[int] = []\n    placed = []\n    for i in sorted(range(len(raw)), key=lambda k: (len(cands[k]) or 10**9, k)):\n        if not cands[i]:\n            dropped["unanchored"] += 1  # nothing to anchor on: drop rather than guess\n            continue\n        free = [(s, f) for s, f in cands[i] if not toc.contains(s)]\n        if not free:\n            dropped["toc"] += 1\n            continue\n        pick = next(((s, f) for s, f in free if all(abs(s - c) > 3 for c in claimed)), None)\n        if pick is None:\n            dropped["duplicate"] += 1\n            continue\n        claimed.append(pick[0])\n        placed.append((pick[0], raw[i], list(pick[1]) + list(raw[i].flags)))\n    placed.sort(key=lambda t: t[0])\n    return placed, dropped\n'
+
+
+def test_assign_unchanged():
+    from section_anything import pipeline
+    from section_anything.markers import Locator
+    from section_anything.strategies.base import RawSection
+    from section_anything.structure import toc_of
+
+    before = _old(pipeline, OLD_ASSIGN, "_assign")
+    rng = random.Random(6)
+    for _ in range(40):
+        texts = [rng.choice(["Scope", "Scope of work", "1 Scope", "Methods", "Results", "Notes", "Contents",
+                             "Scope ..... 4", "Methods ..... 7"]) + rng.choice(["", " a", " b"]) for _ in range(rng.randint(20, 120))]
+        ext = _lines_ext(texts, per_page=25)
+        loc, toc = Locator(ext.text), toc_of(ext)
+        raw = [RawSection(title=t, level=rng.randint(1, 3), start_marker=rng.choice([t, t[:4], "", "Nothing here"]),
+                          start_line=rng.choice([None, rng.randrange(len(texts))]))
+               for t in rng.choices(texts, k=rng.randint(1, 60))]
+        got, want = pipeline._assign(raw, ext, loc, toc), before(raw, ext, loc, toc)
+        assert got == want
