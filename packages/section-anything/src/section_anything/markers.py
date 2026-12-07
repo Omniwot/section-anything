@@ -11,11 +11,16 @@ section boundary lands on the exact original character.
 
 The map is an ``array('i')`` (4 bytes per character) rather than a list of ints (about 36 bytes
 per character), so a 500-page document's locator stays in the tens of megabytes.
+
+`canon` keeps its results for short strings (`CANON_CACHE_SIZE` strings of up to `CANON_CACHE_MAX_LEN`
+characters): the structure step asks for the same lines' canonical form several times over (name indexes,
+running heads, contents entries, the outline check).
 """
 
 from __future__ import annotations
 
 import bisect
+import functools
 from array import array
 from dataclasses import dataclass
 
@@ -23,6 +28,10 @@ from rapidfuzz import fuzz
 
 LIGATURES = {"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl"}
 FUZZY_MIN = 85.0
+# `canon`'s cache: at most this many strings, each at most this long (a few megabytes for typical lines). Longer
+# strings (section windows, whole texts) are worked out each time.
+CANON_CACHE_SIZE = 65_536
+CANON_CACHE_MAX_LEN = 200
 
 
 def _canon(text: str) -> tuple[str, array]:
@@ -52,8 +61,16 @@ def _canon(text: str) -> tuple[str, array]:
     return "".join(out), origin
 
 
-def canon(text: str) -> str:
+@functools.lru_cache(maxsize=CANON_CACHE_SIZE)
+def _canon_cached(text: str) -> str:
     return _canon(text)[0]
+
+
+def canon(text: str) -> str:
+    """The canonical form of `text` (`_canon` without its map back to the original)."""
+    if type(text) is not str or len(text) > CANON_CACHE_MAX_LEN:
+        return _canon(text)[0]
+    return _canon_cached(text)
 
 
 @dataclass
