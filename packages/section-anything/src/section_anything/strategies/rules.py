@@ -808,7 +808,17 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
     ("Australian entity means:"), a definition's header line with its category at the right ("[Function]",
     `_reference_entries`), and a term over its indented definition (`_term_entries`); a cover page's lines below its
     title (`_cover_lines`); lines that go on from a paragraph in their own type (`_paragraph_line`); and numbered
-    paragraphs in body type (`_numbered_paragraph`)."""
+    paragraphs in body type (`_numbered_paragraph`).
+
+    Worked out once per extraction and mode (Free's rules and its possible misses both ask); each call gets its own
+    list."""
+    derived = getattr(ext, "derived", None)
+    if derived is None:
+        return _candidates(ext, loose)
+    return list(derived("candidates_loose" if loose else "candidates", lambda e: _candidates(e, loose)))
+
+
+def _candidates(ext: Extraction, loose: bool) -> list[tuple[Line, str]]:
     body = ext.body_size()
     furniture = furniture_of(ext)
     toc = toc_of(ext).lines

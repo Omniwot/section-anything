@@ -331,3 +331,19 @@ def test_side_notes_are_worked_out_once_and_unchanged():
         assert -1 not in rules.side_notes(ext)
     assert found  # the made-up documents do have side notes
 
+
+
+def test_candidates_are_worked_out_once_and_unchanged():
+    from section_anything.strategies import rules
+
+    for seed in range(12):
+        rng = random.Random(seed)
+        texts, style = _act_like_texts(rng)
+        fresh = lambda texts=texts, style=style: _lines_ext(texts, per_page=30, of=lambda i: style.get(i, {}))  # noqa: E731
+        ext = fresh()
+        for loose in (False, True):
+            got = rules.candidates(ext, loose=loose)
+            again = rules.candidates(ext, loose=loose)
+            want = rules._candidates(fresh(), loose=loose)
+            assert [(ln.i, num) for ln, num in got] == [(ln.i, num) for ln, num in want]
+            assert got == again and got is not again
