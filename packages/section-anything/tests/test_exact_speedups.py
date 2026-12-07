@@ -190,3 +190,30 @@ def test_save_of_unusual_values_is_as_before(tmp_path):
             assert "dataclass" in str(e)
         else:
             raise AssertionError("a record that is not a dataclass was written")
+
+
+def _every_code_point() -> list[str]:
+    return [chr(c) for c in range(0x110000)]
+
+
+def test_fast_canon_equals_the_character_loop_on_every_code_point():
+    from section_anything.markers import _canon_text
+
+    chars = _every_code_point()
+    # Each character alone between letters, and next to itself; then after a line-break hyphen of both kinds.
+    for text in (" ".join(f"a{c}b" for c in chars), "".join(c + c for c in chars),
+                 " ".join(f"x-\n{c}" for c in chars), " ".join(f"x\xad\n{c}y" for c in chars)):
+        assert _canon_text(text) == _canon(text)[0]
+    for c in chars:
+        if len(c.casefold()) != 1 or c in markers.LIGATURES:  # the characters that fold to more than one
+            for text in (c, c + "a", "a" + c, f"-\n{c}", c * 3):
+                assert canon(text) == _canon(text)[0], repr(text)
+
+
+def test_fast_canon_equals_the_character_loop_on_mixed_text():
+    from section_anything.markers import _canon_text
+
+    for text in _strings(11, 20000, longest=60) + ["", "-", "\n", "-\n", "-\na", "a-\n", "a-\nb-\nc", "-\n-\nx", "x-\n\n-\ny",
+                                                  "ﬁ-\nnal", "İstanbul", "MASSE ß ẞ", "x_y", "a\xad\nb"]:
+        assert _canon_text(text) == _canon(text)[0], repr(text)
+        assert canon(text) == _canon(text)[0], repr(text)

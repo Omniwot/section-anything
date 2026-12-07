@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import bisect
 import functools
+import re
 from array import array
 from dataclasses import dataclass
 
@@ -61,16 +62,35 @@ def _canon(text: str) -> tuple[str, array]:
     return "".join(out), origin
 
 
-@functools.lru_cache(maxsize=CANON_CACHE_SIZE)
-def _canon_cached(text: str) -> str:
-    return _canon(text)[0]
+_LIGATURE_TABLE = str.maketrans(LIGATURES)
+# Runs of letters and digits: `[^\W_]` matches exactly the characters `str.isalnum` accepts (`\w` is those and "_").
+_ALNUM_RUN = re.compile(r"[^\W_]+")
+# A hyphen or soft hyphen ending a line, with the character after the line break.
+_LINE_BREAK = re.compile(r"[-\xad]\n(?=(.))", re.S)
+
+
+def _joined_break(m: re.Match[str]) -> str:
+    """`_canon`'s rule: a line-break hyphen before a lowercase letter goes with the break; any other stays."""
+    return "" if m.group(1).islower() else m.group(0)
+
+
+def _canon_text(text: str) -> str:
+    """`_canon(text)[0]` for a string, without the map: line-break hyphens joined, ligatures spelled out, case-folded
+    (folding is per character, so the whole string folds as its characters do), runs of letters and digits joined by
+    single spaces."""
+    if "\n" in text:
+        text = _LINE_BREAK.sub(_joined_break, text)
+    return " ".join(_ALNUM_RUN.findall(text.translate(_LIGATURE_TABLE).casefold()))
+
+
+_canon_cached = functools.lru_cache(maxsize=CANON_CACHE_SIZE)(_canon_text)
 
 
 def canon(text: str) -> str:
     """The canonical form of `text` (`_canon` without its map back to the original)."""
-    if type(text) is not str or len(text) > CANON_CACHE_MAX_LEN:
+    if type(text) is not str:
         return _canon(text)[0]
-    return _canon_cached(text)
+    return _canon_cached(text) if len(text) <= CANON_CACHE_MAX_LEN else _canon_text(text)
 
 
 @dataclass
