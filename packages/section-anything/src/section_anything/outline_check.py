@@ -206,8 +206,10 @@ def listed_by_sequence(body: list[dict], matched: dict[int, OutlineItem], ext: E
     for j, bm in enumerate(marks):
         if id(bm) in section_of or not _variants(bm.title):
             continue
-        before = next((m for m in reversed(marks[:j]) if m.level <= bm.level), None)
-        after = next((m for m in marks[j + 1:] if m.level <= bm.level), None)
+        # The nearest bookmark at the same or a higher level on each side, by index (a copy of the outline on each
+        # side for every unmatched bookmark made thousands of bookmarks quadratic).
+        before = next((marks[i] for i in range(j - 1, -1, -1) if marks[i].level <= bm.level), None)
+        after = next((marks[i] for i in range(j + 1, len(marks)) if marks[i].level <= bm.level), None)
         if (before is None or after is None or before.level != bm.level or after.level != bm.level
                 or id(before) not in section_of or id(after) not in section_of):
             continue

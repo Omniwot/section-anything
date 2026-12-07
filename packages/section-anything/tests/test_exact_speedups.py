@@ -637,3 +637,27 @@ def test_zone_key_unchanged():
     texts = ["".join(rng.choice(alphabet) for _ in range(rng.randint(0, 8))) for _ in range(50_000)]
     for t in texts + ["12 | Annual report", "Part 3A Preliminary", "Section 16A", "CHAPTER 4. OPTIMIZATION OF X 12"]:
         assert structure._zone_key(t) == before(t), repr(t)
+
+
+OLD_LISTED_BY_SEQUENCE = 'def listed_by_sequence(body: list[dict], matched: dict[int, OutlineItem], ext: Extraction) -> set[int]:\n    """Indexes (into ``body``) of numbered sections that a bookmark with a different title lists, shown by the\n    outline\'s own numbering.\n\n    A bookmark\'s title can differ from the printed heading beyond matching (a citation key in place of "[25]", a\n    formula written out), and a bookmark without a section number frees no number. Such a bookmark that matched no\n    section still has a place in the outline: between the bookmark before it and the bookmark after it at its own\n    level, with no bookmark of a higher level in between. When those two matched sections numbered N-1 and N+1 in\n    one sequence ("II." and "IV.", "2.3" and "2.5", "B" and "D") and exactly one unmatched section between them, on\n    the bookmark\'s page or the next, is numbered N, that section is the bookmark\'s."""\n    marks = ext.outline\n    section_of = {id(bm): k for k, bm in matched.items()}\n    numbers = [_ordinals(section_number(heading_text(s))) for s in body]\n    out: set[int] = set()\n    for j, bm in enumerate(marks):\n        if id(bm) in section_of or not _variants(bm.title):\n            continue\n        before = next((m for m in reversed(marks[:j]) if m.level <= bm.level), None)\n        after = next((m for m in marks[j + 1:] if m.level <= bm.level), None)\n        if (before is None or after is None or before.level != bm.level or after.level != bm.level\n                or id(before) not in section_of or id(after) not in section_of):\n            continue\n        a, b = section_of[id(before)], section_of[id(after)]\n        fits = []\n        for k in range(a + 1, b):\n            if k in matched or int(body[k].get("page_start") or 0) not in (bm.page, bm.page + 1):\n                continue\n            for kind, (head, n) in numbers[k].items():\n                if numbers[a].get(kind) == (head, n - 1) and numbers[b].get(kind) == (head, n + 1):\n                    fits.append(k)\n                    break\n        if len(fits) == 1:\n            out.add(fits[0])\n    return out\n'
+
+
+def test_listed_by_sequence_unchanged():
+    from section_anything import outline_check
+    from section_anything.extract import OutlineItem
+
+    before = _old(outline_check, OLD_LISTED_BY_SEQUENCE, "listed_by_sequence")
+    rng = random.Random(44)
+    listed = 0
+    for _ in range(300):
+        n = rng.randint(1, 40)
+        body = [{"number": f"{k}.", "title": rng.choice(["Scope", "Methods", "Load", "[25]"]), "page_start": k,
+                 "flags": []} for k in range(1, n + 1)]
+        ext = _lines_ext(["x"] * (n + 2), per_page=1)
+        ext.outline = [OutlineItem(level=rng.choice([1, 2, 2, 3]), title=rng.choice([f"{k}. {b['title']}", "Formula x", "Load"]),
+                                   page=k + rng.choice([0, 0, 1])) for k, b in enumerate(body, 1)]
+        matched = {k: ext.outline[k] for k in range(n) if rng.random() < 0.6}
+        got = outline_check.listed_by_sequence(body, matched, ext)
+        assert got == before(body, matched, ext)
+        listed += len(got)
+    assert listed
