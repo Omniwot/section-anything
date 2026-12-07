@@ -212,9 +212,11 @@ def _titled_runs(ext: Extraction, gap: float) -> list[list[int]]:
 def _despaced(text: str) -> str:
     """A letter-spaced line read as its words ("I n h a l t s ü b e r s i c h t", "K a p i t e l 4")."""
     t = text.strip()
-    tokens = t.split()
-    if len(tokens) >= 4 and all(len(x) == 1 for x in tokens):
-        t = re.sub(r"(?<=[^\W\d_]) (?=[^\W\d_])", "", t)
+    # Four or more one-character words take at least 7 characters, the second a space: most lines are not split.
+    if len(t) >= 7 and t[1].isspace():
+        tokens = t.split()
+        if len(tokens) >= 4 and all(len(x) == 1 for x in tokens):
+            t = re.sub(r"(?<=[^\W\d_]) (?=[^\W\d_])", "", t)
     return t
 
 
@@ -230,6 +232,7 @@ OPEN_TITLE = re.compile(
 # The titles of the lists that often follow a contents list on its pages; they are not entries.
 LIST_TITLE = re.compile(r"^(list of [a-z ]{3,30}|tables|figures|abbreviations|acronyms|appendices)\s*:?$", re.I)
 LEADERS = re.compile(r"(?:[.·…:_]\s?){3,}")
+TRAILING_PAGE = re.compile(r"\s+\d{1,4}\s*$")  # a contents entry's page number at the end of its line
 LEADER_ONLY = re.compile(r"^[\s.·…:_\-–]*\d*[\s.·…:_\-–]*$")
 OPEN_RUN_MIN_ENTRIES = 4
 OPEN_RUN_MIN_LATER = 3  # entries whose text the body prints again after the list
@@ -249,7 +252,7 @@ ENTRY_LABEL = re.compile(
 def _entry_key(text: str) -> str:
     """An entry's words without its label or number, leaders and page number, in canonical form."""
     t = LEADERS.split(_despaced(text))[0]
-    t = re.sub(r"\s+\d{1,4}\s*$", "", t)
+    t = TRAILING_PAGE.sub("", t)
     m = ENTRY_LABEL.match(t)
     rest = t[m.end():] if m else t
     return canon(rest if rest.strip() else t).replace(" ", "")

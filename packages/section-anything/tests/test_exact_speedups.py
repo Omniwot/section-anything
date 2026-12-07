@@ -574,3 +574,30 @@ def test_assign_unchanged():
                for t in rng.choices(texts, k=rng.randint(1, 60))]
         got, want = pipeline._assign(raw, ext, loc, toc), before(raw, ext, loc, toc)
         assert got == want
+
+
+OLD_LABEL_TEXT = 'def _label_text(text: str) -> str:\n    """The line\'s text with letter spacing removed ("T e i l 1" -> "Teil 1") and without an amendment mark\n    run into it ("[F76SCHEDULE 4A" -> "SCHEDULE 4A"), for label matching."""\n    t = AMENDMENT_MARK.sub("", text.strip())\n    tokens = t.split()\n    if len(tokens) >= 4 and all(len(x) == 1 for x in tokens):\n        t = re.sub(r"(?<=[^\\W\\d_]) (?=[^\\W\\d_])", "", t)\n    return t\n'
+
+OLD_DESPACED = 'def _despaced(text: str) -> str:\n    """A letter-spaced line read as its words ("I n h a l t s ü b e r s i c h t", "K a p i t e l 4")."""\n    t = text.strip()\n    tokens = t.split()\n    if len(tokens) >= 4 and all(len(x) == 1 for x in tokens):\n        t = re.sub(r"(?<=[^\\W\\d_]) (?=[^\\W\\d_])", "", t)\n    return t\n'
+
+OLD_ENTRY_KEY = 'def _entry_key(text: str) -> str:\n    """An entry\'s words without its label or number, leaders and page number, in canonical form."""\n    t = LEADERS.split(_despaced(text))[0]\n    t = re.sub(r"\\s+\\d{1,4}\\s*$", "", t)\n    m = ENTRY_LABEL.match(t)\n    rest = t[m.end():] if m else t\n    return canon(rest if rest.strip() else t).replace(" ", "")\n'
+
+
+def test_label_text_despaced_and_entry_key_unchanged():
+    from section_anything import structure
+    from section_anything.strategies import rules
+
+    old_label = _old(rules, OLD_LABEL_TEXT, "_label_text")
+    old_despaced = _old(structure, OLD_DESPACED, "_despaced")
+    space = dict(vars(structure))
+    exec(compile(OLD_DESPACED + OLD_ENTRY_KEY, "<old _entry_key>", "exec"), space)  # noqa: S102
+    old_entry = space["_entry_key"]
+    rng = random.Random(12)
+    alphabet = list("TeilKAPITEL14 .\t") + ["\xa0", "\u2003", "[F", "[F76", "§", "...", " 12", "x", "ö"]
+    texts = ["".join(rng.choice(alphabet) for _ in range(rng.randint(0, 16))) for _ in range(100_000)]
+    texts += ["T e i l 1", " K a p i t e l 4 ", "a b c", "a b c d", "a\xa0b c d", "[F76SCHEDULE 4A", "[F64Human Trafficking",
+              "[F1 x", "PART 2 ..... 14", "Scope 4", "I n h a l t s ü b e r s i c h t"]
+    for t in texts:
+        assert rules._label_text(t) == old_label(t), repr(t)
+        assert structure._despaced(t) == old_despaced(t), repr(t)
+        assert structure._entry_key(t) == old_entry(t), repr(t)

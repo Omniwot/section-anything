@@ -1030,10 +1030,14 @@ AMENDMENT_MARK = re.compile(r"^\[F\d+(?=[A-Z][A-Za-z])")
 def _label_text(text: str) -> str:
     """The line's text with letter spacing removed ("T e i l 1" -> "Teil 1") and without an amendment mark
     run into it ("[F76SCHEDULE 4A" -> "SCHEDULE 4A"), for label matching."""
-    t = AMENDMENT_MARK.sub("", text.strip())
-    tokens = t.split()
-    if len(tokens) >= 4 and all(len(x) == 1 for x in tokens):
-        t = re.sub(r"(?<=[^\W\d_]) (?=[^\W\d_])", "", t)
+    t = text.strip()
+    if t.startswith("[F"):  # the mark is anchored at the start
+        t = AMENDMENT_MARK.sub("", t)
+    # Four or more one-character words take at least 7 characters, the second a space: most lines are not split.
+    if len(t) >= 7 and t[1].isspace():
+        tokens = t.split()
+        if len(tokens) >= 4 and all(len(x) == 1 for x in tokens):
+            t = re.sub(r"(?<=[^\W\d_]) (?=[^\W\d_])", "", t)
     return t
 
 
