@@ -817,7 +817,8 @@ def _stands_alone(ext: Extraction, ln: Line, skip: set[int], body: float) -> boo
                 and max(o.x0 - ln.x1, ln.x0 - o.x1) < ln.size):
             return False  # shares its row
     block, after = [ln], None
-    for nx in lines[ln.i + 1:]:
+    for j in range(ln.i + 1, len(lines)):  # no slice: a long document can hold many such lines
+        nx = lines[j]
         if nx.i in skip:
             continue
         if (nx.page == ln.page and _same_type(nx, ln) and 0 < block[-1].y0 - nx.y0 <= 1.6 * max(ln.size, 1.0)
