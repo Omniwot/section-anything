@@ -476,8 +476,29 @@ def _italic_by_descriptor(rsrcmgr) -> set[str]:
     return found
 
 
+# The font-name tests are kept per name: a page sets thousands of characters in a few fonts. The descriptor's italic
+# set fills as fonts load, so it is read each time, not kept.
+FONT_NAME_CACHE = 4096
+
+
+@functools.lru_cache(maxsize=FONT_NAME_CACHE)
+def _bold_name(fontname: str) -> bool:
+    return bool(BOLD_FONT.search(fontname))
+
+
+@functools.lru_cache(maxsize=FONT_NAME_CACHE)
+def _italic_name(fontname: str) -> bool:
+    return bool(ITALIC_FONT.search(fontname.split("+")[-1]))
+
+
+def _is_bold(fontname: str) -> bool:
+    """`BOLD_FONT` in the font's name. A name that is not a string (a damaged font descriptor) is tested uncached."""
+    return _bold_name(fontname) if type(fontname) is str else bool(BOLD_FONT.search(fontname))
+
+
 def _is_italic(fontname: str, by_descriptor: set[str]) -> bool:
-    return fontname in by_descriptor or bool(ITALIC_FONT.search(fontname.split("+")[-1]))
+    return fontname in by_descriptor or (
+        _italic_name(fontname) if type(fontname) is str else bool(ITALIC_FONT.search(fontname.split("+")[-1])))
 
 
 def _tagged(pdf) -> bool:
@@ -610,7 +631,7 @@ def extract(
                         continue
                     chars = [c for c in tl if isinstance(c, LTChar)]
                     size = round(statistics.median(c.size for c in chars), 1) if chars else 0.0
-                    bold = bool(chars) and sum(bool(BOLD_FONT.search(c.fontname)) for c in chars) * 2 > len(chars)
+                    bold = bool(chars) and sum(_is_bold(c.fontname) for c in chars) * 2 > len(chars)
                     italic = bool(chars) and sum(_is_italic(c.fontname, italic_fonts) for c in chars) * 2 > len(chars)
                     kind = _line_artifact(chars) if tagged else None
                     if kind is not None:
