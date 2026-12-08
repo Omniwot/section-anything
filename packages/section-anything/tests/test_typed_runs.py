@@ -2,7 +2,8 @@
 label ("II.", "A.", "3.") counts as a heading in small, italic or under-size bold type when it stands alone over body
 text and continues a numbering run spread through the text. Papers set their sections in small capitals ("II. RELATED
 WORK" at 8 pt under a 10 pt body) and their subsections in italics at the body size ("A. Datasets"); the strict rule
-counted neither. Footnotes, references, numbered lists and a run kept to a few pages of a long document stay out."""
+counted neither. Footnotes, references, numbered lists and a run kept to a few pages of a long document stay out, and
+so do a book's running heads (research finding F302)."""
 
 from __future__ import annotations
 
@@ -138,3 +139,118 @@ def test_running_heads_that_copy_a_larger_heading_stay_out():
     ext = _ext(pages)
     assert not _typed_runs(ext)
     assert {"1 Introduction", "2 Methods", "3 Results", "4 Discussion"} <= _texts(ext)
+
+
+# Books set a running head in small italics at the top of each page: a section's label and title on one line ("B. Second
+# Topic") over the pages after the section's heading, whose label and title the book sets apart ("B." and "Second Topic"
+# on one row), so no line copies the running head in a larger size. Such a head stands alone over body text and its
+# labels run on from page to page like a heading's (research finding F302).
+HEAD_Y, TOP, PITCH_B = 700.0, 672.0, 13.0  # a book page: running head, top of the text block, line pitch
+
+
+def _book(pages: list[dict]) -> Extraction:
+    """One dict per page: "head" (running head text or None, and "head_dy" to move it up or down), "rows" (text, size,
+    bold, italic, x0 of each piece on the row: pieces of one row share a baseline), from the top of the text block."""
+    lines, cursor = [], 0
+    for n, page in enumerate(pages, start=1):
+        placed = []
+        if page.get("head"):
+            placed.append([(page["head"], 9.0, False, True, 140.0, HEAD_Y + page.get("head_dy", 0.0))])
+        y = TOP
+        for row in page["rows"]:
+            placed.append([(t, size, bold, italic, x0, y) for t, size, bold, italic, x0 in row])
+            y -= PITCH_B * (2 if row[0][1] != 10.5 or row[0][3] else 1)
+        for row in placed:
+            for t, size, bold, italic, x0, yy in row:
+                lines.append(Line(i=len(lines), page=n, text=t, x0=x0, y0=yy, x1=x0 + 0.45 * size * len(t),
+                                  y1=yy + size, size=size, bold=bold, start=cursor, end=cursor + len(t), italic=italic))
+                cursor += len(t) + 1
+    out = [Page(n=n, width=595, height=842, origin_x=0, origin_y=0, rotation=0, has_text=True)
+           for n in range(1, len(pages) + 1)]
+    return Extraction(out, lines, "\n".join(ln.text for ln in lines))
+
+
+def _prose(n: int, first: str | None = None, last_ends: bool = True) -> list[list[tuple]]:
+    """`n` lines of body text at 10.5 pt; `first` replaces the first line (a sentence carried over from the page
+    before); the last line ends mid-sentence unless `last_ends`."""
+    rows = [[(BODY.format(_words(next(_LINE))), 10.5, False, False, 140.0)] for _ in range(n)]
+    if first is not None:
+        rows[0] = [(first, 10.5, False, False, 140.0)]
+    if not last_ends:
+        rows[-1] = [(f"and the account of the {_words(next(_LINE))} goes on past the foot of this page into the", 10.5,
+                     False, False, 140.0)]
+    return rows
+
+
+def _split(label: str, title: str, size: float = 10.5, italic: bool = True) -> list[tuple]:
+    """A heading whose label and title stand apart on one row ("B." and "Second Topic")."""
+    return [(label, size, False, italic, 140.0), (title, size, False, italic, 162.0)]
+
+
+CARRIED = "next page, where the sentence about the {} ends and the text goes on with more of the same."  # lower case
+TOPICS = ("Opening Topic", "Second Topic", "Third Topic", "Fourth Topic", "Fifth Topic", "Sixth Topic")
+
+
+def _running_head_book(carry: bool, head_dy: float = 0.0, repeat: bool = False) -> Extraction:
+    """Twelve pages: a part heading, then six lettered sections, each opening on an odd page and running on to the next
+    page under a running head that prints its label and title on one line. `carry`: the page break falls inside a
+    sentence. `head_dy`: each running head sits that much higher than the one before (no common place). `repeat`: the
+    part's own running head ("II. Second Part") heads the pages between."""
+    pages = []
+    for k, topic in enumerate(TOPICS):
+        label = "ABCDEF"[k]
+        rows = [*_prose(2)]
+        if k == 0:
+            rows = [[*_split("II.", "Second Part", 12.0, False)], *_prose(3)]
+        rows += [_split(f"{label}.", topic), *_prose(14, last_ends=not carry)]
+        pages.append({"head": "II. Second Part" if (repeat and k) else None, "rows": rows,
+                      "head_dy": (2 * k) * head_dy})
+        pages.append({"head": f"{label}. {topic}", "head_dy": (2 * k + 1) * head_dy,
+                      "rows": _prose(18, first=CARRIED.format(_words(next(_LINE))) if carry else None)})
+    return _book(pages)
+
+
+HEADS = {f"{'ABCDEF'[k]}. {t}" for k, t in enumerate(TOPICS)}
+
+
+def test_running_heads_over_split_headings_stay_out():
+    # The running heads sit at the top of each page in one place (the part's own over every other page), and the page
+    # break falls inside a sentence.
+    ext = _running_head_book(carry=True, repeat=True)
+    assert not HEADS & {ext.lines[i].text for i in _typed_runs(ext)}
+    assert not HEADS & _texts(ext)
+
+
+def test_a_line_inside_a_sentence_carried_over_a_page_break_is_no_heading():
+    # Each running head sits at its own height (no common place), so only the sentence that runs on across it from
+    # the page before tells it from a heading.
+    ext = _running_head_book(carry=True, head_dy=3.0)
+    assert not HEADS & {ext.lines[i].text for i in _typed_runs(ext)}
+
+
+def test_running_heads_in_one_place_at_the_page_top_stay_out():
+    # Each page opens a new paragraph under the running head, and each head is printed once: the place it stands in,
+    # the top of the page where lines of its type stand on many pages, tells it from a heading.
+    ext = _running_head_book(carry=False)
+    assert not HEADS & {ext.lines[i].text for i in _typed_runs(ext)}
+
+
+def test_a_line_printed_on_two_or_more_pages_joins_no_run():
+    # Short italic lines over body text, lettered in order, but each printed on two pages (a box set again further on):
+    # a line that repeats like a running head joins no run.
+    names = ("A. Safety Notice", "B. Handling", "C. Storage")
+    pages = [[*_body(6), *_italic(name), *_body(6)] for name in names] + [[*_body(14)] for _ in range(3)]
+    pages += [[*_body(6), *_italic(name), *_body(6)] for name in names]
+    ext = _ext(pages)
+    assert not set(names) & {ext.lines[i].text for i in _typed_runs(ext)}
+
+
+def test_headings_that_open_a_few_pages_still_count():
+    # A short paper whose sections each open at the top of a page: the same type at the same height on a few pages is
+    # no running head's place.
+    pages = [[*_small_caps(name), *_body(14)] for name in ("I. INTRODUCTION", "II. METHOD", "III. RESULTS",
+                                                           "IV. DISCUSSION")]
+    pages[1] += [*_italic("A. Model"), *_body(5)]
+    pages[2] += [*_italic("B. Training"), *_body(5)]
+    texts = _texts(_ext(pages))
+    assert {"I. INTRODUCTION", "II. METHOD", "III. RESULTS", "IV. DISCUSSION"} <= texts

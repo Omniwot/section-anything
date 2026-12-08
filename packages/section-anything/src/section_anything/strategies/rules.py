@@ -782,6 +782,12 @@ RUN_SPREAD = 0.1  # share of the document's pages a run's headings span, at leas
 RUN_SET_OFF = 1.4  # body sizes from the baseline of the line above, at least, unless the line opens a column or page
 RUN_AFTER_BODY = 0.6  # pt: the line after the title is set at the body size, within this
 RUN_WORDS_ONLY = re.compile(r"[^\W_]+")
+RUN_LETTER = re.compile(r"[^\W\d_]")
+# A running head's place (`_in_head_place`): lines of its type stand at its height at the top of this many other pages,
+# and of this share of the document's pages, at least. A book's running heads fill most of its pages in one place; a
+# paper opens three or four of its sections at the top of a page.
+RUN_HEAD_PAGES = 5
+RUN_HEAD_SHARE = 0.2
 
 
 def _run_key(text: str) -> str:
@@ -802,20 +808,20 @@ def _same_type(a: Line, b: Line) -> bool:
     return abs(a.size - b.size) <= 0.3 and a.bold == b.bold and a.italic == b.italic
 
 
-def _stands_alone(ext: Extraction, ln: Line, skip: set[int], body: float) -> bool:
-    """`ln` stands alone as a heading over body text (`_typed_runs`): it has its row to itself; its title runs on over
-    at most two more lines in its type and does not end like a sentence; the line after the title is on its page, set
-    below it, in another type and at the body size (a footnote's or a reference's next line is small type like it, a
-    table's rows are, and a footnote at a column's foot is followed by the top of the next column); and it is set off
-    from the line above by more than a line of body text, unless it opens a column or a page (a list item sits at the
-    line pitch)."""
+def _stands_alone(ext: Extraction, ln: Line, skip: set[int], body: float) -> Line | None:
+    """The line after `ln`'s title when `ln` stands alone as a heading over body text (`_typed_runs`), else None: it
+    has its row to itself; its title runs on over at most two more lines in its type and does not end like a sentence;
+    the line after the title is on its page, set below it, in another type and at the body size (a footnote's or a
+    reference's next line is small type like it, a table's rows are, and a footnote at a column's foot is followed by
+    the top of the next column); and it is set off from the line above by more than a line of body text, unless it
+    opens a column or a page (a list item sits at the line pitch)."""
     lines = ext.lines
     for o in lines[max(0, ln.i - 8): ln.i + 9]:
         if o is ln or o.page != ln.page or o.i in skip:
             continue
         if (min(o.y1, ln.y1) - max(o.y0, ln.y0) > 0.5 * min(o.y1 - o.y0, ln.y1 - ln.y0)
                 and max(o.x0 - ln.x1, ln.x0 - o.x1) < ln.size):
-            return False  # shares its row
+            return None  # shares its row
     block, after = [ln], None
     for j in range(ln.i + 1, len(lines)):  # no slice: a long document can hold many such lines
         nx = lines[j]
@@ -825,16 +831,83 @@ def _stands_alone(ext: Extraction, ln: Line, skip: set[int], body: float) -> boo
                 and not RUN_LABEL.match(nx.text.strip())):
             block.append(nx)
             if len(block) > WRAPPED_MAX:
-                return False  # a paragraph in its type
+                return None  # a paragraph in its type
             continue
         after = nx
         break
     last = block[-1]
     if (re.search(r"[.,;:]$", last.text.rstrip()) or after is None or after.page != ln.page or _same_type(after, ln)
             or after.y1 > last.y0 + 0.5 * last.size or abs(after.size - body) > RUN_AFTER_BODY):
-        return False
+        return None
     above = next((lines[k] for k in range(ln.i - 1, max(-1, ln.i - 6), -1) if k not in skip), None)
-    return above is None or above.page != ln.page or above.y0 - ln.y0 <= 0 or above.y0 - ln.y0 >= RUN_SET_OFF * body
+    if above is None or above.page != ln.page or above.y0 - ln.y0 <= 0 or above.y0 - ln.y0 >= RUN_SET_OFF * body:
+        return after
+    return None
+
+
+def _ends_sentence(text: str) -> bool:
+    """`text` ends a sentence: its last mark, footnote marks and closing quotes or brackets aside, is ".", "!" or "?"."""
+    t = re.sub(r"[\d*†‡¹²³⁴⁵⁶⁷⁸⁹⁰]+$", "", text.rstrip()).rstrip(" \"'”’)]}»")
+    return t.endswith((".", "!", "?"))
+
+
+def _sentence_spans(ext: Extraction, ln: Line, after: Line, body: float) -> bool:
+    """A sentence runs on across `ln` from the page before (`_typed_runs`): the line after its title starts in lower
+    case, and the last line of running text before it (body size, regular weight, two words or more, not on its row:
+    footnotes, captions and page numbers aside) is on an earlier page and ends mid-sentence. A running head at the top
+    of a page stands there when the page breaks inside a sentence ("the importance of ..." under it); a heading never
+    does. Inside a page a heading stands in a sentence's way only where the reading order of columns, figures or
+    formulas puts it there, so the test asks for the page break."""
+    m = RUN_LETTER.search(after.text)
+    if m is None or m.start() > 3 or not m.group(0).islower():
+        return False
+    for k in range(ln.i - 1, max(-1, ln.i - 120), -1):
+        o = ext.lines[k]
+        if o.page < ln.page - 1:
+            return False
+        t = o.text.strip()
+        if abs(o.size - body) > 0.6 or o.bold or not RUN_LETTER.search(t) or len(t.split()) < 2:
+            continue
+        if o.page == ln.page and min(o.y1, ln.y1) - max(o.y0, ln.y0) > 0:
+            continue  # on its row
+        return o.page < ln.page and not _ends_sentence(o.text)
+    return False
+
+
+def _page_heads(ext: Extraction) -> dict[int, list[Line]]:
+    """Per page, the lines at its top: as high as its highest line with a letter or digit, within half their own size.
+    Every line counts: the furniture marks are not read (they also mark repeated body text)."""
+
+    def make(ext: Extraction) -> dict[int, list[Line]]:
+        pages = {p.n: p for p in ext.pages}
+        top: dict[int, float] = {}
+        for o in ext.lines:
+            if o.page in pages and re.search(r"[^\W_]", o.text):
+                y = o.y0 - pages[o.page].origin_y
+                top[o.page] = max(top.get(o.page, y), y)
+        out: dict[int, list[Line]] = defaultdict(list)
+        for o in ext.lines:
+            if o.page in pages:
+                y = o.y0 - pages[o.page].origin_y
+                if y >= top.get(o.page, y) - 0.5 * o.size:
+                    out[o.page].append(o)
+        return dict(out)
+
+    return ext.derived("page_heads", make)
+
+
+def _in_head_place(ext: Extraction, ln: Line) -> bool:
+    """`ln` stands where a running head stands (`_typed_runs`): at the top of its page (`_page_heads`), with lines of
+    its type (size within 0.3 pt, weight, slant) at its height (within 1 pt) at the top of `RUN_HEAD_PAGES` other pages
+    or more, and of a `RUN_HEAD_SHARE` of the document's pages at least."""
+    heads = _page_heads(ext)
+    if not any(o is ln for o in heads.get(ln.page, ())):
+        return False
+    origin = {p.n: p.origin_y for p in ext.pages}
+    y = ln.y0 - origin[ln.page]
+    others = {n for n, row in heads.items()
+              if n != ln.page and any(_same_type(o, ln) and abs(o.y0 - origin[n] - y) <= 1.0 for o in row)}
+    return len(others) >= RUN_HEAD_PAGES and len(others) >= RUN_HEAD_SHARE * len(ext.pages)
 
 
 def _typed_runs(ext: Extraction) -> set[int]:
@@ -851,7 +924,14 @@ def _typed_runs(ext: Extraction) -> set[int]:
     Numbered list items and steps run on, sit at the line pitch, or keep their run to one place; footnotes and
     references are followed by more small type, or by the top of the next column; a run kept to a few pages of a long
     document (an annex's own numbering, a list) is not the document's numbering; and a line whose number and title
-    another line prints 1 pt larger or more (`RUNNING_HEAD_SMALLER`) is a running head copying that heading."""
+    another line prints 1 pt larger or more (`RUNNING_HEAD_SMALLER`) is a running head copying that heading.
+
+    A book's running head prints a section's label and title on one line in small or italic type at the top of a
+    page, and copies no larger line when the heading itself is split ("B." beside "Second Topic") or longer (research
+    finding F302). Three more checks keep such lines out, none of them reading the furniture marks: a line across
+    which a sentence runs on from the page before (`_sentence_spans`) is no heading; a line whose number and title are
+    printed on two pages or more repeats like a running head and joins no run; and neither does a line that stands
+    where a running head stands (`_in_head_place`)."""
 
     def make(ext: Extraction) -> set[int]:
         body = ext.body_size()
@@ -877,23 +957,30 @@ def _typed_runs(ext: Extraction) -> set[int]:
                     forms.append(("roman", value))
                 if len(num) == 1:
                     forms.append(("letter", ord(num) - ord("A") + 1))
-            if not forms or not _stands_alone(ext, ln, skip, body):
+            after = _stands_alone(ext, ln, skip, body) if forms else None
+            if after is None or _sentence_spans(ext, ln, after, body):
                 continue
             found += [(ln, form, value) for form, value in forms]
         if not found:
             return set()
         # A line whose number and title (case and punctuation aside) another line prints 1 pt larger or more is a copy
         # of that heading: a running head ("3. HINDSIGHT CRITICS" in small capitals over the pages of "3 Hindsight
-        # Critics").
+        # Critics"). A line whose number and title are printed on two pages or more (any line, any type) repeats like
+        # a running head.
         keys = {ln.i: _run_key(ln.text) for ln, _, _ in found}
         wanted = set(keys.values())
         largest: dict[str, float] = {}
+        printed_on: dict[str, set[int]] = defaultdict(set)
         for o in ext.lines:
-            if o.i not in skip and (k := _run_key(o.text)) in wanted:
-                largest[k] = max(largest.get(k, 0.0), o.size)
+            if (k := _run_key(o.text)) in wanted:
+                printed_on[k].add(o.page)
+                if o.i not in skip:
+                    largest[k] = max(largest.get(k, 0.0), o.size)
+        head_place = {ln.i: _in_head_place(ext, ln) for ln, _, _ in found}
         groups: dict[tuple[str, float, bool, bool], list[tuple[int, int]]] = defaultdict(list)
         for ln, form, value in found:
-            if largest.get(keys[ln.i], 0.0) < ln.size + RUNNING_HEAD_SMALLER:
+            k = keys[ln.i]
+            if largest.get(k, 0.0) < ln.size + RUNNING_HEAD_SMALLER and len(printed_on[k]) < 2 and not head_place[ln.i]:
                 groups[(form, round(ln.size * 2) / 2, ln.bold, ln.italic)].append((ln.i, value))
         out: set[int] = set()
         for members in groups.values():
