@@ -306,11 +306,13 @@ def _free_previous(ext: Extraction, free: list[dict], windows: list[tuple[int, i
 # Characters per prompt token the gate counts a call's hold with: denser than the cap check's own (llm.py: 3.0, and
 # 1.5 for Claude), so that a provider counting more prompt tokens than the cap check expects cannot make calls let
 # in together spend past the cap (each attempt's own reservation is sized at the cap check's ratio; with several
-# attempts in flight their shortfalls would add up). Measured on these tagged prompts (llm.py 58-68): gpt-6-luna
-# 2.39 (one document); Claude 1.52 to 2.76 over 200 documents. 2.0 and 1.2 leave about 16% and 21% below the
-# densest measured, the same margin as the sample-tuning gate. Every non-ASCII character counts as one token (text in
-# many scripts runs at about a token a character), which covers the ⟨H+n⟩ and ⟨B⟩ tags too.
-GATE_CHARS_PER_TOKEN = {"openai": 2.0, "anthropic": 1.2}
+# attempts in flight their shortfalls would add up). OpenAI-style models: 2.0, about 16% below gpt-6-luna's measured
+# 2.39. Claude: the densest ratio the library has measured on these prompts is 1.52 (llm.py 58-68); 1.3 keeps about
+# 14% of margin below it and keeps a full 120,000-character window's hold under Claude Haiku 5.5's 100,000-token
+# price step, where 1.2 would price every such hold at the long-prompt rate and, at the default $0.50 cap, let only
+# one window in at a time (switching parallel reading off). Non-ASCII characters still count as one token each
+# (text in many scripts runs at about a token a character; the ⟨H+n⟩ and ⟨B⟩ tags are non-ASCII too).
+GATE_CHARS_PER_TOKEN = {"openai": 2.0, "anthropic": 1.3}
 
 
 def _gate_chars(text: str, cpt: float) -> float:

@@ -657,7 +657,55 @@ def test_the_hold_counts_denser_than_the_cap_check_and_non_ascii_as_tokens():
     assert one("⟨" * 2000) == pytest.approx(2000 / 1e6)  # one token each
     claude, _, _ = _context(1.0, {"claude-x": {"input": 1.0, "output": 0.0}})
     claude.model = "claude-x"
-    assert llm_text._call_hold(claude, "a" * 1200) / 2 == pytest.approx(1000 / 1e6)  # 1.2 for Claude
+    assert llm_text._call_hold(claude, "a" * 1300) / 2 == pytest.approx(1000 / 1e6)  # 1.3 for Claude
+
+
+def test_full_claude_windows_stay_under_the_price_step_and_go_in_together_at_the_default_cap():
+    # Made-up document of 120,000-character windows (tagged heading lines, so non-ASCII tags count as tokens), Claude
+    # Haiku 5.5's own price table: a full window's hold is priced below its 100,000-token step, and at the default
+    # $0.50 cap the gate lets at least 7 such calls in together (with 1.2 it would be 1: the long-prompt price).
+    s = Settings(api_key="sk-ant-made-up")
+    rows = []  # pages of about 3,000 characters, as the real documents' (a window ends at a page break)
+    for n in range(1, 4501):
+        page = 1 + (n - 1) // 12
+        rows += [(f"{n} Topic number {n}", 12.0, True, page), (BODY, 10.0, False, page), (BODY, 10.0, False, page)]
+    ext = _lines(rows, 36)
+    rows = llm_text._tagged(ext)
+    windows = llm_text._windows(ext, rows, LlmTextStrategy.window_chars)[:8]
+    assert len(windows) == 8
+    system = llm_text._system(llm_text.TEXT_SYSTEM, s)
+    prev = "PREVIOUS SECTIONS (most recent last):\n" + "L1 12 Topic number 12\n" * 8
+    prompts = [f"{system}\n\n{prev}\nDOCUMENT SLICE (lines {a}–{b - 1} of {len(rows)}):\n" + "\n".join(rows[a:b])
+               for a, b in windows]
+    assert min(map(len, prompts)) >= 120_000
+    price = s.price_for("claude-haiku-5-5")
+    assert price.long_prompt_tokens == 100_000
+    usage = llm.Usage()
+    ctx = Context(model="claude-haiku-5-5", usage=usage, cost_cap_usd=0.50, settings=s)
+    for p in prompts:
+        tokens = llm_text._gate_chars(p, 1.3) / 1.3
+        assert tokens < price.long_prompt_tokens
+        assert llm_text._call_hold(ctx, p) == pytest.approx(2 * llm._worst_cost(price, llm_text._gate_chars(p, 1.3),
+                                                                                usage, llm.MAX_OUTPUT_TOKENS, 1.3))
+        assert llm_text._call_hold(ctx, p) < 0.06  # short-prompt price; the long-prompt one is about $0.26
+
+    async def admitted() -> int:
+        gate = llm_text._Gate(8, usage, 0.50)
+        release = asyncio.Event()
+
+        async def call(k: int, p: str) -> None:
+            async with gate.slot((k, 1), llm_text._call_hold(ctx, p)):
+                await release.wait()
+
+        tasks = [asyncio.ensure_future(call(k, p)) for k, p in enumerate(prompts)]
+        for _ in range(5):
+            await asyncio.sleep(0)
+        n = gate.running
+        release.set()
+        await asyncio.gather(*tasks)
+        return n
+
+    assert asyncio.run(admitted()) >= 7
 
 
 # ── Cancelling and cleanup ──────────────────────────────────────────────────
