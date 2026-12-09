@@ -579,6 +579,48 @@ def test_openai_server_error_waits_then_succeeds(openai_client, waits):
     assert out.answer == "ok" and len(fake.requests) == 2 and waits == [1.0]
 
 
+class Hanging(Scripted):
+    """Scripted, but once its queued errors are used up each request waits until cancelled."""
+
+    async def _scripted(self, **kwargs):
+        if not self.outcomes:
+            self.requests.append(kwargs)
+            await asyncio.sleep(10**6)
+        return await Scripted._scripted(self, **kwargs)
+
+
+@needs_sdk
+@pytest.mark.parametrize("model", [HAIKU, "gpt-6-luna"])
+def test_a_cancelled_attempt_is_recorded_as_cancelled(claude, monkeypatch, waits, model):
+    # A cancel from the caller (for example a failed tuning job cancelling its later writer calls) used to leave
+    # the record's error empty. It now says "cancelled" in the existing `error` field (no new key: the backend
+    # stores each record as LlmCall(**entry)), status still "error". The real failure before it keeps its text.
+    if model == HAIKU:
+        settings, failed = S, "InternalServerError HTTP 500"
+        bodies = claude(error(500, "api_error"), stream(_events('{"answer": "ok"}')[0], FOREVER))
+    else:
+        settings, failed = Settings(api_key="k"), "InternalServerError HTTP 502"
+        fake = Hanging(openai_error(openai.InternalServerError, 502))
+        monkeypatch.setattr(llm, "_client", lambda model, s: fake)
+        bodies = fake.requests
+    records: list[dict] = []
+    usage = llm.Usage(sink=_sink(records))
+
+    async def go():
+        task = asyncio.ensure_future(llm.structured(model=model, system="sys", user="made-up text", schema=Out,
+                                                    usage=usage, cost_cap_usd=1.0, step="t", settings=settings))
+        await asyncio.sleep(5)  # past the 1 s wait after the server error, inside the second attempt
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    run(go())
+    assert len(bodies) == 2 and waits == [1.0]
+    assert [(r["status"], r["error"]) for r in records] == [("error", failed), ("error", llm.CANCELLED)]
+    assert records[1].keys() == records[0].keys()
+    assert usage.reserved_usd == 0 and usage.in_flight == 0
+
+
 def _length_error():
     usage = SimpleNamespace(prompt_tokens=1000, completion_tokens=32_000, prompt_tokens_details=None,
                             completion_tokens_details=None)

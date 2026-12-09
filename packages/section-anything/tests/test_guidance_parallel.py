@@ -563,7 +563,7 @@ def test_a_later_failure_does_not_drop_a_cancelled_calls_log_entry(monkeypatch, 
     log: list[tuple[str, int, str]] = []
 
     async def sink(entry):
-        if entry["step"].startswith("write sheet 4/") and entry["status"] == "error" and entry["error"] is None:
+        if entry["step"].startswith("write sheet 4/") and entry["status"] == "error" and entry["error"] == llm.CANCELLED:
             state["in_record"].set()
             await asyncio.sleep(0.02)  # an audit log written to a database
         log.append((entry["step"], entry["attempt"], entry["status"]))

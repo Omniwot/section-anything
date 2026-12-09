@@ -238,6 +238,11 @@ class StreamStalled(Exception):
     """A Claude stream sent no data at all (no event, no ping) for `llm_stall_seconds`. The message is ours."""
 
 
+# The call record's `error` for an attempt stopped by the caller's cancel (status "error"); before, such
+# records had no error text. A deadline or stall cut is a timeout error, not a cancel.
+CANCELLED = "cancelled"
+
+
 def describe_error(exc: BaseException) -> str:
     """Error text safe to log or store: type, HTTP status and error code, never prompt or output
     text (provider and validation messages can quote either)."""
@@ -805,6 +810,9 @@ async def structured(
                 entry["error"] = describe_error(exc)
                 logger.warning("sectioning model call attempt %s failed: %s", attempt, entry["error"])
                 again = retries.after(exc, _openai_sdk(), stats)
+            except asyncio.CancelledError:  # stopped by the caller (for example a failed job's later calls)
+                entry["error"] = CANCELLED
+                raise
             finally:
                 usage.end(hold)
                 entry["latency_ms"] = int((time.monotonic() - t0) * 1000)
@@ -930,6 +938,9 @@ async def _structured_anthropic(
                 entry["error"] = describe_error(exc)
                 logger.warning("sectioning model call attempt %s failed: %s", attempt, entry["error"])
                 again = retries.after(exc, _anthropic_sdk(), stats)
+            except asyncio.CancelledError:  # stopped by the caller (for example a failed job's later calls)
+                entry["error"] = CANCELLED
+                raise
             finally:
                 usage.end(hold)
                 entry["latency_ms"] = int((time.monotonic() - t0) * 1000)
@@ -974,6 +985,9 @@ async def _structured_browser(
             last = exc
             entry["error"] = describe_error(exc)
             logger.warning("browser model attempt %s failed: %s", attempt, entry["error"])
+        except asyncio.CancelledError:
+            entry["error"] = CANCELLED
+            raise
         finally:
             entry["latency_ms"] = int((time.monotonic() - t0) * 1000)
             await usage.record(entry)
