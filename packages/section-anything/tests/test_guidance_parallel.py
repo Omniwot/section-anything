@@ -181,8 +181,9 @@ def test_the_overlap_gate_counts_every_attempt():
     s = Settings(api_key="k", prices=PRICE)
     usage = llm.Usage()
     prompts = ["x" * 3_000] * 4
-    one = llm._worst_cost(s.price_for("m"), len(g.WRITER_SYSTEM) + 2 + 3_000, usage, llm.MAX_OUTPUT_TOKENS,
-                          g.GATE_CHARS_PER_TOKEN["openai"])
+    cpt = g.GATE_CHARS_PER_TOKEN["openai"]
+    one = llm._worst_cost(s.price_for("m"), g._gate_chars(f"{g.WRITER_SYSTEM}\n\n{prompts[0]}", cpt), usage,
+                          llm.MAX_OUTPUT_TOKENS, cpt)
     assert g._writer_pool("m", s, usage, one * 8 + 1e-9, prompts, None) == 4
     assert g._writer_pool("m", s, usage, one * 8 - 1e-6, prompts, None) == 1  # 4 calls fit once, not twice
     assert g._writer_pool("m", s, usage, 100.0, prompts, 2) == 2
@@ -307,12 +308,13 @@ def test_a_custom_base_url_writes_one_call_at_a_time(monkeypatch, samples):
 
 
 class CapModel:
-    """Bills each prompt at `ratio` characters per token (denser than the cap check's 3.0) and every answer at
-    the full output limit it was sent; a writer call's first attempt is cut off at that limit, its second
-    answers. Records (part, attempt, output limit) per request."""
+    """Bills each prompt's ASCII characters at `ratio` characters per token (denser than the cap check's 3.0) and
+    each other character as one token (with `wide`, else at `ratio` too), and every answer at the full output
+    limit it was sent; a writer call's first attempt is cut off at that limit, its second answers. Records
+    (part, attempt, output limit) per request."""
 
-    def __init__(self, ratio: float) -> None:
-        self.ratio, self.sent, self.tries = ratio, [], {}
+    def __init__(self, ratio: float, wide: bool = False) -> None:
+        self.ratio, self.wide, self.sent, self.tries = ratio, wide, [], {}
         self.in_flight = self.max_in_flight = 0
 
     def client(self, _model, _settings):
@@ -330,7 +332,9 @@ class CapModel:
             finally:
                 self.in_flight -= 1
             cut = part > 0 and self.tries[part] == 1
-            usage = SimpleNamespace(prompt_tokens=math.ceil((len(system) + 2 + len(user)) / self.ratio),
+            text = f"{system}\n\n{user}"
+            n_wide = len(text) - len(text.encode("ascii", "ignore")) if self.wide else 0
+            usage = SimpleNamespace(prompt_tokens=math.ceil((len(text) - n_wide) / self.ratio + n_wide),
                                     completion_tokens=kw["max_completion_tokens"], prompt_tokens_details=None,
                                     completion_tokens_details=None)
             msg = SimpleNamespace(refusal=None, parsed=None if cut else g.Sheet(sheet=f"- rule from part {part}"))
@@ -343,8 +347,8 @@ class CapModel:
         return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(parse=parse)), close=close)
 
 
-def _cap_run(monkeypatch, samples, cap: float, writers):
-    model = CapModel(2.39)  # gpt-6-luna's measured ratio on these prompts (llm.py 47-48)
+def _cap_run(monkeypatch, samples, cap: float, writers, ratio: float = 2.39, wide: bool = False):
+    model = CapModel(ratio, wide)  # default: gpt-6-luna's measured ratio on these prompts (llm.py 47-48)
     monkeypatch.setattr(llm, "_client", model.client)
     usage = llm.Usage()
     try:
@@ -355,11 +359,12 @@ def _cap_run(monkeypatch, samples, cap: float, writers):
     return sorted(model.sent), out, usage.cost_usd, model.max_in_flight
 
 
-def _boundary(samples_exts, cpt: float) -> float:
+def _boundary(samples_exts, cpt: float, model: str | None = None) -> float:
+    """The cap at which the gate starts to allow overlap, prompts counted at `cpt` as the gate counts them."""
     s = Settings(api_key="sk-test")
     prompts = g._write_prompts(g._calls(samples_exts), len(samples_exts))
-    price = s.price_for(s.standard_model)
-    chars = [len(g.WRITER_SYSTEM) + 2 + len(u) for u in prompts] * g.ATTEMPTS
+    price = s.price_for(model or s.standard_model)
+    chars = [g._gate_chars(f"{g.WRITER_SYSTEM}\n\n{u}", cpt) for u in prompts] * g.ATTEMPTS
     return sum(llm._worst_cost(price, n, llm.Usage(), llm.MAX_OUTPUT_TOKENS, cpt) for n in chars)
 
 
@@ -757,3 +762,53 @@ def test_the_same_stream_twice_is_read_as_one_at_a_time(monkeypatch, samples):
         out[parallel] = (result, reads)
     assert out[True] == out[False]
     assert out[False][1][0] == len(pdf)  # the first sample got every byte
+
+
+# ── text in other scripts: the gate counts each non-ASCII character as a token ──
+
+HAN = "示例文本资料内容说明"  # made-up filler in Chinese characters ("sample text, material, content, notes")
+
+
+def _han_doc(pages: int, per_page: int = 12) -> Extraction:
+    ext = _doc(pages, per_page)
+    lines = [Line(i=ln.i, page=ln.page, text=ln.text if ln.bold else (HAN * 9)[:len(ln.text)], x0=ln.x0, y0=ln.y0,
+                  x1=ln.x1, y1=ln.y1, size=ln.size, bold=ln.bold, start=ln.start, end=ln.end) for ln in ext.lines]
+    return Extraction(ext.pages, lines, "\n".join(ln.text for ln in lines))
+
+
+def test_non_latin_prompts_fall_back_to_one_at_a_time_where_the_old_gate_overlapped(monkeypatch, samples):
+    """Made-up samples whose body lines are Chinese characters, each billed as one token (ASCII at 2.39). Just above
+    where a gate counting 2.0 characters per token for every character would let the calls overlap, the gate
+    that counts each non-ASCII character as a token keeps them one at a time, and both paths match."""
+    docs = {"a": _han_doc(6), "b": _han_doc(6)}
+    monkeypatch.setattr(g, "extract_pdf", lambda pdf, settings=None: docs[pdf])
+    exts = list(docs.values())
+    s = Settings(api_key="sk-test")
+    prompts = g._write_prompts(g._calls(exts), len(exts))
+    cpt = g.GATE_CHARS_PER_TOKEN["openai"]
+    price = s.price_for(s.standard_model)
+    plain = sum(llm._worst_cost(price, len(g.WRITER_SYSTEM) + 2 + len(u), llm.Usage(), llm.MAX_OUTPUT_TOKENS, cpt)
+                for u in prompts) * g.ATTEMPTS  # every character at 2.0 per token, as at 69f07be
+    gate = _boundary(exts, cpt)
+    assert len(prompts) == 4 and gate > plain
+    cap = (plain + gate) / 2
+    # Counted as at 69f07be, the calls would overlap here and get other output limits than one at a time.
+    counted = g._gate_chars
+    g._gate_chars = lambda text, cpt: len(text)
+    try:
+        assert g._writer_pool(s.standard_model, s, llm.Usage(), cap, prompts, None) == 4
+        old = (_cap_run(monkeypatch, samples, cap, 1, wide=True), _cap_run(monkeypatch, samples, cap, None, wide=True))
+    finally:
+        g._gate_chars = counted
+    assert old[1][3] > 1 and old[0][0] != old[1][0]
+    assert g._writer_pool(s.standard_model, s, llm.Usage(), cap, prompts, None) == 1
+    serial = _cap_run(monkeypatch, samples, cap, 1, wide=True)
+    parallel = _cap_run(monkeypatch, samples, cap, None, wide=True)
+    assert parallel[3] == 1 and parallel[:2] == serial[:2]
+    assert parallel[2] == pytest.approx(serial[2], rel=1e-12, abs=1e-15)
+    # From the gate up they overlap, and still match with every non-ASCII character billed as one token.
+    for cap in (gate, gate * 1.01):
+        serial = _cap_run(monkeypatch, samples, cap, 1, wide=True)
+        parallel = _cap_run(monkeypatch, samples, cap, None, wide=True)
+        assert parallel[3] > 1 and parallel[:2] == serial[:2], cap
+        assert parallel[2] == pytest.approx(serial[2], rel=1e-12, abs=1e-15)

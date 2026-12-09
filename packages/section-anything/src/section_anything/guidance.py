@@ -18,9 +18,10 @@ every call is checked against the cap again before it starts. The writer calls (
 90,000 characters of the samples) do not depend on each other, so they run at the same time, at most
 `WRITERS_MAX` at once, but only when every one of them could run all its attempts at its full output
 limit within the cap, with each prompt counted at a denser ratio of characters per token than the cap
-check itself uses (`GATE_CHARS_PER_TOKEN`). Then each call is sent what it would be sent one at a time
-and none is refused that the one-at-a-time path would allow, as long as the provider counts no prompt
-denser than that ratio. Otherwise, and for local or browser models or a custom `base_url` (a self-hosted
+check itself uses (`GATE_CHARS_PER_TOKEN`) and each non-ASCII character as one token. Then each call is
+sent what it would be sent one at a time and none is refused that the one-at-a-time path would allow, as
+long as the provider counts no ASCII text denser than that ratio and no non-ASCII character as more than
+one token. Otherwise, and for local or browser models or a custom `base_url` (a self-hosted
 server often answers one request at a time), they run one at a time. Their partial sheets are merged
 in sample order either way. The merge, shorten and rewrite calls depend on what came before and run one
 at a time.
@@ -76,6 +77,8 @@ ATTEMPTS = 2  # `llm.structured`'s attempts per call: the overlap check counts e
 # (one document); Claude 1.52 to 2.76 over 200 documents, 1.86 on the same one. 2.0 and 1.2 leave about 16%
 # and 21% below the densest measured.
 GATE_CHARS_PER_TOKEN = {"openai": 2.0, "anthropic": 1.2}
+# Those measurements are English. Text in Chinese, Japanese, Korean and many other scripts runs at about one
+# token per character or more, so the gate counts every non-ASCII character as a token of its own.
 READS_MAX = 2  # samples read at the same time with `parallel_reads` (each read runs a PDF worker process)
 # Longest wait for cancelled calls to clean up (release their reservation, write their call-log entry, close
 # their client) before an error or the caller's cancel is raised. A healthy close or audit write takes
@@ -383,18 +386,27 @@ def _custom_endpoint(model: str, s: Settings) -> bool:
     return s.base_url_for(model).rstrip("/") not in (OPENAI_BASE_URL, ANTHROPIC_BASE_URL)
 
 
+def _gate_chars(text: str, cpt: float) -> float:
+    """`text`'s length as the overlap check counts it at `cpt` characters per token: each non-ASCII character
+    counts as `cpt` characters, that is as a whole token."""
+    wide = len(text) - len(text.encode("ascii", "ignore"))
+    return len(text) + wide * (cpt - 1)
+
+
 def _writer_pool(model: str, s: Settings, usage: Usage, cap: float, prompts: list[str], wanted: int | None) -> int:
     """How many writer calls may run at once: `wanted` (default: one per call, at most `WRITERS_MAX`), but 1
     for local and browser models and for a custom `base_url` (such servers often answer one request at a
     time, and a queued request would use up its own deadline), and 1 unless all the calls, each with all its
     attempts, could run at their full output limit within the cap, prompts counted at
-    `GATE_CHARS_PER_TOKEN`.
+    `GATE_CHARS_PER_TOKEN` with each non-ASCII character as one token (`_gate_chars`).
 
     Why that keeps the calls identical to one at a time: if every attempt is billed no more than this
     check's worst case, then before any attempt, in either order, the money not yet spent or held covers
     that attempt's worst case, so it gets the full output limit and is not refused. The assumption left:
-    the provider counts no prompt denser than `GATE_CHARS_PER_TOKEN` (and bills output within the limit it
-    was sent). A denser count near the cap can still give a call a lower output limit than one at a time."""
+    the provider counts no ASCII text denser than `GATE_CHARS_PER_TOKEN` and no non-ASCII character as more
+    than one token (and bills output within the limit it was sent). Some tokenizers split rare characters
+    (rare scripts, emoji) into several tokens; such a prompt near the cap can still give a call a lower
+    output limit than one at a time."""
     workers = min(len(prompts), WRITERS_MAX if wanted is None else wanted)
     if workers <= 1 or model.startswith((LOCAL_PREFIX, BROWSER_PREFIX)) or _custom_endpoint(model, s):
         return 1
@@ -402,7 +414,8 @@ def _writer_pool(model: str, s: Settings, usage: Usage, cap: float, prompts: lis
     if price is None or not usage.priced:
         return workers  # no cap applies to these calls
     cpt = GATE_CHARS_PER_TOKEN["anthropic" if s.provider_for(model) == "anthropic" else "openai"]
-    chars = [len(WRITER_SYSTEM) + 2 + len(u) for u in prompts] * ATTEMPTS  # as `structured` builds the prompt
+    # As `structured` builds the prompt (system, blank line, user), counted as above.
+    chars = [_gate_chars(f"{WRITER_SYSTEM}\n\n{u}", cpt) for u in prompts] * ATTEMPTS
     worst = sum(_worst_cost(price, n, usage, MAX_OUTPUT_TOKENS, cpt) for n in chars)  # 0 for a free model
     return workers if usage.cost_usd + usage.reserved_usd + worst <= cap else 1
 
