@@ -591,6 +591,7 @@ def _threaded(batch: _Batch, workers: int, extract_limit: int) -> Iterator[Docum
             while not job.done():
                 concurrent.futures.wait([job], timeout=0.1)  # Ctrl-C still reaches the caller here
                 if not job.done() and not thread.is_alive():
+                    coro.close()  # never started, or left suspended by the dead loop: no "never awaited" warning
                     raise gone()
             if job.cancelled():  # not by us: the loop stopped and cancelled what was left
                 raise gone()
@@ -618,7 +619,7 @@ def _threaded(batch: _Batch, workers: int, extract_limit: int) -> Iterator[Docum
             pass  # nothing left to close; the error that ended the run is the one raised
         finally:
             if thread.is_alive() and loop.is_running():
-                try:
-                    asyncio.run_coroutine_threadsafe(_stop_when_settled(engine), loop)
+                try:  # the coroutine is made on the loop, so a loop that stops first leaves none unawaited
+                    loop.call_soon_threadsafe(lambda: asyncio.ensure_future(_stop_when_settled(engine)))
                 except RuntimeError:  # the loop closed meanwhile
                     pass
