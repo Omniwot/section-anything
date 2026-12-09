@@ -65,7 +65,8 @@ def test_client_gets_explicit_base_url_and_key(monkeypatch):
     llm._client("gpt-6-luna", Settings(api_key="k"))
     seen = Capture.seen
     assert seen["base_url"] == OPENAI_BASE_URL and seen["api_key"] == "k" and seen["max_retries"] == 0
-    assert seen["timeout"] == 300.0
+    # Each read may take the whole llm_timeout_seconds; opening a connection at most CONNECT_SECONDS.
+    assert seen["timeout"] == openai.Timeout(300.0, connect=llm.CONNECT_SECONDS)
     llm._client("ollama/qwen3:4b", Settings())
     assert Capture.seen["base_url"] == "http://localhost:11434/v1" and Capture.seen["api_key"] == "ollama"
 

@@ -195,8 +195,8 @@ def test_client_gets_explicit_endpoint_key_and_no_retries(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://elsewhere.example.com")
     monkeypatch.setattr(anthropic, "AsyncAnthropic", Capture)
     llm._client(HAIKU, Settings(api_key="sk-ant-k"))
-    assert Capture.seen == {"api_key": "sk-ant-k", "base_url": ANTHROPIC_BASE_URL, "timeout": 300.0,
-                            "max_retries": 0}
+    assert Capture.seen == {"api_key": "sk-ant-k", "base_url": ANTHROPIC_BASE_URL,
+                            "timeout": anthropic.Timeout(300.0, connect=llm.CONNECT_SECONDS), "max_retries": 0}
     monkeypatch.setenv("SECTIONANY_BASE_URL", "http://127.0.0.1:8788")
     llm._client(HAIKU, Settings(api_key="relay"))
     assert Capture.seen["base_url"] == "http://127.0.0.1:8788"

@@ -270,6 +270,7 @@ def _is_anthropic(model: str, settings: Settings) -> bool:
 
 
 _langfuse_warned = False
+CONNECT_SECONDS = 10.0  # opening a connection (TCP and TLS); the SDKs' own default is 5 s
 
 
 def _anthropic_client(model: str, settings: Settings):
@@ -286,7 +287,15 @@ def _anthropic_client(model: str, settings: Settings):
         logger.warning("Langfuse tracing covers OpenAI-client calls only; Claude model calls are not traced")
     # max_retries=0: our own loop retries; the SDK's hidden retries would spend past the cap.
     return AsyncAnthropic(api_key=key.get_secret_value(), base_url=settings.base_url_for(model),
-                          timeout=settings.llm_timeout_seconds, max_retries=0)
+                          timeout=_timeout(_anthropic_sdk(), settings.llm_timeout_seconds), max_retries=0)
+
+
+def _timeout(sdk: Any, seconds: float) -> Any:
+    """The clients' httpx timeout: `seconds` for each read, write and pool wait, as before, but at most
+    CONNECT_SECONDS to open a connection (a float set all four to `seconds`, so an unreachable host held an
+    attempt for its whole deadline; the SDKs' own default connect limit is 5 s)."""
+    timeout = getattr(sdk, "Timeout", None)
+    return seconds if timeout is None else timeout(seconds, connect=min(CONNECT_SECONDS, seconds))
 
 
 def _client(model: str, settings: Settings):
@@ -295,7 +304,7 @@ def _client(model: str, settings: Settings):
         from openai import AsyncOpenAI
 
         return AsyncOpenAI(base_url=settings.ollama_base_url, api_key="ollama",
-                           timeout=settings.local_timeout_seconds, max_retries=0)
+                           timeout=_timeout(_openai_sdk(), settings.local_timeout_seconds), max_retries=0)
     if _is_anthropic(model, settings):
         return _anthropic_client(model, settings)
     if settings.langfuse:
@@ -310,7 +319,7 @@ def _client(model: str, settings: Settings):
         raise ConfigError("no API key: set SECTIONANY_API_KEY or pass api_key=")
     # max_retries=0: our own loop retries; the SDK's hidden retries would spend past the cap.
     return AsyncOpenAI(api_key=key.get_secret_value(), base_url=settings.base_url,
-                       timeout=settings.llm_timeout_seconds, max_retries=0)
+                       timeout=_timeout(_openai_sdk(), settings.llm_timeout_seconds), max_retries=0)
 
 
 def _deadline_seconds(model: str, settings: Settings) -> float:
@@ -755,8 +764,16 @@ async def structured(
             stats = _attempt_stats(entry, retries)
             again = False
             try:
-                async with _deadline(retries.seconds(), _openai_sdk(), "chat/completions"):
-                    resp = await client.chat.completions.parse(**kwargs)
+                try:
+                    async with _deadline(retries.seconds(), _openai_sdk(), "chat/completions"):
+                        resp = await client.chat.completions.parse(**kwargs)
+                except getattr(_openai_sdk(), "LengthFinishReasonError", ()) as cut:
+                    # `parse` raises this itself when the answer hit the output limit, before the finish check
+                    # below can see it: count the billed answer and report a cut-off as the Claude path does, so
+                    # Standard reads the window as two halves (`llm_text._cut_off`).
+                    entry.update(usage.add(model, getattr(getattr(cut, "completion", None), "usage", None), price))
+                    entry["status"] = "invalid"
+                    raise _BadOutput(f"answer cut off at max_tokens={kwargs[max_key]}") from None
                 entry.update(usage.add(model, resp.usage, price))
                 msg = resp.choices[0].message
                 if msg.refusal:
