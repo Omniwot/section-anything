@@ -389,6 +389,7 @@ def test_a_refused_request_on_one_window_waits_and_the_run_completes(monkeypatch
         waits.append(seconds)
 
     monkeypatch.setattr(llm, "_sleep", sleep)
+    monkeypatch.setattr(llm, "_random", lambda: 0.0)  # no jitter on the server's retry-after
     refused = {"left": 2}
 
     def plan(win, reread, n):
