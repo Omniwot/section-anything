@@ -591,7 +591,8 @@ def test_with_a_total_the_requests_and_caps_are_todays(docs, quick_extract, monk
 
 
 def test_bad_worker_counts_are_refused(docs):
-    for kw in ({"workers": 0}, {"extract_workers": 0}, {"workers": 1.5}):
+    for kw in ({"workers": 0}, {"extract_workers": 0}, {"workers": 1.5}, {"workers": 17}, {"extract_workers": 5},
+               {"workers": True}):
         with pytest.raises(ConfigError, match="workers"):
             section_many(docs, **kw)
 
@@ -608,7 +609,7 @@ def test_progress_names_each_document_and_ends_at_one(docs, quick_extract, monke
         assert any(m.startswith(f"{path.name} ({k + 1} of 4): ") for _, m in seen)
 
 
-def test_cli_workers(docs, quick_extract, tmp_path, monkeypatch, capsys):
+def test_cli_workers(docs, quick_extract, tmp_path, monkeypatch, capsys, caplog):
     out1, out4 = tmp_path / "o1", tmp_path / "o4"
     assert main([*map(str, docs), "-o", str(out1), "-q"]) == 0
     assert main([*map(str, docs), "-o", str(out4), "--workers", "4", "-q"]) == 0
@@ -617,9 +618,14 @@ def test_cli_workers(docs, quick_extract, tmp_path, monkeypatch, capsys):
         assert (out4 / p.name).read_text() == p.read_text()
     assert main([str(docs[0]), "--workers", "2"]) == 2  # folder mode only
     assert main([*map(str, docs), "-o", str(out4), "--workers", "0"]) == 2
+    assert main([*map(str, docs), "-o", str(out4), "--workers", "99999999999999"]) == 2
+    assert main([*map(str, docs), "-o", str(out4), "--extract-workers", "5"]) == 2
     assert main([*map(str, docs), "-o", str(out4), "--workers", "4", "--max-usd-total", "1"]) == 0
     err = capsys.readouterr().err
-    assert "only for a folder" in err and "--workers 4: one document at a time" in err
+    assert "only for a folder" in err and "from 1 to 16" in err and "from 1 to 4" in err
+    said = [r.getMessage() for r in caplog.records if r.name == "section_anything.batch"]
+    assert said == ["workers=4: the documents run one at a time, because max_usd_total is set: each document's cap "
+                    "is what the documents before it left, known only when they finish"]
 
 
 class Dense(Tracking):
@@ -658,3 +664,171 @@ def test_configuration_error_is_raised_before_any_pdf_is_read(docs, monkeypatch)
     monkeypatch.setattr(api, "extract_pdf", lambda *_a, **_k: pytest.fail("a PDF was read"))
     with pytest.raises(ConfigError, match="needs an API key"):
         list(section_many(docs, "quick", workers=4))
+
+
+# Corrections after the independent check (9 Dec)
+
+
+def test_ignored_workers_are_reported_once_as_a_warning(docs, quick_extract, monkeypatch, caplog):
+    install(monkeypatch, Tracking())
+    list(section_many(docs, "quick", api_key="sk-test", workers=4, max_usd_total=1.0))
+    list(section_many(docs, "quick", api_key="sk-test", workers=4, base_url="http://localhost:8000/v1"))
+    list(section_many(docs, "quick", api_key="sk-test", workers=4))  # overlaps: nothing to say
+    list(section_many(docs, "quick", api_key="sk-test"))  # workers 1: nothing to say
+    said = [(r.levelname, r.getMessage()) for r in caplog.records if r.name == "section_anything.batch"]
+    assert [lvl for lvl, _ in said] == ["WARNING", "WARNING"]
+    assert "max_usd_total is set" in said[0][1] and "custom base_url" in said[1][1]
+
+
+def _outcome_in_a_thread(fn, wait_s: float = 5.0):
+    box: dict = {}
+
+    def go():
+        try:
+            box["n"] = fn()
+        except BaseException as exc:  # noqa: BLE001 - SystemExit and KeyboardInterrupt are what is checked
+            box["exc"] = repr(exc)
+
+    t = threading.Thread(target=go, daemon=True)
+    t.start()
+    t.join(wait_s)
+    return "still waiting" if t.is_alive() else box
+
+
+@pytest.mark.parametrize(("escape", "where"), [(SystemExit(3), "stage"), (KeyboardInterrupt(), "stage"),
+                                               (KeyboardInterrupt(), "page"), (SystemExit(4), "page")])
+def test_system_exit_or_keyboard_interrupt_inside_a_document_reaches_the_caller_in_order(
+        escape, where, docs, quick_extract, monkeypatch, never_retrieved):
+    """One at a time, a progress callback that raises SystemExit (sys.exit) or KeyboardInterrupt for the second
+    document gets that exception to the caller after the first result. With workers the same, not a hang."""
+    install(monkeypatch, Tracking(delay=lambda doc: 0.002))
+
+    def cb(f, m):
+        if m.startswith("beta.pdf") and (("Reading page" in m) == (where == "page")):
+            raise escape
+
+    def run(workers):
+        got = []
+        for r in section_many(docs, "quick", api_key="sk-test", workers=workers, progress=cb):
+            got.append(r.path.name)
+        return got
+
+    def collect(workers):
+        seen: list = []
+
+        def fn():
+            for r in section_many(docs, "quick", api_key="sk-test", workers=workers, progress=cb):
+                seen.append(r.path.name)
+
+        return _outcome_in_a_thread(fn), seen
+
+    one, four = collect(1), collect(4)
+    assert one == ({"exc": repr(escape)}, ["alpha.pdf"])
+    assert four == one
+    assert not [t for t in threading.enumerate() if t.name == "section-anything-batch" and t.is_alive()
+                and not t.daemon]
+
+
+def test_system_exit_inside_a_document_on_the_async_path(docs, quick_extract, monkeypatch):
+    install(monkeypatch, Tracking())
+
+    def cb(f, m):
+        if m.startswith("beta.pdf") and "Reading page" not in m:
+            raise SystemExit(5)
+
+    def collect(workers):
+        seen: list = []
+
+        async def go():
+            async for r in asection_many(docs, "quick", api_key="sk-test", workers=workers, progress=cb):
+                seen.append(r.path.name)
+
+        try:
+            asyncio.run(go())
+        except SystemExit as exc:
+            return exc.code, seen
+        return None, seen
+
+    assert collect(4) == collect(1) == (5, ["alpha.pdf"])
+
+
+def test_the_caller_never_waits_on_a_dead_loop_thread(docs, quick_extract, monkeypatch):
+    """Whatever ends the batch's loop thread (here a document that stops the loop), the waiting caller gets an
+    error at once."""
+    class Stopper(Tracking):
+        async def _parse(self, **kwargs):
+            if doc_of(kwargs["messages"][1]["content"]) == "Beta":
+                asyncio.get_running_loop().stop()
+                await asyncio.Event().wait()
+            return await super()._parse(**kwargs)
+
+    install(monkeypatch, Stopper())
+    t0 = time.monotonic()
+    out = _outcome_in_a_thread(lambda: len(list(section_many(docs, "quick", api_key="sk-test", workers=4))))
+    assert out == {"exc": "_LoopDied(\"section_many: the batch's event loop stopped unexpectedly\")"}
+    assert time.monotonic() - t0 < 2
+
+
+def test_the_callers_context_reaches_each_document(docs, quick_extract, monkeypatch):
+    import contextvars
+
+    var = contextvars.ContextVar("made_up_trace", default="none")
+    seen: dict[int, set] = {1: set(), 3: set()}
+
+    class Reading(Tracking):
+        async def _parse(self, **kwargs):
+            seen[self.workers].add(var.get())
+            return await super()._parse(**kwargs)
+
+    for workers in (1, 3):
+        fake = install(monkeypatch, Reading())
+        fake.workers = workers
+        var.set(f"trace-{workers}")
+        list(section_many(docs, "quick", api_key="sk-test", workers=workers))
+    assert seen == {1: {"trace-1"}, 3: {"trace-3"}}
+
+
+@pytest.mark.parametrize(("block_s", "expect"), [(0.55, "extra attempt"), (0.75, "fails")])
+def test_one_documents_rule_work_can_cut_anothers_call_near_its_time_limit(block_s, expect, docs, quick_extract,
+                                                                           monkeypatch):
+    """The documented limit (`section_many`, the command line's --workers help), after the independent check:
+    the documents share one loop, and Alpha's rule work (here `resolve`, held for `block_s`) stops Beta's answer
+    from being read while Beta's time limit keeps counting. llm_timeout_seconds=0.4 stands in for 300 s and
+    Beta's call takes 0.2 s. Alone Beta needs one attempt; beside Alpha it is cut at its limit and sent again
+    (an extra attempt, which a provider may bill), or, with too little of its time left, it fails."""
+    import section_anything.pipeline as pipeline
+
+    real = pipeline.resolve
+    s = Settings(llm_timeout_seconds=0.4)
+
+    def run(workers):
+        held: dict = {}
+
+        def resolve(raw, ext, *a, **k):
+            if "Alpha Field Report" in ext.text and not held:
+                held["once"] = True
+                time.sleep(block_s)  # Alpha's rules, synchronous, on the loop
+            return real(raw, ext, *a, **k)
+
+        monkeypatch.setattr(pipeline, "resolve", resolve)
+
+        class Model(Tracking):
+            async def _parse(self, **kwargs):
+                doc = doc_of(kwargs["messages"][1]["content"])
+                if doc == "Alpha":  # answers once Beta's call is in flight (one at a time it never is)
+                    for _ in range(30):
+                        if "Beta" in self.waiting:
+                            break
+                        await asyncio.sleep(0.01)
+                return await super()._parse(**kwargs)
+
+        fake = install(monkeypatch, Model(delay=lambda doc: 0.2 if doc == "Beta" else 0.0))
+        return list(section_many(docs[:2], "quick", api_key="sk-test", settings=s, workers=workers)), fake
+
+    one, f1 = run(1)
+    two, f2 = run(2)
+    assert all(r.ok for r in one) and len(f1.by_doc["Beta"]) == 1
+    if expect == "extra attempt":
+        assert two[1].ok and len(f2.by_doc["Beta"]) == 2
+    else:
+        assert not two[1].ok and isinstance(two[1].error, LlmCallFailed) and "APITimeoutError" in str(two[1].error)

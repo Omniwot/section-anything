@@ -7,9 +7,10 @@ the documents before it.
 Opt-in, `workers` above 1: several documents wait on their model calls at the same time, as tasks on
 one event loop (`_Overlap`). Only that waiting overlaps. Extraction, the memory-heavy step, still runs
 for one document at a time unless `extract_workers` is raised, and the rules run on the loop one
-document at a time. Each document runs as it would alone (its own `Usage`, its own cap, the same
-requests), and results come back in input order. Where overlap could change a result or swamp a
-server, the batch runs one at a time anyway (`_one_at_a_time`).
+document at a time. Each document starts as it would alone (its own `Usage`, its own cap, its
+options), so its requests are the same unless a call nears its time limit while another document's
+rule work holds the loop (see `section_many`), and results come back in input order. Where overlap
+could change a result or swamp a server, the batch runs one at a time anyway (`_one_at_a_time`).
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import asyncio
 import concurrent.futures
 import contextvars
 import functools
+import logging
 import os
 import threading
 from collections.abc import AsyncIterator, Callable, Iterable, Iterator
@@ -37,6 +39,15 @@ ON_ERROR = ("record", "raise")
 # and a stopped extraction's worker process is killed. A healthy cleanup takes milliseconds; a stuck one
 # (an audit sink with no timeout, a dead connection) must not hold the batch. As guidance.CLEANUP_S.
 CLEANUP_S = 5.0
+# Upper bounds. `workers`: 16 documents keep at most about 32 calls in flight (Standard reads at most two windows
+# of a document at once), about 1.4 million uncached input tokens if all start within a minute: under the
+# 2,000,000 a minute of Claude's lowest published tier (Start), and more than that gains little but 429s.
+# `extract_workers`: each extraction worker process may use up to `extract_memory_mb` (4,096 MB by default), so
+# 4 at once can already take 16 GB, a whole laptop.
+WORKERS_MAX = 16
+EXTRACT_WORKERS_MAX = 4
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -158,36 +169,45 @@ def section_many(
     `progress(fraction, message)` reports on the whole run: fraction of all documents, and a message
     naming the document. Documents run sequentially; extraction already runs in a worker process.
 
-    `workers` (default 1: one document at a time, exactly as above). Above 1, up to that many
-    documents are in flight at once, so their model calls wait together: a batch of quick or standard
-    documents takes about 1/`workers` of the time, as far as the provider's rate limits allow (a
-    refused call waits and retries; see `structured`). Each document runs exactly as it would alone
-    (the same requests, sections, cost and cap; only timings differ, as between any two runs, and with
-    them anything that depends on time, such as a retry made only while enough of a call's time limit
-    is left) and results still come in input order, each when you
-    ask for it; at most `workers` documents are between their start and your loop (so at most that
-    many trees and extracted texts are held). Errors are handled as above, the first in input order:
+    `workers` (default 1: one document at a time, exactly as above; at most `WORKERS_MAX`, 16). Above
+    1, up to that many documents are in flight at once, so their model calls wait together: a batch of
+    quick or standard documents takes about 1/`workers` of the time, as far as the provider's rate
+    limits allow (a refused call waits and retries; see `structured`). Each document starts with its
+    own budget, cap and options, as it would alone, so its requests, sections and cost are the same
+    as one at a time AS LONG AS NONE OF ITS CALLS COMES NEAR ITS TIME LIMIT (`llm_timeout_seconds`,
+    300 s by default). The documents share one event loop, and a document's rule work (Free's pass,
+    resolving the sections) runs on it without pause, for seconds on a long PDF; meanwhile no other
+    document's answer is read, but that call's time limit keeps counting. A call that would have
+    finished close to its limit can then be cut and sent again: an extra attempt, which the provider
+    may bill and which is not in `cost_usd`, and with a short `llm_timeout_seconds` (or a call cut
+    with too little of its time left for another try) the document can fail where it succeeds alone.
+    Results come in input order, each when you ask for it; at most `workers` documents are between
+    their start and your loop (so at most that many trees and extracted texts are held), and while
+    you hold the iterator without asking, up to `workers` - 1 documents after the last one handed out
+    keep running (and spending). Errors are handled as above, the first in input order (including a
+    SystemExit or KeyboardInterrupt raised inside a document, by a progress callback for example):
     with ``on_error="raise"``, a `ConfigError` or another exception, the documents after the failing
     one that had already started are cancelled (calls already sent may be billed) and the earlier ones
     are returned first. Stopping the loop (``break``, closing the iterator, Ctrl-C) cancels the
     documents in flight and waits at most `CLEANUP_S` seconds for them to close their clients; their
     work is lost. Progress messages of several documents interleave, the fraction counts documents
-    done plus the share of those in flight, and the callback may be called from another thread.
+    done plus the share of those in flight, and the callback may be called from another thread
+    (never two calls at once).
 
     Only the waiting overlaps. Extraction (the step that takes memory: a worker process per PDF) runs
-    for at most `extract_workers` documents at a time (default 1; raise it only with memory to spare;
-    with ``isolate_extraction=False`` it stays 1; it counts only with `workers` above 1), and the
-    rules run one document at a time, so in
-    free mode `workers` gains little: the next PDF's extraction runs while the rules work on the one
-    before. Documents still run one at a time, whatever `workers` says, when `max_usd_total` is set
-    (each document's cap is what the documents before it left, known only once they finish), for
-    local and browser models and a custom `base_url` (such servers often answer one request at a
-    time), and with `llm_stall_seconds` set (one document's rule work pauses the reading of another's
-    stream, which that limit could take for a stall).
+    for at most `extract_workers` documents at a time (default 1, at most `EXTRACT_WORKERS_MAX`, 4;
+    raise it only with memory to spare; with ``isolate_extraction=False`` it stays 1; it counts only
+    with `workers` above 1), and the rules run one document at a time, so in free mode `workers`
+    gains little: the next PDF's extraction runs while the rules work on the one before. Documents
+    still run one at a time, whatever `workers` says (a warning is logged once, saying why), when
+    `max_usd_total` is set (each document's cap is what the documents before it left, known only once
+    they finish), for local and browser models and a custom `base_url` (such servers often answer one
+    request at a time), and with `llm_stall_seconds` set (one document's rule work pauses the reading
+    of another's stream, which that limit would take for a stall).
     """
     batch = _Batch(pdfs, mode, max_usd_total, on_error, progress, section_kwargs)
     _check_workers(workers, extract_workers)
-    if _one_at_a_time(batch, workers) is None:
+    if _plan(batch, workers):
         return _threaded(batch, workers, _extract_limit(batch, extract_workers))
 
     def run() -> Iterator[DocumentResult]:
@@ -220,11 +240,12 @@ def asection_many(
 ) -> AsyncIterator[DocumentResult]:
     """Async form of `section_many`: ``async for result in asection_many(pdfs): ...``. Documents
     still run one at a time, or with `workers` above 1 as `section_many` says, as tasks on the
-    caller's event loop. To stop early, close the iterator (``contextlib.aclosing``) or cancel the
-    task: both cancel the documents in flight."""
+    caller's event loop (their rule work then holds your loop too, as `asection`'s does). To stop
+    early, close the iterator (``contextlib.aclosing``) or cancel the task: both cancel the documents
+    in flight."""
     batch = _Batch(pdfs, mode, max_usd_total, on_error, progress, section_kwargs)
     _check_workers(workers, extract_workers)
-    if _one_at_a_time(batch, workers) is None:
+    if _plan(batch, workers):
         return _overlapped(batch, workers, _extract_limit(batch, extract_workers))
 
     async def run() -> AsyncIterator[DocumentResult]:
@@ -248,9 +269,19 @@ def asection_many(
 
 
 def _check_workers(workers: object, extract_workers: object) -> None:
-    for name, value in (("workers", workers), ("extract_workers", extract_workers)):
-        if not isinstance(value, int) or isinstance(value, bool) or value < 1:
-            raise ConfigError(f"{name} must be a whole number, 1 or more, not {value!r}")
+    for name, value, top in (("workers", workers, WORKERS_MAX), ("extract_workers", extract_workers,
+                                                                 EXTRACT_WORKERS_MAX)):
+        if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= top:
+            raise ConfigError(f"{name} must be a whole number from 1 to {top}, not {value!r}")
+
+
+def _plan(batch: _Batch, workers: int) -> bool:
+    """Whether the batch's documents overlap. When `workers` asks for more but they cannot, say why once, as
+    a warning (the way the library reports what it does not do: see `api._extraction_warnings`)."""
+    why = _one_at_a_time(batch, workers)
+    if why:
+        logger.warning("workers=%d: the documents run one at a time, because %s", workers, why)
+    return why is None
 
 
 def _official(url: str) -> bool:
@@ -350,8 +381,10 @@ class _Overlap:
     be raised, no later document starts and the later ones running are cancelled. `close` cancels what is
     left, each task once, and waits for its cleanup at most `CLEANUP_S`."""
 
-    def __init__(self, batch: _Batch, workers: int, extract_limit: int) -> None:
+    def __init__(self, batch: _Batch, workers: int, extract_limit: int,
+                 context: contextvars.Context | None = None) -> None:
         self.batch, self.workers = batch, workers
+        self.context = context  # the sync caller's contextvars, copied into each document (asyncio.run does)
         self.extract = _Extractions(extract_limit)
         n = len(batch.paths)
         self.tasks: dict[int, asyncio.Task] = {}
@@ -382,7 +415,9 @@ class _Overlap:
             assert opts is not None  # only a total budget refuses a document unread
             if b.progress is not None:
                 opts["progress"] = self._progress(k)
-            task = asyncio.ensure_future(asection(b.paths[k], b.mode, **opts, _extract=self.extract))
+            doc = _escaping(asection(b.paths[k], b.mode, **opts, _extract=self.extract))
+            loop = asyncio.get_running_loop()
+            task = loop.create_task(doc) if self.context is None else loop.create_task(doc, context=self.context.copy())
             task.add_done_callback(functools.partial(self._finished, k))
             self.tasks[k] = task
 
@@ -429,7 +464,7 @@ class _Overlap:
             return b.success(b.paths[k], task.result(), usage)
         if isinstance(exc, SectionAnythingError):
             return b.failure(b.paths[k], exc, usage)
-        raise exc
+        raise exc  # an `_Escaped` SystemExit or KeyboardInterrupt is unwrapped by the caller's side
 
     async def close(self) -> None:
         """Cancel the documents still in flight (each once) and wait for their cleanup, at most `CLEANUP_S`.
@@ -456,26 +491,72 @@ class _Overlap:
             self.closed.set()
 
 
+class _Escaped(Exception):
+    """A SystemExit or KeyboardInterrupt raised inside a document (a progress callback calling sys.exit, for
+    example), carried as an ordinary exception: asyncio would otherwise re-raise it out of the event loop at
+    once, which on the sync path ends the batch's loop thread under a waiting caller. It is unwrapped and
+    raised to the caller at that document's turn, as one at a time."""
+
+    def __init__(self, exc: BaseException) -> None:
+        super().__init__(exc)
+        self.exc = exc
+
+
+async def _escaping(doc: Any) -> SectionTree:
+    try:
+        return await doc
+    except (SystemExit, KeyboardInterrupt) as exc:
+        raise _Escaped(exc) from None
+
+
+class _LoopDied(RuntimeError):
+    """The sync batch's event loop thread ended while the caller waited on it."""
+
+
 async def _overlapped(batch: _Batch, workers: int, extract_limit: int) -> AsyncIterator[DocumentResult]:
     """`asection_many` with documents in flight on the caller's loop."""
     engine = _Overlap(batch, workers, extract_limit)
     try:
-        while (result := await engine.next()) is not None:
-            yield result
+        while True:
+            try:
+                result = await engine.next()
+            except _Escaped as wrapped:
+                escaped = wrapped.exc
+            else:
+                if result is None:
+                    return
+                yield result
+                continue
+            raise escaped  # outside the except block: no context added, as one at a time
     finally:
         await engine.close()
 
 
-def _serve(loop: asyncio.AbstractEventLoop) -> None:
+def _serve(loop: asyncio.AbstractEventLoop, died: dict[str, BaseException]) -> None:
+    """The sync batch's loop thread. It normally stops through `_stop_when_settled`, with nothing pending. Should
+    it stop otherwise (anything that escapes the loop is kept in `died` for the caller), the tasks left are
+    cancelled and given at most `CLEANUP_S` to clean up before the loop closes."""
     asyncio.set_event_loop(loop)
     try:
         loop.run_forever()
+    except BaseException as exc:  # noqa: BLE001 - handed to the waiting caller
+        died["exc"] = exc
+    try:
+        left = [t for t in asyncio.all_tasks(loop) if not t.done()]
+        for t in left:
+            t.cancel()
+        if left:
+            loop.run_until_complete(asyncio.wait(left, timeout=CLEANUP_S))
+        for t in left:
+            t.add_done_callback(_retrieve)
+            if t.done():
+                _retrieve(t)
+        loop.run_until_complete(loop.shutdown_asyncgens())
+    except BaseException:  # noqa: BLE001, S110 - best effort; the caller already has its error
+        pass
     finally:
-        try:
-            loop.run_until_complete(loop.shutdown_asyncgens())
-        finally:
-            asyncio.set_event_loop(None)
-            loop.close()
+        asyncio.set_event_loop(None)
+        loop.close()
 
 
 async def _stop_when_settled(engine: _Overlap | None) -> None:
@@ -491,20 +572,38 @@ def _threaded(batch: _Batch, workers: int, extract_limit: int) -> Iterator[Docum
     """`section_many` with documents in flight: an event loop on a thread of its own runs them (so the
     caller's own loop, if any, is not needed and the documents go on while the caller handles a result);
     each result is fetched from it when the caller asks for one."""
+    context = contextvars.copy_context()  # the caller's, as `section`'s asyncio.run would carry it
     loop = asyncio.new_event_loop()
-    thread = threading.Thread(target=_serve, args=(loop,), name="section-anything-batch", daemon=True)
+    died: dict[str, BaseException] = {}
+    thread = threading.Thread(target=_serve, args=(loop, died), name="section-anything-batch", daemon=True)
     thread.start()
 
+    def gone() -> BaseException:
+        return died.get("exc") or _LoopDied("section_many: the batch's event loop stopped unexpectedly")
+
     def call(coro: Any) -> Any:
+        """Run `coro` on the batch's loop and wait for it; never waits on a loop thread that has ended."""
+        if not thread.is_alive():
+            coro.close()
+            raise gone()
         job = asyncio.run_coroutine_threadsafe(coro, loop)
         try:
+            while not job.done():
+                concurrent.futures.wait([job], timeout=0.1)  # Ctrl-C still reaches the caller here
+                if not job.done() and not thread.is_alive():
+                    raise gone()
+            if job.cancelled():  # not by us: the loop stopped and cancelled what was left
+                raise gone()
             return job.result()
+        except _Escaped as wrapped:
+            escaped = wrapped.exc
         except BaseException:
             job.cancel()  # Ctrl-C or a closed iterator: cancels the coroutine on the loop
             raise
+        raise escaped  # outside the except block: no context added, as one at a time
 
     async def make() -> _Overlap:
-        return _Overlap(batch, workers, extract_limit)
+        return _Overlap(batch, workers, extract_limit, context)
 
     engine: _Overlap | None = None
     try:
@@ -513,7 +612,13 @@ def _threaded(batch: _Batch, workers: int, extract_limit: int) -> Iterator[Docum
             yield result
     finally:
         try:
-            if engine is not None:
+            if engine is not None and thread.is_alive() and loop.is_running():
                 call(engine.close())
+        except _LoopDied:
+            pass  # nothing left to close; the error that ended the run is the one raised
         finally:
-            asyncio.run_coroutine_threadsafe(_stop_when_settled(engine), loop)
+            if thread.is_alive() and loop.is_running():
+                try:
+                    asyncio.run_coroutine_threadsafe(_stop_when_settled(engine), loop)
+                except RuntimeError:  # the loop closed meanwhile
+                    pass
