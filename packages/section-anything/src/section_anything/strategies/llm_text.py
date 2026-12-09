@@ -28,8 +28,6 @@ from section_anything.config import BROWSER_PREFIX, LOCAL_PREFIX, Settings
 from section_anything.errors import CostCapExceeded, LlmCallFailed
 from section_anything.extract import Extraction, Line
 from section_anything.llm import (
-    CHARS_PER_TOKEN,
-    CLAUDE_CHARS_PER_TOKEN,
     MAX_OUTPUT_TOKENS,
     Usage,
     _is_anthropic,
@@ -305,22 +303,45 @@ def _free_previous(ext: Extraction, free: list[dict], windows: list[tuple[int, i
     return out
 
 
-def _call_hold(ctx: Context, prompt_chars: int) -> float:
-    """The most one window call can spend: `CALL_ATTEMPTS` attempts at the full output limit, as the cost cap
-    counts an attempt (`llm._worst_cost`); 0 for an unpriced or free model."""
+# Characters per prompt token the gate counts a call's hold with: denser than the cap check's own (llm.py: 3.0, and
+# 1.5 for Claude), so that a provider counting more prompt tokens than the cap check expects cannot make calls let
+# in together spend past the cap (each attempt's own reservation is sized at the cap check's ratio; with several
+# attempts in flight their shortfalls would add up). Measured on these tagged prompts (llm.py 58-68): gpt-6-luna
+# 2.39 (one document); Claude 1.52 to 2.76 over 200 documents. 2.0 and 1.2 leave about 16% and 21% below the
+# densest measured, the same margin as the sample-tuning gate. Every non-ASCII character counts as one token (text in
+# many scripts runs at about a token a character), which covers the ⟨H+n⟩ and ⟨B⟩ tags too.
+GATE_CHARS_PER_TOKEN = {"openai": 2.0, "anthropic": 1.2}
+
+
+def _gate_chars(text: str, cpt: float) -> float:
+    """`text`'s length as the gate counts it at `cpt` characters per token: each non-ASCII character counts as `cpt`
+    characters, that is as a whole token."""
+    wide = len(text) - len(text.encode("ascii", "ignore"))
+    return len(text) + wide * (cpt - 1)
+
+
+def _call_hold(ctx: Context, prompt: str) -> float:
+    """The most one window call can spend, as the gate counts it: `CALL_ATTEMPTS` attempts at the full output limit,
+    the prompt (`structured`'s `system + "\n\n" + user`) counted at `GATE_CHARS_PER_TOKEN` with each non-ASCII
+    character as one token, priced as `llm._worst_cost` prices an attempt (the long-prompt price above its token
+    limit); 0 for an unpriced or free model."""
     s = ctx.settings or Settings()
-    cpt = CLAUDE_CHARS_PER_TOKEN if _is_anthropic(ctx.model, s) else CHARS_PER_TOKEN
-    return CALL_ATTEMPTS * _worst_cost(s.price_for(ctx.model), prompt_chars, ctx.usage, MAX_OUTPUT_TOKENS, cpt)
+    cpt = GATE_CHARS_PER_TOKEN["anthropic" if _is_anthropic(ctx.model, s) else "openai"]
+    return CALL_ATTEMPTS * _worst_cost(s.price_for(ctx.model), _gate_chars(prompt, cpt), ctx.usage, MAX_OUTPUT_TOKENS,
+                                       cpt)
 
 
 @dataclass
 class _Gate:
     """Which window calls may run now. A call is let in when fewer than `limit` calls are in and either none is
     in, or what has been spent plus the most every call let in can still spend (`held`) plus its own most stays
-    within the cap. So calls let in together never lower each other's output limit or refuse each other at the cap,
-    and a call the cap cannot hold beside others runs alone, after the calls before it, as in the serial path.
-    Calls wait in order of `key` (window, then call within the window): the first in line is let in first, and
-    none behind it overtakes it."""
+    within the cap, its most counted by `_call_hold` (a denser token count than the cap check's). So calls let in
+    together never lower each other's output limit or refuse each other at the cap (as long as the provider counts
+    no more prompt tokens than `_call_hold` does). A call the cap cannot hold beside others waits until no call is
+    in and then runs alone, its output limit lowered or the call refused as the cap check decides on what has been
+    spent; that is not always what the serial path would do, because later windows let in earlier may already have
+    spent, so which call is lowered or refused can differ. Calls wait in order of `key` (window, then call within
+    the window): the first in line is let in first, and none behind it overtakes it."""
 
     limit: int
     usage: Usage
@@ -386,6 +407,38 @@ class _Ahead:
     window: tuple[int, int]
     user: str
     task: asyncio.Task
+
+
+# Longest wait for cancelled windows to clean up (each cancelled call releases its reservation, writes its call-log
+# entry and closes its client) before an error or the caller's cancel is raised. A healthy cleanup takes
+# milliseconds; 5 s leaves room for a slow database sink while a stuck one cannot hold the run (as the sample-tuning
+# gate does). A window still cleaning up after that is left cancelled.
+CLEANUP_S = 5.0
+
+
+def _cancel_once(task: asyncio.Future) -> None:
+    """Cancel `task` unless it is done or already being cancelled: a second cancel would cut short the cleanup the
+    first one started (a call's client close and its call-log entry)."""
+    if not task.done() and not task.cancelling():  # type: ignore[union-attr]
+        task.cancel()
+
+
+async def _settle(tasks: list[asyncio.Future], limit: float) -> None:
+    """Wait for cancelled tasks to finish their cleanup, at most `limit` seconds (`asyncio.wait` never cancels what it
+    waits for). A further cancel of the caller while waiting cancels the tasks left once more and is raised at once."""
+    pending = [t for t in tasks if not t.done()]
+    try:
+        if pending:
+            await asyncio.wait(pending, timeout=limit)
+    except asyncio.CancelledError:
+        for t in pending:
+            if not t.done():
+                t.cancel()  # the caller insists: cut the cleanup short
+        raise
+    finally:
+        for t in tasks:  # retrieve every exception, so none is logged as never retrieved
+            if t.done() and not t.cancelled():
+                t.exception()
 
 
 @dataclass
@@ -535,9 +588,12 @@ class LlmTextStrategy(Strategy):
         once at the same limit inside `structured`, then the window read as two halves, each half with Free's
         sections before it) as the serial path does. Answers are joined in window order, so the result does not
         depend on which call finishes first; coverage notes, window splits and `cost_by_step` are put in window
-        order too. If a window fails, the windows after it are stopped at once (their calls cancelled), the
-        windows before it are waited for, and the error of the first window that failed in window order is
-        raised, the error the serial path would raise when the same windows fail."""
+        order too. If a window fails, the windows after it are stopped at once (their calls cancelled; their
+        cleanup is waited for at most `CLEANUP_S` seconds), the windows before it are waited for, and the error of
+        the first window that failed in window order is raised, the error the serial path would raise when the same
+        windows fail; unlike the serial path, windows after it may already have spent. A cancel of the caller
+        cancels every window and waits for their cleanup in the same bounded way; a further cancel is raised at
+        once."""
         n = len(windows)
         if ctx.free is not None:
             free = await ctx.free()
@@ -573,7 +629,7 @@ class LlmTextStrategy(Strategy):
                 nonlocal calls
                 calls += 1
                 mine["steps"].append(step)
-                async with gate.slot((k, calls), _call_hold(c, len(system) + 2 + len(user))):
+                async with gate.slot((k, calls), _call_hold(c, f"{system}\n\n{user}")):
                     return await self._read(c, user, a, b, step)
 
             j = 0
@@ -612,20 +668,47 @@ class LlmTextStrategy(Strategy):
 
         def stop_after(k: int) -> Callable[[asyncio.Future], None]:
             def done(t: asyncio.Future) -> None:
+                # Retrieves every task's exception (none is logged as never retrieved), and on a failure stops the
+                # windows after it: the serial path would never have read them.
                 if not t.cancelled() and t.exception() is not None:
                     for later in tasks[k + 1:]:
-                        later.cancel()
+                        _cancel_once(later)
             return done
 
         for k, t in enumerate(tasks):
             t.add_done_callback(stop_after(k))
+        loop = asyncio.get_running_loop()
+        until: float | None = None  # when the wait for cancelled windows' cleanup ends (one deadline for all of it)
+
+        def cleanup_left() -> float:
+            nonlocal until
+            if until is None:
+                until = loop.time() + CLEANUP_S
+            return max(0.0, until - loop.time())
+
+        def first_failed() -> int | None:
+            return next((k for k, t in enumerate(tasks) if t.done() and not t.cancelled() and t.exception()), None)
+
         try:
-            for t in tasks:
-                await t  # in window order: the first window that failed raises
+            try:
+                # `asyncio.wait` never cancels what it waits for, so the caller's cancel reaches the handler below
+                # at once instead of first cancelling (and waiting on) one window.
+                while pending := [t for t in tasks if not t.done()]:
+                    bad = first_failed()
+                    if bad is not None and all(t.done() for t in tasks[:bad]):
+                        # Only the windows after the failed one are left, cancelled: wait for their cleanup, bounded.
+                        await asyncio.wait(pending, timeout=cleanup_left())
+                        break
+                    await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+            except BaseException:  # the caller was cancelled: stop every window and let each clean up, bounded
+                for t in tasks:
+                    _cancel_once(t)
+                await _settle(tasks, cleanup_left())
+                raise
+            bad = first_failed()
+            if bad is not None:
+                raise tasks[bad].exception()  # the first window that failed, in window order
         finally:
-            for t in tasks:
-                t.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)  # cancelled calls record their attempts first
             for k in range(n):
                 ctx.usage.coverage_retries += per[k]["notes"]
                 ctx.usage.window_splits += per[k]["splits"]
