@@ -17,10 +17,13 @@ The cost cap: the whole job is estimated first and refused when the estimate is 
 every call is checked against the cap again before it starts. The writer calls (one per part of about
 90,000 characters of the samples) do not depend on each other, so they run at the same time, at most
 `WRITERS_MAX` at once, but only when every one of them could run all its attempts at its full output
-limit within the cap: then each call is sent exactly what it would be sent one at a time, and none is
-refused that the one-at-a-time path would allow. Otherwise, and for local or browser models, they run
-one at a time. Their partial sheets are merged in sample order either way. The merge, shorten and
-rewrite calls depend on what came before and run one at a time.
+limit within the cap, with each prompt counted at a denser ratio of characters per token than the cap
+check itself uses (`GATE_CHARS_PER_TOKEN`). Then each call is sent what it would be sent one at a time
+and none is refused that the one-at-a-time path would allow, as long as the provider counts no prompt
+denser than that ratio. Otherwise, and for local or browser models or a custom `base_url` (a self-hosted
+server often answers one request at a time), they run one at a time. Their partial sheets are merged
+in sample order either way. The merge, shorten and rewrite calls depend on what came before and run one
+at a time.
 """
 
 from __future__ import annotations
@@ -29,6 +32,7 @@ import asyncio
 import concurrent.futures
 import logging
 import math
+import os
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, TypeVar
@@ -36,11 +40,11 @@ from typing import Any, TypeVar
 from pydantic import BaseModel
 
 from section_anything.api import _require_price, _settings_for
-from section_anything.config import BROWSER_PREFIX, LOCAL_PREFIX, Price, Settings
+from section_anything.config import ANTHROPIC_BASE_URL, BROWSER_PREFIX, LOCAL_PREFIX, OPENAI_BASE_URL, Price, Settings
 from section_anything.errors import ConfigError, CostCapExceeded, limit_hint
 from section_anything.extract import Extraction
 from section_anything.isolate import PdfInput, extract_pdf
-from section_anything.llm import Usage, fits_together, structured, token_profile
+from section_anything.llm import MAX_OUTPUT_TOKENS, Usage, _worst_cost, structured, token_profile
 from section_anything.strategies.llm_text import TEXT_SYSTEM, _tagged
 
 __all__ = ["awrite_guidance", "write_guidance"]
@@ -66,6 +70,12 @@ CHARS_PER_WORD = 7  # characters per word of a sheet, for the merge, shorten and
 # add little: samples of two to five documents rarely make more than four parts, and the merge waits for all.
 WRITERS_MAX = 4
 ATTEMPTS = 2  # `llm.structured`'s attempts per call: the overlap check counts each call's worst case this often
+# Characters per prompt token the overlap check counts with, denser than the cap check's own (llm.py: 3.0, and
+# 1.5 for Claude), so that a provider counting more tokens than the cap check expects cannot make the calls at
+# the same time differ from one at a time. Measured on these tagged prompts (llm.py 46-56): gpt-6-luna 2.39
+# (one document); Claude 1.52 to 2.76 over 200 documents, 1.86 on the same one. 2.0 and 1.2 leave about 16%
+# and 21% below the densest measured.
+GATE_CHARS_PER_TOKEN = {"openai": 2.0, "anthropic": 1.2}
 READS_MAX = 2  # samples read at the same time with `parallel_reads` (each read runs a PDF worker process)
 
 Progress = Callable[[float, str], None]
@@ -299,7 +309,7 @@ async def _in_order(jobs: Sequence[Callable[[], Awaitable[T]]], workers: int, *,
                     first_bad = i
                     if cancel_later:
                         for later in tasks[i + 1:]:
-                            later.cancel()
+                            _cancel_once(later)
                 raise
 
     tasks.extend(asyncio.ensure_future(run(i, job)) for i, job in enumerate(jobs))
@@ -307,8 +317,8 @@ async def _in_order(jobs: Sequence[Callable[[], Awaitable[T]]], workers: int, *,
         await asyncio.wait(tasks)
     except BaseException:  # the caller was cancelled: stop every job and let each clean up
         for t in tasks:
-            t.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+            _cancel_once(t)
+        await _settle(tasks)
         raise
     errors = [None if t.cancelled() else t.exception() for t in tasks]  # every exception is retrieved
     for exc in errors:
@@ -317,17 +327,55 @@ async def _in_order(jobs: Sequence[Callable[[], Awaitable[T]]], workers: int, *,
     return [t.result() for t in tasks]
 
 
+def _cancel_once(task: asyncio.Task) -> None:
+    """Cancel `task` unless it is done or already being cancelled: a second cancel would cut short the cleanup
+    the first one started (a call's client close and its call-log entry)."""
+    if not task.done() and not task.cancelling():
+        task.cancel()
+
+
+async def _settle(tasks: Sequence[asyncio.Task]) -> None:
+    """Wait until every task is done, even when the caller is cancelled again meanwhile (`asyncio.wait`
+    never cancels what it waits for)."""
+    pending = [t for t in tasks if not t.done()]
+    while pending:
+        try:
+            await asyncio.wait(pending)
+        except asyncio.CancelledError:
+            pass  # the caller's own cancel is raised by the caller once every task has cleaned up
+        pending = [t for t in pending if not t.done()]
+    for t in tasks:  # retrieve every exception, so none is logged as never retrieved
+        if not t.cancelled():
+            t.exception()
+
+
+def _custom_endpoint(model: str, s: Settings) -> bool:
+    """Whether `model` is reached through a `base_url` other than OpenAI's or Anthropic's own API."""
+    return s.base_url_for(model).rstrip("/") not in (OPENAI_BASE_URL, ANTHROPIC_BASE_URL)
+
+
 def _writer_pool(model: str, s: Settings, usage: Usage, cap: float, prompts: list[str], wanted: int | None) -> int:
-    """How many writer calls may run at once: `wanted` (default: one per call, at most `WRITERS_MAX`), but
-    1 for local and browser models (they answer one request at a time; a queued request would use up its
-    own deadline) and 1 unless all the calls, each with all its attempts, could run at their full output
-    limit within the cap. Then a call's output limit and the cap check never depend on what the calls
-    beside it hold, so every call is sent and allowed exactly as when they run one at a time."""
+    """How many writer calls may run at once: `wanted` (default: one per call, at most `WRITERS_MAX`), but 1
+    for local and browser models and for a custom `base_url` (such servers often answer one request at a
+    time, and a queued request would use up its own deadline), and 1 unless all the calls, each with all its
+    attempts, could run at their full output limit within the cap, prompts counted at
+    `GATE_CHARS_PER_TOKEN`.
+
+    Why that keeps the calls identical to one at a time: if every attempt is billed no more than this
+    check's worst case, then before any attempt, in either order, the money not yet spent or held covers
+    that attempt's worst case, so it gets the full output limit and is not refused. The assumption left:
+    the provider counts no prompt denser than `GATE_CHARS_PER_TOKEN` (and bills output within the limit it
+    was sent). A denser count near the cap can still give a call a lower output limit than one at a time."""
     workers = min(len(prompts), WRITERS_MAX if wanted is None else wanted)
-    if workers <= 1 or model.startswith((LOCAL_PREFIX, BROWSER_PREFIX)):
+    if workers <= 1 or model.startswith((LOCAL_PREFIX, BROWSER_PREFIX)) or _custom_endpoint(model, s):
         return 1
+    price = s.price_for(model)
+    if price is None or not usage.priced:
+        return workers  # no cap applies to these calls
+    cpt = GATE_CHARS_PER_TOKEN["anthropic" if s.provider_for(model) == "anthropic" else "openai"]
     chars = [len(WRITER_SYSTEM) + 2 + len(u) for u in prompts] * ATTEMPTS  # as `structured` builds the prompt
-    return workers if fits_together(usage, cap, model, chars, s) else 1
+    worst = sum(_worst_cost(price, n, usage, MAX_OUTPUT_TOKENS, cpt) for n in chars)  # 0 for a free model
+    return workers if usage.cost_usd + usage.reserved_usd + worst <= cap else 1
 
 
 # ── the job ──
@@ -356,8 +404,11 @@ async def _write(samples: Sequence[PdfInput], model: str, s: Settings, progress:
 
     # A read that fails stops later reads from starting; reads already running finish (their worker
     # processes are not left behind).
-    exts = await _in_order([read(k, pdf) for k, pdf in enumerate(samples)], READS_MAX if parallel_reads else 1,
-                           cancel_later=False)
+    # Streams are read one at a time even with `parallel_reads`: the same stream passed twice would split its
+    # bytes between two reads.
+    whole = all(isinstance(pdf, str | os.PathLike | bytes | bytearray | memoryview) for pdf in samples)
+    exts = await _in_order([read(k, pdf) for k, pdf in enumerate(samples)],
+                           READS_MAX if parallel_reads and whole else 1, cancel_later=False)
     usd = estimate_usd(exts, model, s)
     if usd > cap:
         need = f"{math.ceil(usd * 100) / 100:.2f}"
@@ -380,8 +431,8 @@ async def _write(samples: Sequence[PdfInput], model: str, s: Settings, progress:
             return await ask(WRITER_SYSTEM, user, f"write sheet {c}/{len(prompts)}")
         return job
 
-    # A failed call cancels the writer calls after it that are still running: the one-at-a-time path would
-    # never have started them.
+    # A failed call cancels the writer calls after it that are still running (the one-at-a-time path would
+    # never have started them); each finishes its cleanup before the error is raised.
     partials = await _in_order([writer(c, user) for c, user in enumerate(prompts, 1)],
                                _writer_pool(model, s, usage, cap, prompts, writers), cancel_later=True)
     if len(partials) == 1:
@@ -457,10 +508,14 @@ def write_guidance(samples: Sequence[PdfInput], **opts: Any) -> str:
     message).
 
     The model calls that write from different parts of the samples run at the same time (at most four)
-    when the cap could pay for all of them at once; their results are merged in sample order. The
-    samples are read one at a time. `parallel_reads=True` reads two at a time: faster on several long
-    samples, but each read runs its own PDF worker process, so it needs up to twice the memory. It is
-    off by default.
+    when the cap could pay for all of them at once; their results are merged in sample order. Local
+    models and a custom `base_url` get one call at a time. If one of these calls fails, the ones after
+    it that are still running are cancelled; the provider may still bill a cancelled call for work done
+    before the cancel, and that is not in the reported cost.
+
+    The samples are read one at a time. `parallel_reads=True` reads two at a time: faster on several
+    long samples, but each read runs its own PDF worker process, so it needs up to twice the memory. It
+    is off by default, and samples given as streams (file-like objects) are always read one at a time.
     """
     coro = awrite_guidance(samples, **opts)
     try:

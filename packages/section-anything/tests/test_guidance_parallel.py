@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import io
+import math
 import random
 import re
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -178,13 +181,19 @@ def test_the_overlap_gate_counts_every_attempt():
     s = Settings(api_key="k", prices=PRICE)
     usage = llm.Usage()
     prompts = ["x" * 3_000] * 4
-    one = llm._worst_cost(s.price_for("m"), len(g.WRITER_SYSTEM) + 2 + 3_000, usage, llm.MAX_OUTPUT_TOKENS)
+    one = llm._worst_cost(s.price_for("m"), len(g.WRITER_SYSTEM) + 2 + 3_000, usage, llm.MAX_OUTPUT_TOKENS,
+                          g.GATE_CHARS_PER_TOKEN["openai"])
     assert g._writer_pool("m", s, usage, one * 8 + 1e-9, prompts, None) == 4
     assert g._writer_pool("m", s, usage, one * 8 - 1e-6, prompts, None) == 1  # 4 calls fit once, not twice
     assert g._writer_pool("m", s, usage, 100.0, prompts, 2) == 2
     assert g._writer_pool("m", s, usage, 100.0, prompts * 3, None) == g.WRITERS_MAX
     assert g._writer_pool("m", s, usage, 100.0, prompts[:1], None) == 1
     assert g._writer_pool("ollama/some-model", s, usage, 100.0, prompts, 4) == 1  # one request at a time there
+    own = Settings(api_key="k", prices=PRICE, base_url="http://localhost:8000/v1")
+    assert g._writer_pool("m", own, usage, 100.0, prompts, 4) == 1  # a self-hosted server: the same
+    # The gate counts prompts denser than the cap check does (llm.CHARS_PER_TOKEN, CLAUDE_CHARS_PER_TOKEN).
+    assert g.GATE_CHARS_PER_TOKEN["openai"] < llm.CHARS_PER_TOKEN
+    assert g.GATE_CHARS_PER_TOKEN["anthropic"] < llm.CLAUDE_CHARS_PER_TOKEN
 
 
 def test_a_failed_writer_call_raises_the_serial_error_and_stops_later_calls(monkeypatch, samples):
@@ -291,6 +300,98 @@ def test_local_models_write_one_call_at_a_time(monkeypatch, samples):
     assert _writes(model) == 4 and model.max_in_flight == 1
 
 
+def test_a_custom_base_url_writes_one_call_at_a_time(monkeypatch, samples):
+    model = Model()
+    _run(monkeypatch, model, samples, base_url="http://localhost:8000/v1")
+    assert _writes(model) == 4 and model.max_in_flight == 1
+
+
+class CapModel:
+    """Bills each prompt at `ratio` characters per token (denser than the cap check's 3.0) and every answer at
+    the full output limit it was sent; a writer call's first attempt is cut off at that limit, its second
+    answers. Records (part, attempt, output limit) per request."""
+
+    def __init__(self, ratio: float) -> None:
+        self.ratio, self.sent, self.tries = ratio, [], {}
+        self.in_flight = self.max_in_flight = 0
+
+    def client(self, _model, _settings):
+        async def parse(**kw):
+            system, user = kw["messages"][0]["content"], kw["messages"][1]["content"]
+            m = PART.search(user)
+            part = int(m.group(1)) if m else 0
+            self.tries[part] = self.tries.get(part, 0) + 1
+            self.sent.append((part, self.tries[part], kw["max_completion_tokens"]))
+            self.in_flight += 1
+            self.max_in_flight = max(self.max_in_flight, self.in_flight)
+            try:
+                for _ in range(5 - part if part else 0):  # later parts answer first
+                    await asyncio.sleep(0)
+            finally:
+                self.in_flight -= 1
+            cut = part > 0 and self.tries[part] == 1
+            usage = SimpleNamespace(prompt_tokens=math.ceil((len(system) + 2 + len(user)) / self.ratio),
+                                    completion_tokens=kw["max_completion_tokens"], prompt_tokens_details=None,
+                                    completion_tokens_details=None)
+            msg = SimpleNamespace(refusal=None, parsed=None if cut else g.Sheet(sheet=f"- rule from part {part}"))
+            return SimpleNamespace(usage=usage, choices=[SimpleNamespace(message=msg,
+                                                                         finish_reason="length" if cut else "stop")])
+
+        async def close():
+            return None
+
+        return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(parse=parse)), close=close)
+
+
+def _cap_run(monkeypatch, samples, cap: float, writers):
+    model = CapModel(2.39)  # gpt-6-luna's measured ratio on these prompts (llm.py 47-48)
+    monkeypatch.setattr(llm, "_client", model.client)
+    usage = llm.Usage()
+    try:
+        g.write_guidance(samples, api_key="sk-test", max_usd=cap, _usage=usage, _writers=writers)
+        out = "sheet"
+    except (CostCapExceeded, LlmCallFailed) as exc:
+        out = type(exc).__name__
+    return sorted(model.sent), out, usage.cost_usd, model.max_in_flight
+
+
+def _boundary(samples_exts, cpt: float) -> float:
+    s = Settings(api_key="sk-test")
+    prompts = g._write_prompts(g._calls(samples_exts), len(samples_exts))
+    price = s.price_for(s.standard_model)
+    chars = [len(g.WRITER_SYSTEM) + 2 + len(u) for u in prompts] * g.ATTEMPTS
+    return sum(llm._worst_cost(price, n, llm.Usage(), llm.MAX_OUTPUT_TOKENS, cpt) for n in chars)
+
+
+def test_a_provider_counting_more_tokens_cannot_make_the_paths_differ(monkeypatch, samples):
+    """The independent check's counterexample on the default model: prompts billed at 2.39 characters per token
+    and every attempt using its full output limit. With the gate at the cap check's own 3.0 the overlapping
+    calls get other output limits than one at a time near the gate; at the gate's denser ratio they match."""
+    exts = [_doc(6), _doc(6)]
+
+    def compare(cap):
+        serial = _cap_run(monkeypatch, samples, cap, 1)
+        parallel = _cap_run(monkeypatch, samples, cap, None)
+        return serial, parallel
+
+    old = _boundary(exts, llm.CHARS_PER_TOKEN)
+    gate = g.GATE_CHARS_PER_TOKEN
+    g.GATE_CHARS_PER_TOKEN = {"openai": llm.CHARS_PER_TOKEN, "anthropic": llm.CLAUDE_CHARS_PER_TOKEN}
+    try:
+        serial, parallel = compare(old)
+    finally:
+        g.GATE_CHARS_PER_TOKEN = gate
+    assert parallel[3] > 1 and serial[0] != parallel[0]  # the flaw, reproduced with the old gate
+
+    new = _boundary(exts, g.GATE_CHARS_PER_TOKEN["openai"])
+    assert new > old
+    for cap in (old, old * 1.03, new, new * 1.001, new * 1.01, new * 1.03, new * 1.1):
+        serial, parallel = compare(cap)
+        assert parallel[0] == serial[0] and parallel[1] == serial[1], cap
+        assert parallel[2] == pytest.approx(serial[2], rel=1e-12, abs=1e-15)
+        assert (parallel[3] > 1) == (cap >= new)  # they overlap from the gate up
+
+
 # ── reading the samples ──
 
 def _counting_reader(monkeypatch, docs: dict, barrier: threading.Barrier | None = None):
@@ -359,3 +460,200 @@ def test_parallel_reads_on_real_pdfs(tmp_path, monkeypatch):
     sheet, _ = _run(monkeypatch, model, paths, parallel_reads=True)
     assert sheet == "- one sheet\n" and len(model.requests) == 1
     assert "=== DOCUMENT 2 of 2: every line, pages 1-2 of 2 ===" in model.requests[0]["messages"][1]["content"]
+
+
+# ── a call cancelled once is never cancelled again (its cleanup must finish) ──
+
+class ClosingModel:
+    """A fake whose `behave(part, attempt)` is awaited inside each request and whose `on_close(part)` is
+    awaited inside `client.close()`; records closes that started and closes that finished."""
+
+    def __init__(self, behave, on_close=None) -> None:
+        self.behave, self.on_close = behave, on_close
+        self.tries: dict[int, int] = {}
+        self.started: list[int] = []
+        self.close_started: list[int] = []
+        self.closed: list[int] = []
+
+    def client(self, _model, _settings):
+        holder: dict[str, int] = {}
+
+        async def parse(**kw):
+            m = PART.search(kw["messages"][1]["content"])
+            part = holder["part"] = int(m.group(1)) if m else 0
+            self.tries[part] = self.tries.get(part, 0) + 1
+            self.started.append(part)
+            await self.behave(part, self.tries[part])
+            usage = SimpleNamespace(prompt_tokens=100, completion_tokens=100, prompt_tokens_details=None,
+                                    completion_tokens_details=None)
+            msg = SimpleNamespace(refusal=None, parsed=g.Sheet(sheet=f"- rule from part {part}"))
+            return SimpleNamespace(usage=usage, choices=[SimpleNamespace(message=msg, finish_reason="stop")])
+
+        async def close():
+            part = holder.get("part")
+            self.close_started.append(part)
+            if self.on_close is not None:
+                await self.on_close(part)
+            self.closed.append(part)
+
+        return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(parse=parse)), close=close)
+
+
+def _opts(**kw):
+    return {"api_key": "sk-test", "model": "m", "prices": PRICE, "max_usd": 100.0, **kw}
+
+
+def test_a_later_failure_does_not_cut_short_a_cancelled_calls_close(monkeypatch, samples):
+    """Part 3 fails, so part 4 (running) is cancelled. While part 4 is still closing its client, part 1 fails
+    too: part 4 must not be cancelled a second time, and its close must finish before the error is raised."""
+    state: dict[str, asyncio.Event] = {}
+
+    async def behave(part, attempt):
+        if part == 3:
+            await asyncio.sleep(0.005)  # after part 4 has started
+            raise RuntimeError("made-up failure 3")
+        if part == 1:
+            if attempt == 1:
+                await asyncio.wait_for(state["in_close"].wait(), 5)  # fail once part 4 is inside close()
+            raise KeyError("made-up failure 1")
+        await asyncio.wait_for(asyncio.Event().wait(), 5)  # parts 2 and 4 wait until cancelled
+
+    async def on_close(part):
+        if part == 4:
+            state["in_close"].set()
+            await asyncio.sleep(0.02)  # a real client's close awaits its transport
+
+    model = ClosingModel(behave, on_close)
+    monkeypatch.setattr(llm, "_client", model.client)
+
+    async def main():
+        state["in_close"] = asyncio.Event()
+        usage = llm.Usage()
+        with pytest.raises(LlmCallFailed, match="KeyError"):
+            await g.awrite_guidance(samples, _usage=usage, **_opts())
+        return usage
+
+    usage = asyncio.run(main())
+    assert usage.reserved_usd == 0 and usage.in_flight == 0
+    assert sorted(model.closed) == sorted(model.close_started) == [1, 2, 3, 4]
+
+
+def test_a_later_failure_does_not_drop_a_cancelled_calls_log_entry(monkeypatch, samples):
+    """As above, but part 1 fails while part 4's call-log entry is being written."""
+    state: dict[str, asyncio.Event] = {}
+
+    async def behave(part, attempt):
+        if part == 3:
+            await asyncio.sleep(0.005)
+            raise RuntimeError("made-up failure 3")
+        if part == 1:
+            if attempt == 1:
+                await asyncio.wait_for(state["in_record"].wait(), 5)
+            raise KeyError("made-up failure 1")
+        await asyncio.wait_for(asyncio.Event().wait(), 5)
+
+    model = ClosingModel(behave)
+    monkeypatch.setattr(llm, "_client", model.client)
+    log: list[tuple[str, int, str]] = []
+
+    async def sink(entry):
+        if entry["step"].startswith("write sheet 4/") and entry["status"] == "error" and entry["error"] is None:
+            state["in_record"].set()
+            await asyncio.sleep(0.02)  # an audit log written to a database
+        log.append((entry["step"], entry["attempt"], entry["status"]))
+
+    async def main():
+        state["in_record"] = asyncio.Event()
+        usage = llm.Usage(sink=sink)
+        with pytest.raises(LlmCallFailed, match="KeyError"):
+            await g.awrite_guidance(samples, _usage=usage, **_opts())
+        return usage
+
+    usage = asyncio.run(main())
+    assert usage.reserved_usd == 0 and usage.in_flight == 0
+    assert any(step.startswith("write sheet 4/") for step, *_ in log)
+    assert 4 in model.closed
+
+
+def test_a_second_cancel_by_the_caller_still_lets_every_call_clean_up(monkeypatch, samples):
+    """The caller cancels with four calls in flight, then cancels again while one of them is closing."""
+    state: dict[str, asyncio.Event] = {}
+
+    async def behave(part, attempt):
+        await asyncio.wait_for(asyncio.Event().wait(), 5)
+
+    async def on_close(part):
+        if part == 2:
+            state["in_close"].set()
+            await asyncio.sleep(0.02)
+
+    model = ClosingModel(behave, on_close)
+    monkeypatch.setattr(llm, "_client", model.client)
+
+    async def main():
+        state["in_close"] = asyncio.Event()
+        usage = llm.Usage()
+        task = asyncio.ensure_future(g.awrite_guidance(samples, _usage=usage, **_opts()))
+        for _ in range(200):
+            await asyncio.sleep(0)
+            if len(model.started) == 4:
+                break
+        task.cancel()
+        await asyncio.wait_for(state["in_close"].wait(), 5)
+        task.cancel()  # again, while part 2 is closing its client
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return usage
+
+    usage = asyncio.run(main())
+    assert sorted(model.closed) == [1, 2, 3, 4]
+    assert usage.reserved_usd == 0 and usage.in_flight == 0
+
+
+# ── streams are read one at a time ──
+
+class SlowStream(io.RawIOBase):
+    """One non-seekable stream with slow reads."""
+
+    def __init__(self, data: bytes) -> None:
+        self.buf = io.BytesIO(data)
+        self.lock = threading.Lock()
+
+    def readable(self):
+        return True
+
+    def read(self, n=-1):
+        time.sleep(0.002)
+        with self.lock:
+            return self.buf.read(n)
+
+
+def test_the_same_stream_twice_is_read_as_one_at_a_time(monkeypatch, samples):
+    """The same stream passed as two samples (a caller mistake): with `parallel_reads` the two reads must not
+    split its bytes; the outcome is the one-at-a-time outcome."""
+    from section_anything import isolate
+
+    pdf = b"%PDF-1.4\n" + b"0" * (3 * 1024 * 1024) + b"\n%%EOF\n"
+    out = {}
+    for parallel in (False, True):
+        reads: list = []
+
+        def extract(src, settings=None, reads=reads):
+            try:
+                data = isolate._pdf_bytes(src, settings or Settings())  # the real stream read and header check
+            except Exception as exc:
+                reads.append(type(exc).__name__)
+                raise
+            reads.append(len(data))
+            return _doc(2)
+
+        monkeypatch.setattr(g, "extract_pdf", extract)
+        stream = SlowStream(pdf)
+        try:
+            g.write_guidance([stream, stream], parallel_reads=parallel, **_opts(max_usd=0.0))
+            result = "no error"
+        except Exception as exc:  # noqa: BLE001
+            result = f"{type(exc).__name__}: {exc}"
+        out[parallel] = (result, reads)
+    assert out[True] == out[False]
+    assert out[False][1][0] == len(pdf)  # the first sample got every byte
