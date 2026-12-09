@@ -85,6 +85,13 @@ def build_parser() -> argparse.ArgumentParser:
                    help="skip PDFs whose output file exists, to resume a stopped run")
     g.add_argument("--max-usd-total", type=float, default=None,
                    help="cost cap in USD for the whole run; each PDF's cap is lowered to what is left")
+    g.add_argument("--workers", type=int, default=None, metavar="N",
+                   help="quick and standard: up to N PDFs at once, so their model calls wait together (default 1); "
+                        "the same results in the same order; one at a time anyway with --max-usd-total, local "
+                        "models or a custom --base-url")
+    g.add_argument("--extract-workers", type=int, default=None, metavar="N",
+                   help="PDFs read at once (default 1); each runs a worker process that can take a lot of memory "
+                        "on a large PDF: raise only with memory to spare")
     return p
 
 
@@ -189,7 +196,9 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         return _folder_mode(args)
     batch_only = [flag for flag, on in (("--recursive", args.recursive), ("--skip-existing", args.skip_existing),
-                                        ("--max-usd-total", args.max_usd_total is not None)) if on]
+                                        ("--max-usd-total", args.max_usd_total is not None),
+                                        ("--workers", args.workers is not None),
+                                        ("--extract-workers", args.extract_workers is not None)) if on]
     if batch_only:
         print(f"section-anything: {', '.join(batch_only)}: only for a folder or several PDFs (with -o DIR)",
               file=sys.stderr)
@@ -289,8 +298,18 @@ def _folder_mode(args: argparse.Namespace) -> int:
             todo.append((pdf, target))
     done = failed = calls = 0
     spent = 0.0
+    # Passed only when given, so that without them the call is exactly as before.
+    overlap = {k: v for k, v in (("workers", args.workers), ("extract_workers", args.extract_workers)) if v is not None}
     try:
-        results = section_many([pdf for pdf, _ in todo], args.mode, max_usd_total=args.max_usd_total, **_options(args))
+        results = section_many([pdf for pdf, _ in todo], args.mode, max_usd_total=args.max_usd_total, **overlap,
+                               **_options(args))
+        if args.workers is not None and args.workers > 1 and len(todo) > 1:
+            from section_anything.batch import _Batch, _one_at_a_time
+
+            why = _one_at_a_time(_Batch([pdf for pdf, _ in todo], args.mode, args.max_usd_total, "record", None,
+                                        _options(args)), args.workers)
+            if why:
+                say(f"--workers {args.workers}: one document at a time, because {why}")
         for k, r in enumerate(results):
             pdf, target = todo[k]
             spent += r.cost_usd

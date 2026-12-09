@@ -1,23 +1,42 @@
 """Many PDFs: `section_many(pdfs, mode)` -> one `DocumentResult` per PDF, with a total budget.
 
-Documents run one at a time. Extraction already runs in a worker process, and one document at a
-time keeps a laptop usable and the total budget exact: each document's cap is what is left after
+By default documents run one at a time. Extraction already runs in a worker process, and one document
+at a time keeps a laptop usable and the total budget exact: each document's cap is what is left after
 the documents before it.
+
+Opt-in, `workers` above 1: several documents wait on their model calls at the same time, as tasks on
+one event loop (`_Overlap`). Only that waiting overlaps. Extraction, the memory-heavy step, still runs
+for one document at a time unless `extract_workers` is raised, and the rules run on the loop one
+document at a time. Each document runs as it would alone (its own `Usage`, its own cap, the same
+requests), and results come back in input order. Where overlap could change a result or swamp a
+server, the batch runs one at a time anyway (`_one_at_a_time`).
 """
 
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
+import contextvars
+import functools
 import os
-from collections.abc import AsyncIterator, Iterable, Iterator
+import threading
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from section_anything import isolate
 from section_anything.api import Progress, SectionTree, _settings_for, asection, resolve_mode, section
+from section_anything.config import ANTHROPIC_BASE_URL, BROWSER_PREFIX, LOCAL_PREFIX, OPENAI_BASE_URL
 from section_anything.errors import ConfigError, CostCapExceeded, SectionAnythingError
 from section_anything.llm import Usage
 
 ON_ERROR = ("record", "raise")
+# Longest wait for the documents in flight to clean up after a caller's cancel, an error or a closed
+# iterator: each cancelled call releases its reservation, writes its call record and closes its client,
+# and a stopped extraction's worker process is killed. A healthy cleanup takes milliseconds; a stuck one
+# (an audit sink with no timeout, a dead connection) must not hold the batch. As guidance.CLEANUP_S.
+CLEANUP_S = 5.0
 
 
 @dataclass(frozen=True)
@@ -114,9 +133,11 @@ def section_many(
     max_usd_total: float | None = None,
     on_error: str = "record",
     progress: Progress | None = None,
+    workers: int = 1,
+    extract_workers: int = 1,
     **section_kwargs: Any,
 ) -> Iterator[DocumentResult]:
-    """Section many PDFs, one at a time, in the order given.
+    """Section many PDFs, one at a time (or, opt-in, `workers` at a time), in the order given.
 
     Returns an iterator: each document is read when you ask for its result, so results (and files
     you write from them) arrive as the run goes, only the current document is in memory unless you
@@ -136,8 +157,35 @@ def section_many(
 
     `progress(fraction, message)` reports on the whole run: fraction of all documents, and a message
     naming the document. Documents run sequentially; extraction already runs in a worker process.
+
+    `workers` (default 1: one document at a time, exactly as above). Above 1, up to that many
+    documents are in flight at once, so their model calls wait together: a batch of quick or standard
+    documents takes about 1/`workers` of the time, as far as the provider's rate limits allow (a
+    refused call waits and retries; see `structured`). Each document runs exactly as it would alone
+    (the same requests, sections, cost and cap) and results still come in input order, each when you
+    ask for it; at most `workers` documents are between their start and your loop (so at most that
+    many trees and extracted texts are held). Errors are handled as above, the first in input order:
+    with ``on_error="raise"``, a `ConfigError` or another exception, the documents after the failing
+    one that had already started are cancelled (calls already sent may be billed) and the earlier ones
+    are returned first. Stopping the loop (``break``, closing the iterator, Ctrl-C) cancels the
+    documents in flight and waits at most `CLEANUP_S` seconds for them to close their clients; their
+    work is lost. Progress messages of several documents interleave, the fraction counts documents
+    done plus the share of those in flight, and the callback may be called from another thread.
+
+    Only the waiting overlaps. Extraction (the step that takes memory: a worker process per PDF) runs
+    for at most `extract_workers` documents at a time (default 1; raise it only with memory to spare;
+    with ``isolate_extraction=False`` it stays 1), and the rules run one document at a time, so in
+    free mode `workers` gains little: the next PDF's extraction runs while the rules work on the one
+    before. Documents still run one at a time, whatever `workers` says, when `max_usd_total` is set
+    (each document's cap is what the documents before it left, known only once they finish), for
+    local and browser models and a custom `base_url` (such servers often answer one request at a
+    time), and with `llm_stall_seconds` set (one document's rule work pauses the reading of another's
+    stream, which that limit could take for a stall).
     """
     batch = _Batch(pdfs, mode, max_usd_total, on_error, progress, section_kwargs)
+    _check_workers(workers, extract_workers)
+    if _one_at_a_time(batch, workers) is None:
+        return _threaded(batch, workers, _extract_limit(batch, extract_workers))
 
     def run() -> Iterator[DocumentResult]:
         for k, path in enumerate(batch.paths):
@@ -163,11 +211,18 @@ def asection_many(
     max_usd_total: float | None = None,
     on_error: str = "record",
     progress: Progress | None = None,
+    workers: int = 1,
+    extract_workers: int = 1,
     **section_kwargs: Any,
 ) -> AsyncIterator[DocumentResult]:
     """Async form of `section_many`: ``async for result in asection_many(pdfs): ...``. Documents
-    still run one at a time."""
+    still run one at a time, or with `workers` above 1 as `section_many` says, as tasks on the
+    caller's event loop. To stop early, close the iterator (``contextlib.aclosing``) or cancel the
+    task: both cancel the documents in flight."""
     batch = _Batch(pdfs, mode, max_usd_total, on_error, progress, section_kwargs)
+    _check_workers(workers, extract_workers)
+    if _one_at_a_time(batch, workers) is None:
+        return _overlapped(batch, workers, _extract_limit(batch, extract_workers))
 
     async def run() -> AsyncIterator[DocumentResult]:
         for k, path in enumerate(batch.paths):
@@ -184,3 +239,278 @@ def asection_many(
             yield result
 
     return run()
+
+
+# ── several documents in flight (workers above 1) ──
+
+
+def _check_workers(workers: object, extract_workers: object) -> None:
+    for name, value in (("workers", workers), ("extract_workers", extract_workers)):
+        if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+            raise ConfigError(f"{name} must be a whole number, 1 or more, not {value!r}")
+
+
+def _official(url: str) -> bool:
+    return url.rstrip("/") in (OPENAI_BASE_URL, ANTHROPIC_BASE_URL)
+
+
+def _one_at_a_time(batch: _Batch, workers: int) -> str | None:
+    """Why `batch` runs one document at a time although `workers` asks for more, or None when its documents
+    may overlap. "" when there is nothing to explain (`workers` 1, or at most one document)."""
+    if workers <= 1 or len(batch.paths) <= 1:
+        return ""
+    if batch.total is not None:
+        return ("max_usd_total is set: each document's cap is what the documents before it left, known only "
+                "when they finish")
+    kw = batch.kwargs
+    try:
+        s = _settings_for(kw.get("settings"), base_url=kw.get("base_url"), provider=kw.get("provider"))
+        mode, model = resolve_mode(batch.mode, s, kw.get("model"))
+        # A standard run over its cap goes on in quick (`api._next_mode`), with the same explicit model.
+        models = [m for m in (model, resolve_mode("quick", s, kw.get("model"))[1] if mode == "standard" else None)
+                  if m]
+    except Exception:  # noqa: BLE001 - the first document raises it, as it does one at a time
+        return "the settings are refused"
+    for m in models:
+        if m.startswith((LOCAL_PREFIX, BROWSER_PREFIX)):
+            return "a local or browser model often answers one request at a time"
+        if not _official(s.base_url_for(m)):
+            return "a custom base_url (a gateway or a self-hosted server) often answers one request at a time"
+    if models and s.llm_stall_seconds is not None:
+        return ("llm_stall_seconds is set: one document's rule work pauses the reading of another's stream, "
+                "which the stall limit could cut")
+    return None
+
+
+def _extract_limit(batch: _Batch, extract_workers: int) -> int:
+    """How many extractions may run at once: `extract_workers`, but 1 when extraction runs in this process
+    (``isolate_extraction=False``: pdfminer in several threads has not been checked)."""
+    try:
+        isolated = _settings_for(batch.kwargs.get("settings")).isolate_extraction
+    except Exception:  # noqa: BLE001 - the documents raise it themselves
+        isolated = False
+    return extract_workers if isolated else 1
+
+
+def _cancel_once(task: asyncio.Future) -> None:
+    """Cancel `task` unless it is done or already being cancelled: a second cancel would cut short the
+    cleanup the first one started (a call's client close and its call record)."""
+    if not task.done() and not (isinstance(task, asyncio.Task) and task.cancelling()):
+        task.cancel()
+
+
+def _retrieve(task: asyncio.Future) -> None:
+    """Mark a finished task's exception as seen, so asyncio never logs it as never retrieved."""
+    if not task.cancelled():
+        task.exception()
+
+
+class _Extractions:
+    """The extraction step of the documents in flight (`asection`'s `_extract`): at most `limit` at a time,
+    in threads of its own. A cancelled extraction is stopped (its worker process killed) and waited for, at
+    most `CLEANUP_S`, before the cancel goes on."""
+
+    def __init__(self, limit: int) -> None:
+        self.slots = asyncio.Semaphore(limit)
+        self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=limit,
+                                                          thread_name_prefix="section-anything-extract")
+
+    async def __call__(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
+        async with self.slots:
+            stop = threading.Event()
+            if fn is isolate.extract_pdf:
+                kwargs["stop"] = stop
+            ctx = contextvars.copy_context()  # as asyncio.to_thread does
+            job = asyncio.get_running_loop().run_in_executor(self.pool, functools.partial(ctx.run, fn, *args, **kwargs))
+            try:
+                return await asyncio.shield(job)
+            except asyncio.CancelledError:
+                stop.set()
+                try:
+                    await asyncio.wait({job}, timeout=CLEANUP_S)
+                finally:
+                    job.add_done_callback(_retrieve)
+                raise
+
+    def close(self) -> None:
+        self.pool.shutdown(wait=False, cancel_futures=True)
+
+
+class _Overlap:
+    """The documents of a batch in flight on one event loop.
+
+    Document k starts when fewer than `workers` documents are between their start and their hand-out (so k
+    waits for k - workers to be handed out), each with its own `Usage` and the options `_Batch.options`
+    gives it one at a time (no total budget on this path, so its cap is the per-document one). `next`
+    hands out results in input order, through `_Batch.success` and `_Batch.failure` as the one-at-a-time
+    loop does, so a recorded or raised error is the same. When a document fails with an error that will
+    be raised, no later document starts and the later ones running are cancelled. `close` cancels what is
+    left, each task once, and waits for its cleanup at most `CLEANUP_S`."""
+
+    def __init__(self, batch: _Batch, workers: int, extract_limit: int) -> None:
+        self.batch, self.workers = batch, workers
+        self.extract = _Extractions(extract_limit)
+        n = len(batch.paths)
+        self.tasks: dict[int, asyncio.Task] = {}
+        self.usages: dict[int, Usage] = {}
+        self.handed = 0  # documents handed to the caller
+        self.started = 0
+        self.stop_at = n  # no document from here on starts: one before it will raise
+        self.shares = [0.0] * n  # each document's progress, 1 once it is done
+        self.lock = threading.Lock()  # progress comes from the loop and from extraction threads
+        self.leftover: list[asyncio.Task] = []  # still cleaning up after `close` gave up waiting
+        self.closed = asyncio.Event()
+
+    def _raises(self, exc: BaseException) -> bool:
+        """Whether handing out a document that failed with `exc` raises it (`_Batch.failure`)."""
+        return (not isinstance(exc, SectionAnythingError) or isinstance(exc, ConfigError)
+                or self.batch.on_error == "raise")
+
+    def _start(self) -> None:
+        b = self.batch
+        for j, t in list(self.tasks.items()):  # a failure whose done-callback has not run yet still counts
+            if t.done():
+                self._finished(j, t)
+        while self.started < self.stop_at and self.started - self.handed < self.workers:
+            k = self.started
+            self.started += 1
+            usage = self.usages[k] = Usage()
+            opts = b.options(k, usage)
+            assert opts is not None  # only a total budget refuses a document unread
+            if b.progress is not None:
+                opts["progress"] = self._progress(k)
+            task = asyncio.ensure_future(asection(b.paths[k], b.mode, **opts, _extract=self.extract))
+            task.add_done_callback(functools.partial(self._finished, k))
+            self.tasks[k] = task
+
+    def _progress(self, k: int) -> Progress:
+        report, n, name = self.batch.progress, len(self.batch.paths), self.batch.paths[k].name
+        assert report is not None
+
+        def say(f: float, msg: str) -> None:
+            with self.lock:
+                self.shares[k] = f
+                report(sum(self.shares) / n, f"{name} ({k + 1} of {n}): {msg}")
+
+        return say
+
+    def _finished(self, k: int, task: asyncio.Task) -> None:
+        with self.lock:
+            self.shares[k] = 1.0
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc is not None and self._raises(exc) and k + 1 < self.stop_at:
+            self.stop_at = k + 1  # one at a time, nothing after k would have started
+            for j, t in self.tasks.items():
+                if j > k:
+                    _cancel_once(t)
+
+    async def next(self) -> DocumentResult | None:
+        """The next document's result in input order, or None after the last; raises what the
+        one-at-a-time loop would raise for it."""
+        b, k = self.batch, self.handed
+        if k >= len(b.paths):
+            return None
+        self._start()
+        task = self.tasks[k]
+        if not task.done():
+            await asyncio.wait({task})  # a cancel of the caller does not reach the task here
+        del self.tasks[k]
+        usage = self.usages.pop(k)
+        self.handed += 1
+        if task.cancelled():  # never: only documents after one that raises are cancelled
+            raise asyncio.CancelledError
+        exc = task.exception()
+        if exc is None:
+            return b.success(b.paths[k], task.result(), usage)
+        if isinstance(exc, SectionAnythingError):
+            return b.failure(b.paths[k], exc, usage)
+        raise exc
+
+    async def close(self) -> None:
+        """Cancel the documents still in flight (each once) and wait for their cleanup, at most `CLEANUP_S`.
+        A further cancel of the caller while waiting cancels what is left once more and is raised at once."""
+        tasks = list(self.tasks.values())
+        self.tasks.clear()
+        self.stop_at = 0
+        for t in tasks:
+            _cancel_once(t)
+        try:
+            pending = [t for t in tasks if not t.done()]
+            if pending:
+                await asyncio.wait(pending, timeout=CLEANUP_S)
+        except asyncio.CancelledError:
+            for t in tasks:
+                if not t.done():
+                    t.cancel()  # the caller insists: cut the cleanup short
+            raise
+        finally:
+            for t in tasks:  # every exception retrieved, now or when a late cleanup ends
+                t.add_done_callback(_retrieve)
+            self.leftover = [t for t in tasks if not t.done()]
+            self.extract.close()
+            self.closed.set()
+
+
+async def _overlapped(batch: _Batch, workers: int, extract_limit: int) -> AsyncIterator[DocumentResult]:
+    """`asection_many` with documents in flight on the caller's loop."""
+    engine = _Overlap(batch, workers, extract_limit)
+    try:
+        while (result := await engine.next()) is not None:
+            yield result
+    finally:
+        await engine.close()
+
+
+def _serve(loop: asyncio.AbstractEventLoop) -> None:
+    asyncio.set_event_loop(loop)
+    try:
+        loop.run_forever()
+    finally:
+        try:
+            loop.run_until_complete(loop.shutdown_asyncgens())
+        finally:
+            asyncio.set_event_loop(None)
+            loop.close()
+
+
+async def _stop_when_settled(engine: _Overlap | None) -> None:
+    """Stop the batch's loop once `close` has run and the cleanups it left behind have ended."""
+    if engine is not None:
+        await engine.closed.wait()
+        if engine.leftover:
+            await asyncio.wait(engine.leftover)
+    asyncio.get_running_loop().stop()
+
+
+def _threaded(batch: _Batch, workers: int, extract_limit: int) -> Iterator[DocumentResult]:
+    """`section_many` with documents in flight: an event loop on a thread of its own runs them (so the
+    caller's own loop, if any, is not needed and the documents go on while the caller handles a result);
+    each result is fetched from it when the caller asks for one."""
+    loop = asyncio.new_event_loop()
+    thread = threading.Thread(target=_serve, args=(loop,), name="section-anything-batch", daemon=True)
+    thread.start()
+
+    def call(coro: Any) -> Any:
+        job = asyncio.run_coroutine_threadsafe(coro, loop)
+        try:
+            return job.result()
+        except BaseException:
+            job.cancel()  # Ctrl-C or a closed iterator: cancels the coroutine on the loop
+            raise
+
+    async def make() -> _Overlap:
+        return _Overlap(batch, workers, extract_limit)
+
+    engine: _Overlap | None = None
+    try:
+        engine = call(make())
+        while (result := call(engine.next())) is not None:
+            yield result
+    finally:
+        try:
+            if engine is not None:
+                call(engine.close())
+        finally:
+            asyncio.run_coroutine_threadsafe(_stop_when_settled(engine), loop)
