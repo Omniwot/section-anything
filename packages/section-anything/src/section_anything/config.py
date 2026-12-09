@@ -196,6 +196,12 @@ class Settings(BaseSettings):
     # Model calls.
     llm_timeout_seconds: float = Field(default=300.0, gt=0)
     local_timeout_seconds: float = Field(default=600.0, gt=0)
+    # Claude streams: end an attempt when no data at all (no event, no ping) has arrived for this many seconds,
+    # then retry it. None (default): off, so only the per-read limit and the total deadline above apply. Off
+    # because a healthy call can be quiet for long: with Claude's thinking display "omitted" (the default on
+    # Haiku, Sonnet and Opus 5.5) no event arrives while the model thinks, and the documentation gives pings no
+    # interval; one healthy saved call took 167 s. Set it only from measured quiet times (Usage.attempt_stats).
+    llm_stall_seconds: float | None = Field(default=None, gt=0)
     store_prompts: bool = False  # keep full prompt text in call records handed to a sink
     langfuse: bool = False  # trace calls with Langfuse (needs the `langfuse` extra)
 

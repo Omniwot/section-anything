@@ -7,10 +7,18 @@
 - The client always gets an explicit `base_url` and `api_key` from `Settings`, so ambient
   ``OPENAI_BASE_URL`` / ``ANTHROPIC_BASE_URL`` settings of a host application never redirect these
   calls. Nothing is written to ``os.environ``.
-- No hidden retries (`max_retries=0`): one retry on refusal or unparsable output, done here.
+- No hidden retries (`max_retries=0`): retries are done here (`_Retries`). A failure that cannot succeed on a
+  second try (invalid request, authentication, permission, unknown model, no credit or a spend cap) fails at
+  once. Rate limits, overload, server errors and dropped connections wait first (the server's `retry-after`,
+  else a capped exponential backoff with jitter); a request the provider turned away with 429, 503 or 529 is
+  not billed, so it does not use up one of the call's attempts. Timeouts, refusals and unparsable answers are
+  retried at once, as before. A call never runs longer than `attempts` full attempt deadlines.
 - Each attempt has a total wall-clock deadline (`llm_timeout_seconds`; `local_timeout_seconds` for local
   models), stream consumption included: the clients' own timeouts only limit each read, so a stream
-  that keeps sending keep-alive pings could otherwise run forever.
+  that keeps sending keep-alive pings could otherwise run forever. Claude streams can also be cut when no
+  data at all has arrived for `llm_stall_seconds` (off by default).
+- Each attempt's timings, waits and rate-limit headers go to `Usage.attempt_stats` (not to the call records,
+  which hosts store as table rows, nor to the run's usage summary).
 - Cost cap: checked before every attempt, and each call's output tokens are limited to what the
   remaining budget can pay for. A call in flight holds its worst case (`Usage.reserved_usd`) until its
   cost is counted, so calls made at the same time cannot together pass the cap.
@@ -23,8 +31,11 @@
 from __future__ import annotations
 
 import asyncio
+import email.utils
 import hashlib
 import logging
+import math
+import random
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -129,6 +140,11 @@ class Usage:
     # Worst-case cost of the paid attempts in flight, not yet in `cost_usd` (see `structured`).
     reserved_usd: float = 0.0
     in_flight: int = 0
+    # One entry per paid attempt, by its call-log `seq`: the wait before it, what was decided after it and, for
+    # Claude streams, time to the first event, the longest gap between events, the longest time without any data
+    # (pings included; measured every POLL_SECONDS) and the rate-limit headers (`_attempt_stats`). Kept out of
+    # the call records and of `summary()`, so neither changes; read it from the `Usage` passed in.
+    attempt_stats: list[dict] = field(default_factory=list)
 
     def begin(self, step: str, reserve: float) -> int:
         """An attempt starts: its call-log number and its step's place in `by_step` are taken now, in
@@ -214,12 +230,16 @@ class _BadOutput(Exception):
     """A response we reject. The message is ours and never quotes the response."""
 
 
+class StreamStalled(Exception):
+    """A Claude stream sent no data at all (no event, no ping) for `llm_stall_seconds`. The message is ours."""
+
+
 def describe_error(exc: BaseException) -> str:
     """Error text safe to log or store: type, HTTP status and error code, never prompt or output
     text (provider and validation messages can quote either)."""
     from section_anything.bridge import BridgeError
 
-    if isinstance(exc, _BadOutput | CostCapExceeded | ConfigError | BridgeError):
+    if isinstance(exc, _BadOutput | StreamStalled | CostCapExceeded | ConfigError | BridgeError):
         return f"{type(exc).__name__}: {exc}"
     if isinstance(exc, ValidationError):
         return f"ValidationError: {exc.error_count()} error(s)"
@@ -300,20 +320,287 @@ def _deadline_seconds(model: str, settings: Settings) -> float:
 
 
 @asynccontextmanager
-async def _deadline(seconds: float, sdk: Any, url: str) -> AsyncIterator[None]:
+async def _deadline(seconds: float, sdk: Any, url: str, watch: _StreamWatch | None = None) -> AsyncIterator[None]:
     """A total wall-clock limit on one attempt, response streaming included. The SDK clients' `timeout`
     is an httpx per-operation limit (connect, each read, ...): a streamed answer that keeps sending
     events or pings never trips it. Past the deadline the request is cancelled (the stream's `async
     with` closes the connection) and `sdk.APITimeoutError` is raised, the error a client timeout
-    raises, so the attempt is logged, counted and retried as one."""
+    raises, so the attempt is logged, counted and retried as one. With `watch` (Claude streams), a watchdog
+    measures the stream and, when `watch.stall` is set and no data has arrived for that long, ends the attempt
+    the same way with `StreamStalled`."""
     limit = asyncio.timeout(seconds)
     try:
         async with limit:
-            yield
+            dog = None if watch is None else asyncio.ensure_future(_watchdog(watch, limit))
+            try:
+                yield
+            finally:
+                if dog is not None:
+                    dog.cancel()
     except TimeoutError:
         if not limit.expired():
             raise
+        if watch is not None and watch.stalled:
+            raise StreamStalled(f"no data from the model for {watch.stall:g} s") from None
         raise sdk.APITimeoutError(request=_http_lib(sdk).Request("POST", url)) from None
+
+
+# ── Retries ─────────────────────────────────────────────────────────────────
+# Waits between attempts: the server's retry-after when it sends one, else RETRY_BASE_SECONDS doubling per wait up
+# to RETRY_CAP_SECONDS, times a jitter factor in (0.75, 1]. A wait is made only when the attempt after it still gets
+# its full deadline within the call's limit (`attempts` x the attempt deadline, today's worst case).
+RETRY_BASE_SECONDS = 1.0
+RETRY_CAP_SECONDS = 30.0
+# Requests turned away with 429 (rate limit), 503 or 529 (overload) before any work are not billed and do not use up
+# an attempt; at most this many per call.
+MAX_REFUSED = 6
+# Statuses that cannot succeed on a second try: invalid request, authentication, billing, permission, unknown model
+# or endpoint, request too large, unprocessable.
+_FINAL_STATUSES = frozenset({400, 401, 402, 403, 404, 413, 422})
+# Error codes or types meaning no credit or a spend cap reached (Anthropic: `error.details.error_code` of a 429;
+# OpenAI: `code` / `type` of a 429).
+_FINAL_CODES = frozenset({"enforced_spend_limit_reached", "contract_spend_limit_reached", "insufficient_quota",
+                          "billing_error"})
+_REFUSED_STATUSES = frozenset({429, 503, 529})
+# Error types an SSE `error` event can carry mid-stream (HTTP status 200) that a later try can get past.
+_TRANSIENT_TYPES = frozenset({"overloaded_error", "rate_limit_error", "api_error", "timeout_error"})
+POLL_SECONDS = 1.0  # how often the stream watchdog looks for new data (finer when llm_stall_seconds is small)
+
+# Injected in tests: the clock is the event loop's (virtual in tests), the sleep is used for retry waits only.
+_sleep = asyncio.sleep
+_random = random.random
+
+
+def _now() -> float:
+    return asyncio.get_running_loop().time()
+
+
+def _retry_after(headers: Any) -> float | None:
+    """Seconds from `retry-after-ms` or `retry-after` (seconds or an HTTP date), or None."""
+    if headers is None:
+        return None
+    for name, scale in (("retry-after-ms", 1000.0), ("retry-after", 1.0)):
+        value = headers.get(name)
+        if value is None:
+            continue
+        try:
+            seconds = float(value) / scale
+        except ValueError:
+            if name != "retry-after":
+                continue
+            try:
+                when = email.utils.parsedate_to_datetime(value)
+                seconds = when.timestamp() - time.time()
+            except (TypeError, ValueError, OverflowError):
+                continue
+        if math.isfinite(seconds):
+            return max(seconds, 0.0)
+    return None
+
+
+def _rate_headers(headers: Any) -> dict[str, str]:
+    """The provider's rate-limit headers (Anthropic `anthropic-ratelimit-*`, OpenAI `x-ratelimit-*`), if any."""
+    if headers is None:
+        return {}
+    try:
+        return {k.lower(): v for k, v in headers.items()
+                if k.lower().startswith(("anthropic-ratelimit-", "x-ratelimit-")) or k.lower() == "retry-after"}
+    except Exception:  # noqa: BLE001 — statistics only
+        return {}
+
+
+def _retry_kind(exc: BaseException, sdk: Any) -> tuple[str, float | None, Any]:
+    """What to do after a failed attempt: ("final", ...) cannot succeed on another try; ("refused", ...) the
+    provider turned the request away before any work (not billed): wait, and it does not use up an attempt;
+    ("wait", ...) transient: wait, then the next attempt; ("again", ...) the next attempt at once, as before
+    (timeouts, stalls, refusals, unparsable or cut-off answers, anything not recognised). Also the server's
+    retry-after (seconds) and the response headers."""
+    if isinstance(exc, StreamStalled):
+        return "again", None, None
+    timeout_error = getattr(sdk, "APITimeoutError", None)
+    if timeout_error is not None and isinstance(exc, timeout_error):
+        return "again", None, None
+    connection_error = getattr(sdk, "APIConnectionError", None)
+    if connection_error is not None and isinstance(exc, connection_error):
+        return "wait", None, None
+    status_error = getattr(sdk, "APIStatusError", None)
+    if status_error is None or not isinstance(exc, status_error):
+        return "again", None, None
+    status = getattr(exc, "status_code", None)
+    headers = getattr(getattr(exc, "response", None), "headers", None)
+    codes = {c for c in (getattr(exc, "error_code", None), getattr(exc, "code", None), getattr(exc, "type", None))
+             if isinstance(c, str)}
+    if status in _FINAL_STATUSES or codes & _FINAL_CODES:
+        return "final", None, headers
+    if headers is not None and headers.get("x-should-retry") == "false":
+        return "final", None, headers
+    after = _retry_after(headers)
+    if status in _REFUSED_STATUSES:
+        return "refused", after, headers
+    if status == 200 and codes & _TRANSIENT_TYPES:  # an `error` event inside a stream
+        return "wait", after, headers
+    if isinstance(status, int) and (status >= 500 or status in (408, 409)):
+        return "wait", after, headers
+    return "again", None, headers
+
+
+class _Retries:
+    """Attempt bookkeeping for one call: whether a failed attempt is tried again, after how long, and each
+    attempt's deadline, all within the call's limit of `attempts` full attempt deadlines (the worst case before
+    waits existed, when every failure was retried at once)."""
+
+    def __init__(self, attempts: int, per_attempt: float) -> None:
+        self.attempts = attempts
+        self.per_attempt = per_attempt
+        self.limit = attempts * per_attempt
+        self.start = _now()
+        self.made = 0  # attempts sent
+        self.counted = 0  # attempts that use up `attempts` (all but refused ones)
+        self.refused = 0
+        self.waits = 0
+        self.wait = 0.0  # before the next attempt
+        self.reason = ""  # why the call stopped early
+
+    def seconds(self) -> float:
+        """This attempt's deadline: the full one unless the call's limit is nearer."""
+        return max(0.0, min(self.per_attempt, self.limit - (_now() - self.start)))
+
+    def after(self, exc: BaseException, sdk: Any, stats: dict) -> bool:
+        """Record a failed attempt; True when another attempt should be made (after `self.wait` seconds)."""
+        kind, retry_after, headers = _retry_kind(exc, sdk)
+        stats["retry"] = kind
+        if retry_after is not None:
+            stats["retry_after_s"] = round(retry_after, 3)
+        if headers is not None and (rate := _rate_headers(headers)):
+            stats["ratelimit"] = rate
+        if kind == "refused":
+            self.refused += 1
+        else:
+            self.counted += 1
+        if kind == "final":
+            self.reason = "not retried: it cannot succeed on another try"
+            return False
+        if self.refused > MAX_REFUSED:
+            self.reason = f"turned away {self.refused} times"
+            return False
+        if self.counted >= self.attempts:
+            return False
+        elapsed = _now() - self.start
+        if kind == "again":
+            self.wait = 0.0
+            if self.limit - elapsed <= 0:
+                self.reason = f"no time left within the call's {self.limit:g} s limit"
+                return False
+            return True
+        if retry_after is not None:
+            wait = retry_after
+        else:
+            wait = min(RETRY_CAP_SECONDS, RETRY_BASE_SECONDS * 2 ** self.waits) * (1 - 0.25 * _random())
+        room = self.limit - elapsed - self.per_attempt  # time to wait that still leaves a full attempt
+        if wait > room:
+            if kind == "refused":
+                # Asking again sooner than the server said, or with less than a full attempt, is not worth it.
+                self.reason = (f"no retry: waiting {wait:.1f} s and a full attempt would pass the call's "
+                               f"{self.limit:g} s limit")
+                return False
+            # A failed attempt that was retried at once before waits existed still is, with a shorter wait (or
+            # none) and whatever time the call has left.
+            wait = max(0.0, room)
+            if self.limit - elapsed - wait <= 0:
+                self.reason = f"no time left within the call's {self.limit:g} s limit"
+                return False
+        self.waits += 1
+        self.wait = wait
+        return True
+
+    def failed(self, last: BaseException | None) -> LlmCallFailed:
+        n = self.made
+        why = f" ({self.reason})" if self.reason else ""
+        return LlmCallFailed(f"model call failed after {n} attempt{'' if n == 1 else 's'}: "
+                             f"{describe_error(last) if last else 'unknown'}{why}")
+
+
+def _attempt_stats(entry: dict, retries: _Retries) -> dict:
+    """The `Usage.attempt_stats` entry of one attempt, joined to its call record by `seq`."""
+    return {"seq": entry["seq"], "step": entry["step"], "attempt": entry["attempt"],
+            "waited_s": round(retries.wait, 3) if entry["attempt"] > 1 else 0.0}
+
+
+async def _pause(retries: _Retries, usage: Usage, cap: float, price: Price | None, prompt_chars: int,
+                 max_output_tokens: int, chars_per_token: float) -> None:
+    """Wait before a retry, but only when the cap can still pay for it (else raise CostCapExceeded now)."""
+    if retries.wait <= 0:
+        return
+    if _over_cap(usage, cap, price):
+        raise _cap_reached(usage, cap)
+    _affordable_output(price, prompt_chars, usage, cap, max_output_tokens, chars_per_token)
+    await _sleep(retries.wait)
+
+
+class _StreamWatch:
+    """Timings of one Claude stream: time to the first event, the longest gap between events (`ping` events are
+    hidden by the SDK, so a model thinking with its thinking display omitted shows as one long gap), and the
+    longest time with no data at all, pings included (read from the response's byte count every poll, so to
+    within a poll). With `stall` set, the attempt is ended when no data has arrived for that long."""
+
+    def __init__(self, stall: float | None) -> None:
+        self.stall = stall
+        self.poll = POLL_SECONDS if stall is None else min(POLL_SECONDS, stall / 4)
+        self.started = self.last_event = self.last_data = _now()
+        self.first_event: float | None = None
+        self.longest_gap = 0.0
+        self.longest_quiet = 0.0
+        self.events = 0
+        self.response: Any = None
+        self.bytes = 0
+        self.stalled = False
+
+    def _data(self, now: float) -> None:
+        self.longest_quiet = max(self.longest_quiet, now - self.last_data)
+        self.last_data = now
+
+    def _byte_count(self) -> int:
+        n = getattr(self.response, "num_bytes_downloaded", 0)
+        return n if isinstance(n, int) else 0
+
+    def opened(self, response: Any) -> None:
+        """The response headers arrived."""
+        self.response = response
+        self._data(_now())
+
+    def event(self) -> None:
+        now = _now()
+        if self.first_event is None:
+            self.first_event = now - self.started
+        self.longest_gap = max(self.longest_gap, now - self.last_event)
+        self.last_event = now
+        self.events += 1
+        self.bytes = self._byte_count()
+        self._data(now)
+
+    def quiet(self) -> float:
+        """Seconds since data last arrived, as seen now."""
+        now = _now()
+        n = self._byte_count()
+        if n != self.bytes:
+            self.bytes = n
+            self._data(now)
+        return now - self.last_data
+
+    def stats(self) -> dict:
+        self.longest_quiet = max(self.longest_quiet, self.quiet())
+        ms = lambda s: None if s is None else int(s * 1000)  # noqa: E731
+        return {"first_event_ms": ms(self.first_event), "longest_event_gap_ms": ms(self.longest_gap),
+                "longest_quiet_ms": ms(self.longest_quiet), "events": self.events, "stalled": self.stalled}
+
+
+async def _watchdog(watch: _StreamWatch, limit: asyncio.Timeout) -> None:
+    while True:
+        await asyncio.sleep(watch.poll)
+        if watch.quiet() >= (watch.stall if watch.stall is not None else math.inf):
+            watch.stalled = True
+            limit.reschedule(asyncio.get_running_loop().time())  # ends the attempt now, as its deadline would
+            return
 
 
 def _http_lib(sdk: Any) -> Any:
@@ -452,17 +739,23 @@ async def structured(
     }
     client = _client(model, s)
     last: BaseException | None = None
+    retries = _Retries(attempts, _deadline_seconds(model, s))
     try:
-        for attempt in range(1, attempts + 1):
+        while True:
+            await _pause(retries, usage, cost_cap_usd, price, len(prompt), max_output_tokens, CHARS_PER_TOKEN)
             if _over_cap(usage, cost_cap_usd, price):  # re-checked before every paid attempt
                 raise _cap_reached(usage, cost_cap_usd)
             kwargs[max_key] = _affordable_output(price, len(prompt), usage, cost_cap_usd, max_output_tokens)
             hold = _worst_cost(price, len(prompt), usage, kwargs[max_key])
             t0 = time.monotonic()
+            retries.made += 1
+            attempt = retries.made
             entry = {**base, "attempt": attempt, "status": "error", "error": None, "response": None,
                      "seq": usage.begin(step, hold)}
+            stats = _attempt_stats(entry, retries)
+            again = False
             try:
-                async with _deadline(_deadline_seconds(model, s), _openai_sdk(), "chat/completions"):
+                async with _deadline(retries.seconds(), _openai_sdk(), "chat/completions"):
                     resp = await client.chat.completions.parse(**kwargs)
                 entry.update(usage.add(model, resp.usage, price))
                 msg = resp.choices[0].message
@@ -480,13 +773,17 @@ async def structured(
                 last = exc
                 entry["error"] = describe_error(exc)
                 logger.warning("sectioning model call attempt %s failed: %s", attempt, entry["error"])
+                again = retries.after(exc, _openai_sdk(), stats)
             finally:
                 usage.end(hold)
                 entry["latency_ms"] = int((time.monotonic() - t0) * 1000)
                 await usage.record(entry)
+                usage.attempt_stats.append(stats)
+            if not again:
+                break
     finally:
         await client.close()
-    raise LlmCallFailed(f"model call failed after {attempts} attempts: {describe_error(last) if last else 'unknown'}")
+    raise retries.failed(last)
 
 
 # The strategies ask for OpenAI's "low", which still reasons (gpt-6-luna: 416 reasoning tokens on READoc
@@ -551,20 +848,32 @@ async def _structured_anthropic(
     }
     client = _client(model, settings)
     last: BaseException | None = None
+    retries = _Retries(attempts, settings.llm_timeout_seconds)
     try:
-        for attempt in range(1, attempts + 1):
+        while True:
+            await _pause(retries, usage, cost_cap_usd, price, len(prompt), max_output_tokens, CLAUDE_CHARS_PER_TOKEN)
             if _over_cap(usage, cost_cap_usd, price):  # re-checked before every paid attempt
                 raise _cap_reached(usage, cost_cap_usd)
             kwargs["max_tokens"] = _affordable_output(price, len(prompt), usage, cost_cap_usd, max_output_tokens,
                                                      CLAUDE_CHARS_PER_TOKEN)
             hold = _worst_cost(price, len(prompt), usage, kwargs["max_tokens"], CLAUDE_CHARS_PER_TOKEN)
             t0 = time.monotonic()
+            retries.made += 1
+            attempt = retries.made
             entry = {**base, "attempt": attempt, "status": "error", "error": None, "response": None,
                      "seq": usage.begin(step, hold)}
+            stats = _attempt_stats(entry, retries)
+            watch = _StreamWatch(settings.llm_stall_seconds)
+            again = False
             try:
-                async with _deadline(settings.llm_timeout_seconds, _anthropic_sdk(), "v1/messages"), \
+                async with _deadline(retries.seconds(), _anthropic_sdk(), "v1/messages", watch), \
                         client.messages.stream(**kwargs) as stream:
-                    msg = await stream.get_final_message()
+                    watch.opened(getattr(stream, "response", None))
+                    async for _event in stream:  # read here, not in get_final_message, to time the events
+                        watch.event()
+                    msg = await stream.get_final_message()  # the stream is read: the accumulated message
+                if rate := _rate_headers(getattr(watch.response, "headers", None)):
+                    stats["ratelimit"] = rate
                 entry.update(usage.add_anthropic(model, msg.usage, price))
                 if msg.stop_reason == "refusal":
                     entry["status"] = "refused"
@@ -589,13 +898,18 @@ async def _structured_anthropic(
                 last = exc
                 entry["error"] = describe_error(exc)
                 logger.warning("sectioning model call attempt %s failed: %s", attempt, entry["error"])
+                again = retries.after(exc, _anthropic_sdk(), stats)
             finally:
                 usage.end(hold)
                 entry["latency_ms"] = int((time.monotonic() - t0) * 1000)
                 await usage.record(entry)
+                stats.update(watch.stats())
+                usage.attempt_stats.append(stats)
+            if not again:
+                break
     finally:
         await client.close()
-    raise LlmCallFailed(f"model call failed after {attempts} attempts: {describe_error(last) if last else 'unknown'}")
+    raise retries.failed(last)
 
 
 async def _structured_browser(
