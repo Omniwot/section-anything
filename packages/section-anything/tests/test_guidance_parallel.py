@@ -901,3 +901,65 @@ def test_non_latin_prompts_fall_back_to_one_at_a_time_where_the_old_gate_overlap
         parallel = _cap_run(monkeypatch, samples, cap, None, wide=True)
         assert parallel[3] > 1 and parallel[:2] == serial[:2], cap
         assert parallel[2] == pytest.approx(serial[2], rel=1e-12, abs=1e-15)
+
+
+# ── with the retry waits (speed/retry): a rate limit inside an overlapped burst ──
+
+# The sample reads use asyncio.to_thread; on the jumping clock the runner's executor shutdown "times out" at once.
+@pytest.mark.filterwarnings("ignore:The executor did not finish:RuntimeWarning")
+def test_a_rate_limited_writer_call_waits_and_the_job_sends_what_one_at_a_time_sends(monkeypatch, samples):
+    """Four writer calls overlap and part 2 is refused with a 429 carrying retry-after 7. The call waits 7 s
+    (the jitter fixed at its bottom), does not use up an attempt, and is sent again; the job completes with the
+    sheet, the requests and the cost of the one-at-a-time path, which meets the same refusal. No real sleeping:
+    the event loop's clock jumps (test_retry.VirtualLoop) and the waits are recorded."""
+    openai = pytest.importorskip("openai")
+    from test_retry import openai_error, run
+
+    waits: list[float] = []
+
+    async def sleep(seconds):
+        waits.append(round(seconds, 3))
+        await asyncio.sleep(seconds)
+
+    monkeypatch.setattr(llm, "_sleep", sleep)
+    monkeypatch.setattr(llm, "_random", lambda: 0.0)
+
+    async def hold(part):
+        await asyncio.sleep(1.0)  # a call takes 1 s of the loop's clock
+
+    def fail(part, attempt):
+        if part == 2 and attempt == 1:
+            return openai_error(openai.RateLimitError, 429, headers={"retry-after": "7"})
+        return None
+
+    def job(writers):
+        model = Model(hold=hold, fail=fail)
+        monkeypatch.setattr(llm, "_client", model.client)
+        records: list[dict] = []
+
+        async def sink(entry):
+            records.append(entry)
+
+        usage = llm.Usage(sink=sink)
+        waits.clear()
+        sheet, seconds = run(g.awrite_guidance(samples, _writers=writers, _usage=usage, **_opts()))
+        return model, sheet, seconds, usage, records, list(waits)
+
+    s_model, s_sheet, s_seconds, s_usage, s_records, s_waits = job(1)
+    p_model, p_sheet, p_seconds, p_usage, p_records, p_waits = job(None)
+    assert s_model.max_in_flight == 1 and p_model.max_in_flight == 4
+    assert s_waits == p_waits == [7.0]
+    assert s_model.attempts == p_model.attempts == {1: 1, 2: 2, 3: 1, 4: 1, 0: 1}  # 0: the merge
+    key = lambda kw: repr(sorted(kw.items()))  # noqa: E731
+    assert sorted(map(key, p_model.requests)) == sorted(map(key, s_model.requests))
+    assert p_model.requests[-1] == s_model.requests[-1]  # the merge, last in both
+    assert all(r["max_completion_tokens"] == llm.MAX_OUTPUT_TOKENS for r in p_model.requests)
+    assert p_sheet == s_sheet == "\n".join(f"- rule from part {c}" for c in range(1, 5)) + "\n"
+    assert (p_usage.cost_usd, p_usage.calls) == (s_usage.cost_usd, s_usage.calls)
+    assert p_usage.reserved_usd == s_usage.reserved_usd == 0 and p_usage.in_flight == 0
+    status = lambda rs: sorted((r["step"], r["attempt"], r["status"], r["error"]) for r in rs)  # noqa: E731
+    assert status(p_records) == status(s_records)
+    assert ("write sheet 2/4", 1, "error", "RateLimitError HTTP 429") in status(p_records)
+    # One at a time: four 1 s writer calls, the 7 s wait and the 1 s retry (the merge answers at once): 12 s.
+    # Overlapped: all four in the first second, then part 2's wait and retry: 9 s.
+    assert s_seconds == pytest.approx(12.0, abs=0.01) and p_seconds == pytest.approx(9.0, abs=0.01)
