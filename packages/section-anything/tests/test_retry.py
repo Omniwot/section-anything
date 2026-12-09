@@ -141,8 +141,9 @@ def answer(*before, gap: float = 0.0, headers: dict | None = None):
                                    content=_body(*steps))
 
 
-def stream(*steps):
-    return lambda: httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=_body(*steps))
+def stream(*steps, headers: dict | None = None):
+    return lambda: httpx2.Response(200, headers={"content-type": "text/event-stream", **(headers or {})},
+                                   content=_body(*steps))
 
 
 def error(status: int, kind: str, *, headers: dict | None = None, code: str | None = None,
@@ -259,6 +260,45 @@ def test_overload_inside_the_stream_waits_and_uses_an_attempt(claude, waits):
     claude(stream(first, OVERLOADED), stream(first, OVERLOADED))
     with pytest.raises(LlmCallFailed, match="after 2 attempts: APIStatusError HTTP 200"):
         _call(S, llm.Usage())
+
+
+@needs_sdk
+def test_do_not_retry_header_of_the_stream_does_not_make_a_midstream_error_final(claude, waits):
+    # An `error` event inside a stream carries the 200 response's headers; they say nothing about the error.
+    first = _events('{"answer": "ok"}')[0]
+    bodies = claude(stream(first, OVERLOADED, headers={"x-should-retry": "false"}), answer())
+    out, _ = _call(S, llm.Usage())
+    assert out.answer == "ok" and len(bodies) == 2 and waits == [1.0]
+
+
+@needs_sdk
+def test_server_retry_after_gets_a_floor_and_jitter_on_top(claude, waits, monkeypatch):
+    claude(error(429, "rate_limit_error", headers={"retry-after": "0"}), answer())
+    _call(S, llm.Usage())
+    assert waits == [1.0]  # never re-sent at once
+    monkeypatch.setattr(llm, "_random", lambda: 1.0)  # the jitter's top: +25%, never sooner than asked
+    claude(error(429, "rate_limit_error", headers={"retry-after": "0"}), answer())
+    _call(S, llm.Usage())
+    claude(error(429, "rate_limit_error", headers={"retry-after": "7"}), answer())
+    _call(S, llm.Usage())
+    claude(error(500, "api_error", headers={"retry-after": "7"}), answer())
+    _call(S, llm.Usage())
+    assert waits == [1.0, 1.25, 8.75, 8.75]
+
+
+def test_http_date_without_a_zone_is_read_as_utc(monkeypatch):
+    import email.utils
+    import time
+
+    monkeypatch.setenv("TZ", "Asia/Kolkata")  # 5:30 off UTC: a local-time reading would be off by hours
+    time.tzset()
+    try:
+        date = email.utils.formatdate(time.time() + 30)  # "..., 09 Dec 2026 10:00:00 -0000"
+        assert date.endswith("-0000")
+        assert 28 <= llm._retry_after({"retry-after": date}) <= 31
+    finally:
+        monkeypatch.undo()
+        time.tzset()
 
 
 @needs_sdk
@@ -402,16 +442,39 @@ def test_no_wait_or_retry_when_the_cap_cannot_pay(claude, waits):
 
 @needs_sdk
 def test_no_wait_past_the_calls_time_limit(claude, waits):
-    # Two attempts of 300 s: a call may take 600 s. Waiting 400 s and a full attempt would pass it.
-    bodies = claude(error(429, "rate_limit_error", headers={"retry-after": "400"}), answer())
-    with pytest.raises(LlmCallFailed, match=r"after 1 attempt: RateLimitError HTTP 429 \(no retry: waiting 400.0 s"):
+    # Two attempts of 300 s: a call may take 600 s, and an attempt needs at least half of 300 s. Waiting 500 s
+    # would leave 100 s: the call fails at once instead of waiting.
+    bodies = claude(error(429, "rate_limit_error", headers={"retry-after": "500"}), answer())
+    with pytest.raises(LlmCallFailed, match=r"after 1 attempt: RateLimitError HTTP 429 \(no retry: waiting 500.0 s "
+                                            r"would leave 100.0 s of the call's 600 s limit, under the 150 s"):
         _call(S, llm.Usage())
     assert len(bodies) == 1 and waits == [] and run.elapsed < 1
-    # Waits stop when the next one no longer leaves a full attempt inside the limit.
+    # Waits stop when the next one would leave less than 150 s.
     bodies = claude(*[error(429, "rate_limit_error", headers={"retry-after": "100"})] * 5)
-    with pytest.raises(LlmCallFailed, match=r"after 4 attempts: .*no retry"):
+    with pytest.raises(LlmCallFailed, match=r"after 5 attempts: .*no retry"):
         _call(S, llm.Usage())
-    assert waits == [100.0] * 3 and len(bodies) == 4 and run.elapsed <= 600
+    assert waits == [100.0] * 4 and len(bodies) == 5 and run.elapsed <= 600
+
+
+@needs_sdk
+def test_a_server_wait_that_does_not_fit_fails_at_once_for_any_status(claude, waits):
+    # A 500 asking for an hour: no 300 s idle wait cut to fit (the rule is the same as for 429, 503 and 529).
+    bodies = claude(error(500, "api_error", headers={"retry-after": "3600"}), answer())
+    with pytest.raises(LlmCallFailed, match=r"after 1 attempt: InternalServerError HTTP 500 \(no retry: waiting 3600.0 s"):
+        _call(S, llm.Usage())
+    assert len(bodies) == 1 and waits == [] and run.elapsed < 1
+
+
+@needs_sdk
+def test_no_attempt_starts_with_too_little_time_left(claude, waits):
+    # 290 s wait, then an attempt that runs into its 300 s deadline at 590 s: 10 s left, under the 150 s an
+    # attempt needs, so no third request with a 10 s deadline.
+    first = _events('{"answer": "ok"}')[0]
+    pings = [x for _ in range(100) for x in (10, PING)]
+    bodies = claude(error(429, "rate_limit_error", headers={"retry-after": "290"}), stream(first, *pings), answer())
+    with pytest.raises(LlmCallFailed, match=r"after 2 attempts: APITimeoutError \(no retry: only 10.0 s of the call's"):
+        _call(S, llm.Usage())
+    assert len(bodies) == 2 and waits == [290.0] and 590 <= run.elapsed <= 590.01
 
 
 @needs_sdk
@@ -419,8 +482,8 @@ def test_late_transient_failure_is_retried_at_once_within_the_limit(claude, wait
     first = _events('{"answer": "ok"}')[0]
     claude(stream(first, 299.6, OVERLOADED), answer())
     out, elapsed = _call(S, llm.Usage())
-    # The 1 s backoff is cut to the 0.4 s that still leave a full 300 s attempt inside the call's 600 s.
-    assert out.answer == "ok" and waits == [0.4] and elapsed < 600
+    # 1 s backoff, then 299.4 s left: more than the 150 s an attempt needs, so it is made.
+    assert out.answer == "ok" and waits == [1.0] and elapsed < 600
 
 
 @needs_sdk

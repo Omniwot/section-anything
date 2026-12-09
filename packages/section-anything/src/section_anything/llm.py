@@ -12,11 +12,14 @@
   once. Rate limits, overload, server errors and dropped connections wait first (the server's `retry-after`,
   else a capped exponential backoff with jitter); a request the provider turned away with 429, 503 or 529 is
   not billed, so it does not use up one of the call's attempts. Timeouts, refusals and unparsable answers are
-  retried at once, as before. A call never runs longer than `attempts` full attempt deadlines.
+  retried at once, as before. Attempts and waits never run longer than `attempts` full attempt deadlines (the
+  last attempt's call-record sink and closing the client come on top, as before), and no attempt starts with less than half an
+  attempt deadline left.
 - Each attempt has a total wall-clock deadline (`llm_timeout_seconds`; `local_timeout_seconds` for local
   models), stream consumption included: the clients' own timeouts only limit each read, so a stream
   that keeps sending keep-alive pings could otherwise run forever. Claude streams can also be cut when no
-  data at all has arrived for `llm_stall_seconds` (off by default).
+  data at all has arrived for `llm_stall_seconds` (off by default). A watchdog task runs beside every Claude
+  attempt, waking once a second, also when the cut is off: it measures the stream's quiet time.
 - Each attempt's timings, waits and rate-limit headers go to `Usage.attempt_stats` (not to the call records,
   which hosts store as table rows, nor to the run's usage summary).
 - Cost cap: checked before every attempt, and each call's output tokens are limited to what the
@@ -31,6 +34,7 @@
 from __future__ import annotations
 
 import asyncio
+import datetime
 import email.utils
 import hashlib
 import logging
@@ -358,11 +362,20 @@ async def _deadline(seconds: float, sdk: Any, url: str, watch: _StreamWatch | No
 
 
 # ── Retries ─────────────────────────────────────────────────────────────────
-# Waits between attempts: the server's retry-after when it sends one, else RETRY_BASE_SECONDS doubling per wait up
-# to RETRY_CAP_SECONDS, times a jitter factor in (0.75, 1]. A wait is made only when the attempt after it still gets
-# its full deadline within the call's limit (`attempts` x the attempt deadline, today's worst case).
+# Waits between attempts. With a server retry-after: that value, at least MIN_WAIT_SECONDS, plus up to 25% jitter on
+# top (calls refused together do not all come back in the same instant, and never sooner than the server asked).
+# Without: RETRY_BASE_SECONDS doubling per wait up to RETRY_CAP_SECONDS, times a jitter factor in (0.75, 1].
+# One rule for every status: a next attempt is made only if, after its wait, at least MIN_ATTEMPT_SHARE of an
+# attempt deadline is left within the call's limit (`attempts` x the attempt deadline, the worst case before waits
+# existed); otherwise the call fails at once, without waiting.
 RETRY_BASE_SECONDS = 1.0
 RETRY_CAP_SECONDS = 30.0
+MIN_WAIT_SECONDS = 1.0
+# Half the attempt deadline: 150 s by default. Saved Claude Haiku 5.5 Standard window calls (research finding F079,
+# both arms, 394 successful calls of 13k-53k-token prompts): p99 115 s, only 2 above 150 s (167 s, 240 s); answers
+# cut off at the 32,000-token limit took 106-127 s. An attempt with less time left would likely be cut, and a cut
+# attempt may still be billed.
+MIN_ATTEMPT_SHARE = 0.5
 # Requests turned away with 429 (rate limit), 503 or 529 (overload) before any work are not billed and do not use up
 # an attempt; at most this many per call.
 MAX_REFUSED = 6
@@ -402,6 +415,8 @@ def _retry_after(headers: Any) -> float | None:
                 continue
             try:
                 when = email.utils.parsedate_to_datetime(value)
+                if when.tzinfo is None:  # "-0000" or no zone: HTTP dates are GMT (RFC 9110), not local time
+                    when = when.replace(tzinfo=datetime.UTC)
                 seconds = when.timestamp() - time.time()
             except (TypeError, ValueError, OverflowError):
                 continue
@@ -444,7 +459,8 @@ def _retry_kind(exc: BaseException, sdk: Any) -> tuple[str, float | None, Any]:
              if isinstance(c, str)}
     if status in _FINAL_STATUSES or codes & _FINAL_CODES:
         return "final", None, headers
-    if headers is not None and headers.get("x-should-retry") == "false":
+    # A mid-stream `error` event carries the 200 response's headers, which speak for the stream, not the error.
+    if status != 200 and headers is not None and headers.get("x-should-retry") == "false":
         return "final", None, headers
     after = _retry_after(headers)
     if status in _REFUSED_STATUSES:
@@ -459,7 +475,10 @@ def _retry_kind(exc: BaseException, sdk: Any) -> tuple[str, float | None, Any]:
 class _Retries:
     """Attempt bookkeeping for one call: whether a failed attempt is tried again, after how long, and each
     attempt's deadline, all within the call's limit of `attempts` full attempt deadlines (the worst case before
-    waits existed, when every failure was retried at once)."""
+    waits existed, when every failure was retried at once). The limit counts attempts and waits from the first
+    attempt's start; the call-record sink between attempts is inside it (a slow sink shortens later attempts),
+    the last attempt's sink and closing the client are not. An attempt after waits may get less than a full deadline, but never
+    less than MIN_ATTEMPT_SHARE of one."""
 
     def __init__(self, attempts: int, per_attempt: float) -> None:
         self.attempts = attempts
@@ -497,31 +516,21 @@ class _Retries:
             return False
         if self.counted >= self.attempts:
             return False
-        elapsed = _now() - self.start
         if kind == "again":
-            self.wait = 0.0
-            if self.limit - elapsed <= 0:
-                self.reason = f"no time left within the call's {self.limit:g} s limit"
-                return False
-            return True
-        if retry_after is not None:
-            wait = retry_after
+            wait = 0.0
+        elif retry_after is not None:
+            wait = max(retry_after, MIN_WAIT_SECONDS) * (1 + 0.25 * _random())
         else:
             wait = min(RETRY_CAP_SECONDS, RETRY_BASE_SECONDS * 2 ** self.waits) * (1 - 0.25 * _random())
-        room = self.limit - elapsed - self.per_attempt  # time to wait that still leaves a full attempt
-        if wait > room:
-            if kind == "refused":
-                # Asking again sooner than the server said, or with less than a full attempt, is not worth it.
-                self.reason = (f"no retry: waiting {wait:.1f} s and a full attempt would pass the call's "
-                               f"{self.limit:g} s limit")
-                return False
-            # A failed attempt that was retried at once before waits existed still is, with a shorter wait (or
-            # none) and whatever time the call has left.
-            wait = max(0.0, room)
-            if self.limit - elapsed - wait <= 0:
-                self.reason = f"no time left within the call's {self.limit:g} s limit"
-                return False
-        self.waits += 1
+        least = MIN_ATTEMPT_SHARE * self.per_attempt
+        left = self.limit - (_now() - self.start) - wait
+        if left < least:
+            waiting = f"waiting {wait:.1f} s would leave" if wait else "only"
+            self.reason = (f"no retry: {waiting} {max(left, 0.0):.1f} s of the call's {self.limit:g} s limit, "
+                           f"under the {least:g} s an attempt needs")
+            return False
+        if wait:
+            self.waits += 1
         self.wait = wait
         return True
 
@@ -553,7 +562,9 @@ class _StreamWatch:
     """Timings of one Claude stream: time to the first event, the longest gap between events (`ping` events are
     hidden by the SDK, so a model thinking with its thinking display omitted shows as one long gap), and the
     longest time with no data at all, pings included (read from the response's byte count every poll, so to
-    within a poll). With `stall` set, the attempt is ended when no data has arrived for that long."""
+    within a poll). With `stall` set, the attempt is ended when no data has arrived for that long. The quiet clock
+    starts before the request is sent, so uploading a large prompt and waiting for the response headers count
+    as quiet. The watchdog polls even when `stall` is None, to measure the quiet time."""
 
     def __init__(self, stall: float | None) -> None:
         self.stall = stall
