@@ -303,6 +303,19 @@ def _free_previous(ext: Extraction, free: list[dict], windows: list[tuple[int, i
     return out
 
 
+def _scheme_previous(found: list[RawSection], limit: int = 8) -> list[RawSection]:
+    """PREVIOUS SECTIONS for windows read after window 1 (second design): from window 1's accepted sections, the latest
+    section at each level used, then the most recent others, up to `limit`, in document order. So every level of the
+    model's own scheme in window 1 is shown with an example of the heading it gave that level."""
+    latest = {s.level: i for i, s in enumerate(found)}
+    chosen = set(sorted(latest.values())[-limit:])
+    for i in range(len(found) - 1, -1, -1):
+        if len(chosen) >= limit:
+            break
+        chosen.add(i)
+    return [found[i] for i in sorted(chosen)]
+
+
 # Characters per prompt token the gate counts a call's hold with: denser than the cap check's own (llm.py: 3.0, and
 # 1.5 for Claude), so that a provider counting more prompt tokens than the cap check expects cannot make calls let
 # in together spend past the cap (each attempt's own reservation is sized at the cap check's ratio; with several
@@ -490,11 +503,14 @@ class LlmTextStrategy(Strategy):
     # and while the cap could not pay for both calls at their full output limit.
     overlap = True
 
-    # Private switch, not a setting and off by default (a paid test decides whether it ships): read every window
-    # at the same time, at most `_windows_in_flight` calls at once (`_run_parallel`), each window's PREVIOUS
-    # SECTIONS taken from Free's sections before it. Documents of one window, and local and browser models, are
-    # read as without it.
-    _parallel_windows = False
+    # Private switch, not a setting and off by default (a paid test decides whether it ships). True: every window
+    # at the same time, each window's PREVIOUS SECTIONS taken from Free's sections before it (first design; failed
+    # its paid test on level agreement, kept reachable for comparison). "first": window 1 read alone, as without the
+    # switch, then windows 2 to n at the same time, each with PREVIOUS SECTIONS chosen from window 1's accepted
+    # sections to show the model's level scheme (`_scheme_previous`; second design). Both: at most
+    # `_windows_in_flight` calls at once (`_run_parallel`). Local and browser models, documents of one window (and,
+    # with "first", of two) are read as without the switch.
+    _parallel_windows: bool | str = False
     _windows_in_flight = 8
 
     async def run(self, ext: Extraction, ctx: Context) -> list[RawSection]:
@@ -504,8 +520,9 @@ class LlmTextStrategy(Strategy):
         small = ctx.model.startswith((BROWSER_PREFIX, LOCAL_PREFIX))
         windows = _windows(ext, rows, 30_000 if small else self.window_chars)
         sig = _signals(ext) if (ctx.settings or Settings()).coverage_retry else None
-        if self._parallel_windows and not small and len(windows) > 1:
-            return await self._run_parallel(ext, ctx, rows, windows, sig)
+        first = self._parallel_windows == "first"
+        if self._parallel_windows and not small and len(windows) > (2 if first else 1):
+            return await self._run_parallel(ext, ctx, rows, windows, sig, first=first)
         found: list[RawSection] = []
         given: dict[tuple[int, int], list[RawSection]] = {}  # the PREVIOUS SECTIONS of each window's last prompt
         ahead: _Ahead | None = None
@@ -582,10 +599,14 @@ class LlmTextStrategy(Strategy):
         return found
 
     async def _run_parallel(self, ext: Extraction, ctx: Context, rows: list[str], windows: list[tuple[int, int]],
-                            sig: _Signals | None) -> list[RawSection]:
+                            sig: _Signals | None, *, first: bool = False) -> list[RawSection]:
         """Every window read at the same time, one task per window, at most `_windows_in_flight` calls at once
         within the cost cap (`_Gate`). A window's PREVIOUS SECTIONS are the last 8 of Free's sections that start
         before it (`_free_previous`; Free is computed here, once, and keep_strong reuses it through `ctx.free`).
+        With `first`, window 1 is read alone first, with the prompts the serial path sends it (its halves, if it is
+        cut off, get the sections accepted before them, as in series), and only once its answer is accepted are
+        windows 2 to n started, each with PREVIOUS SECTIONS chosen from window 1's accepted sections
+        (`_scheme_previous`); Free is not computed here (keep_strong computes it after the windows, as in series).
         Each task makes the window's first reading, its coverage check and re-read, and the cut-off path (retried
         once at the same limit inside `structured`, then the window read as two halves, each half with Free's
         sections before it) as the serial path does. Answers are joined in window order, so the result does not
@@ -597,13 +618,16 @@ class LlmTextStrategy(Strategy):
         cancels every window and waits for their cleanup in the same bounded way; a further cancel is raised at
         once."""
         n = len(windows)
-        if ctx.free is not None:
-            free = await ctx.free()
-        else:  # the strategy run on its own, outside `pipeline.run`
-            from section_anything.pipeline import free_sections  # the pipeline imports this module
+        given: list[RawSection] = []
+        if not first:
+            if ctx.free is not None:
+                free = await ctx.free()
+            else:  # the strategy run on its own, outside `pipeline.run`
+                from section_anything.pipeline import free_sections  # the pipeline imports this module
 
-            free = await free_sections(ext, ctx.settings, internal=True)
-        given = _free_previous(ext, free, windows)
+                free = await free_sections(ext, ctx.settings, internal=True)
+            given = _free_previous(ext, free, windows)
+        scheme: list[RawSection] = []  # with `first`: the PREVIOUS SECTIONS of windows 2 to n, from window 1
         system = _system(TEXT_SYSTEM, ctx.settings)
         gate = _Gate(max(1, self._windows_in_flight), ctx.usage, ctx.cost_cap_usd)
         left: dict[int, list[tuple[int, int]]] = {k: [w] for k, w in enumerate(windows)}  # parts not yet kept
@@ -611,8 +635,13 @@ class LlmTextStrategy(Strategy):
         per: list[dict] = [{"parts": [], "notes": [], "splits": [], "steps": []} for _ in windows]
         steps_before = set(ctx.usage.by_step)
 
-        def user_for(a: int, b: int) -> tuple[str, list[RawSection]]:
-            prev = [p for p in given if p.start_line < a]
+        def user_for(k: int, a: int, b: int) -> tuple[str, list[RawSection]]:
+            if not first:
+                prev = [p for p in given if p.start_line < a]
+            elif k == 0:  # window 1 (or its later half): the sections accepted before it, as in series
+                prev = [p for part in per[0]["parts"] for p in part[3]]
+            else:
+                prev = scheme
             return (
                 f"PREVIOUS SECTIONS (most recent last):\n{_prev_block(prev)}\n\n"
                 f"DOCUMENT SLICE (lines {a}–{b - 1} of {len(rows)}):\n" + "\n".join(rows[a:b])
@@ -638,7 +667,7 @@ class LlmTextStrategy(Strategy):
             while j < len(todo):
                 a, b = todo[j]
                 name = f"{k + 1}/{n}" if len(todo) == 1 else f"{k + 1}.{j + 1}/{n}"
-                user, prev = user_for(a, b)
+                user, prev = user_for(k, a, b)
                 ctx.progress(finished[0] / n, f"Reading lines {a}–{b - 1} ({name})")
                 try:
                     secs = await read(ctx, user, a, b, f"read window {name}")
@@ -666,7 +695,7 @@ class LlmTextStrategy(Strategy):
                 left[k] = todo[j:]
             finished[0] += 1
 
-        tasks = [asyncio.ensure_future(window(k)) for k in range(n)]
+        tasks: list[asyncio.Future] = []
 
         def stop_after(k: int) -> Callable[[asyncio.Future], None]:
             def done(t: asyncio.Future) -> None:
@@ -677,8 +706,12 @@ class LlmTextStrategy(Strategy):
                         _cancel_once(later)
             return done
 
-        for k, t in enumerate(tasks):
-            t.add_done_callback(stop_after(k))
+        def start(ks: range) -> None:
+            for k in ks:  # tasks[k] is window k
+                t = asyncio.ensure_future(window(k))
+                t.add_done_callback(stop_after(k))
+                tasks.append(t)
+
         loop = asyncio.get_running_loop()
         until: float | None = None  # when the wait for cancelled windows' cleanup ends (one deadline for all of it)
 
@@ -691,17 +724,29 @@ class LlmTextStrategy(Strategy):
         def first_failed() -> int | None:
             return next((k for k, t in enumerate(tasks) if t.done() and not t.cancelled() and t.exception()), None)
 
+        async def drain() -> None:
+            # `asyncio.wait` never cancels what it waits for, so the caller's cancel reaches the handler below at
+            # once instead of first cancelling (and waiting on) one window.
+            while pending := [t for t in tasks if not t.done()]:
+                bad = first_failed()
+                if bad is not None and all(t.done() for t in tasks[:bad]):
+                    # Only the windows after the failed one are left, cancelled: wait for their cleanup, bounded.
+                    await asyncio.wait(pending, timeout=cleanup_left())
+                    return
+                await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+
         try:
             try:
-                # `asyncio.wait` never cancels what it waits for, so the caller's cancel reaches the handler below
-                # at once instead of first cancelling (and waiting on) one window.
-                while pending := [t for t in tasks if not t.done()]:
-                    bad = first_failed()
-                    if bad is not None and all(t.done() for t in tasks[:bad]):
-                        # Only the windows after the failed one are left, cancelled: wait for their cleanup, bounded.
-                        await asyncio.wait(pending, timeout=cleanup_left())
-                        break
-                    await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                if first:
+                    start(range(1))  # window 1 alone; the others start only once its answer is accepted
+                    await drain()
+                    if first_failed() is None:
+                        scheme[:] = _scheme_previous([p for part in per[0]["parts"] for p in part[3]])
+                        start(range(1, n))
+                        await drain()
+                else:
+                    start(range(n))
+                    await drain()
             except BaseException:  # the caller was cancelled: stop every window and let each clean up, bounded
                 for t in tasks:
                     _cancel_once(t)
@@ -721,7 +766,8 @@ class LlmTextStrategy(Strategy):
         for k in range(n):
             for a, b, prev, proposals in per[k]["parts"]:
                 ctx.usage.window_previous.append(_previous_record(
-                    k + 1, a, b, "free", prev, model_previous=found, in_flight_peak=gate.peak, alone=gate.alone))
+                    k + 1, a, b, "free" if not first else "model" if k == 0 else "window 1", prev,
+                    model_previous=found, in_flight_peak=gate.peak, alone=gate.alone))
                 found += proposals
         ctx.progress(1.0, f"{len(found)} sections proposed")
         return found
