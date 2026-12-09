@@ -765,6 +765,45 @@ def test_a_stuck_call_that_later_fails_is_not_logged_as_never_retrieved(monkeypa
     assert logged == []
 
 
+def test_a_call_stuck_before_releasing_its_reservation_holds_it_until_it_ends(monkeypatch, samples):
+    """As documented in `_in_order`: part 3 fails and part 4, once cancelled, is stuck inside the request (before
+    llm.py's `usage.end(hold)`). The job raises after `CLEANUP_S` with part 4's worst case still reserved and
+    one call in flight; both are released when part 4 ends. Nothing is spent by it."""
+    monkeypatch.setattr(g, "CLEANUP_S", 0.05)
+    release: dict[str, asyncio.Event] = {}
+
+    async def behave(part, attempt):
+        if part == 3:
+            await asyncio.sleep(0.005)
+            raise RuntimeError("made-up failure 3")
+        if part == 4:
+            try:
+                await asyncio.wait_for(asyncio.Event().wait(), 30)
+            except asyncio.CancelledError:
+                await release["request"].wait()  # closing the response on a dead connection
+                raise
+
+    model = ClosingModel(behave)
+    monkeypatch.setattr(llm, "_client", model.client)
+    out: dict[str, object] = {}
+
+    async def main():
+        release["request"] = asyncio.Event()
+        usage = llm.Usage()
+        with pytest.raises(LlmCallFailed, match="RuntimeError"):
+            await g.awrite_guidance(samples, _usage=usage, **_opts())
+        out["at_raise"] = (usage.reserved_usd > 0, usage.in_flight, usage.cost_usd)
+        release["request"].set()
+        for _ in range(5):
+            await asyncio.sleep(0.01)
+        out["later"] = (usage.reserved_usd, usage.in_flight, usage.cost_usd)
+
+    asyncio.run(main())
+    held, in_flight, spent = out["at_raise"]
+    assert held and in_flight == 1
+    assert out["later"] == (0.0, 0, spent)  # released when the call ends; it adds no cost
+
+
 # ── streams are read one at a time ──
 
 class SlowStream(io.RawIOBase):

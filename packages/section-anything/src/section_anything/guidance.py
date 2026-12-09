@@ -303,7 +303,13 @@ async def _in_order(jobs: Sequence[Callable[[], Awaitable[T]]], workers: int, *,
     Cleanup of a cancelled job (a call's client close and call-log entry) is waited for, but at most
     `CLEANUP_S` seconds; a job whose cleanup takes longer is left cancelled and the error is raised. When the
     caller is cancelled, its first cancel waits for that cleanup in the same way; a further cancel cancels
-    what is left again and is raised at once."""
+    what is left again and is raised at once.
+
+    A call left behind that way can still hold its cost reservation when the error is raised: if it is stuck
+    inside the request (for example closing the HTTP response) it has not reached llm.py's
+    `finally: usage.end(hold)`, so the shared `Usage` still shows its worst case in `reserved_usd` and one call
+    in `in_flight` until the call ends. Nothing is spent by it; only a caller that reuses that `Usage` for more
+    capped calls in that window sees less room under the cap. The accounting is left as it is."""
     if workers <= 1 or len(jobs) <= 1:
         return [await job() for job in jobs]
     sem = asyncio.Semaphore(workers)
