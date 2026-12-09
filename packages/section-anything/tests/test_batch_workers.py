@@ -700,8 +700,9 @@ def _outcome_in_a_thread(fn, wait_s: float = 5.0):
 def test_system_exit_or_keyboard_interrupt_inside_a_document_reaches_the_caller_in_order(
         escape, where, docs, quick_extract, monkeypatch, never_retrieved):
     """One at a time, a progress callback that raises SystemExit (sys.exit) or KeyboardInterrupt for the second
-    document gets that exception to the caller after the first result. With workers the same, not a hang."""
-    install(monkeypatch, Tracking(delay=lambda doc: 0.002))
+    document gets that exception to the caller after the first result. With workers the same, not a hang, even
+    when it happens while the first document is still waiting on its call."""
+    install(monkeypatch, Tracking(delay=lambda doc: 0.05 if doc == "Alpha" else 0.0))
 
     def cb(f, m):
         if m.startswith("beta.pdf") and (("Reading page" in m) == (where == "page")):
@@ -767,6 +768,26 @@ def test_the_caller_never_waits_on_a_dead_loop_thread(docs, quick_extract, monke
     out = _outcome_in_a_thread(lambda: len(list(section_many(docs, "quick", api_key="sk-test", workers=4))))
     assert out == {"exc": "_LoopDied(\"section_many: the batch's event loop stopped unexpectedly\")"}
     assert time.monotonic() - t0 < 2
+
+    # The same with a loop thread that ends abruptly, cleaning nothing up: the caller's fetch is never resolved,
+    # and only the caller's own watch on the thread gets it out.
+    loops = []
+
+    def abrupt(loop, died):
+        loops.append(loop)
+        asyncio.set_event_loop(loop)
+        loop.run_forever()
+
+    monkeypatch.setattr(batch, "_serve", abrupt)
+    t0 = time.monotonic()
+    out = _outcome_in_a_thread(lambda: len(list(section_many(docs, "quick", api_key="sk-test", workers=4))))
+    assert out == {"exc": "_LoopDied(\"section_many: the batch's event loop stopped unexpectedly\")"}
+    assert time.monotonic() - t0 < 2
+    left = [t for t in asyncio.all_tasks(loops[0]) if not t.done()]  # tidy up what the abrupt end left
+    for t in left:
+        t.cancel()
+    loops[0].run_until_complete(asyncio.wait(left, timeout=1))
+    loops[0].close()
 
 
 def test_the_callers_context_reaches_each_document(docs, quick_extract, monkeypatch):
