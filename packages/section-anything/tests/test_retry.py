@@ -478,6 +478,26 @@ def test_no_attempt_starts_with_too_little_time_left(claude, waits):
 
 
 @needs_sdk
+def test_a_slow_sink_after_the_retry_decision_shortens_the_next_attempt(claude, waits):
+    # From the independent check, as the `_Retries` docstring now says: the floor is checked when attempt 1 fails
+    # at its 300 s deadline (300 s left), before its record goes to the sink. A 200 s sink then leaves attempt 2
+    # only 100 s, under the 150 s floor; it still ends at the call's 600 s limit.
+    sunk: list[int] = []
+
+    async def slow(entry):
+        sunk.append(entry["attempt"])
+        if entry["attempt"] == 1:
+            await asyncio.sleep(200)
+
+    first = _events('{"answer": "ok"}')[0]
+    pings = [x for _ in range(100) for x in (10, PING)]
+    bodies = claude(stream(first, *pings), stream(first, *pings))
+    with pytest.raises(LlmCallFailed, match="after 2 attempts: APITimeoutError"):
+        _call(S, llm.Usage(sink=slow))
+    assert len(bodies) == 2 and sunk == [1, 2] and waits == [] and 599.9 <= run.elapsed <= 600.01
+
+
+@needs_sdk
 def test_late_transient_failure_is_retried_at_once_within_the_limit(claude, waits):
     first = _events('{"answer": "ok"}')[0]
     claude(stream(first, 299.6, OVERLOADED), answer())

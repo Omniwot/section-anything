@@ -363,8 +363,8 @@ async def _deadline(seconds: float, sdk: Any, url: str, watch: _StreamWatch | No
 # top (calls refused together do not all come back in the same instant, and never sooner than the server asked).
 # Without: RETRY_BASE_SECONDS doubling per wait up to RETRY_CAP_SECONDS, times a jitter factor in (0.75, 1].
 # One rule for every status: a next attempt is made only if, after its wait, at least MIN_ATTEMPT_SHARE of an
-# attempt deadline is left within the call's limit (`attempts` x the attempt deadline, the worst case before waits
-# existed); otherwise the call fails at once, without waiting.
+# attempt deadline would be left within the call's limit (`attempts` x the attempt deadline, the worst case before
+# waits existed), as counted when the failed attempt ends; otherwise the call fails at once, without waiting.
 RETRY_BASE_SECONDS = 1.0
 RETRY_CAP_SECONDS = 30.0
 MIN_WAIT_SECONDS = 1.0
@@ -474,8 +474,11 @@ class _Retries:
     attempt's deadline, all within the call's limit of `attempts` full attempt deadlines (the worst case before
     waits existed, when every failure was retried at once). The limit counts attempts and waits from the first
     attempt's start; the call-record sink between attempts is inside it (a slow sink shortens later attempts),
-    the last attempt's sink and closing the client are not. An attempt after waits may get less than a full deadline, but never
-    less than MIN_ATTEMPT_SHARE of one."""
+    the last attempt's sink and closing the client are not. An attempt after waits may get less than a full deadline.
+    Whether to try again is decided when an attempt fails, before its call record goes to the sink: another attempt
+    is made only if, after its wait, at least MIN_ATTEMPT_SHARE of a deadline would be left. A slow sink after that
+    decision is not counted in it, so it can leave the next attempt less than that share (the attempt still ends
+    at the call's limit)."""
 
     def __init__(self, attempts: int, per_attempt: float) -> None:
         self.attempts = attempts
