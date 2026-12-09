@@ -77,6 +77,11 @@ ATTEMPTS = 2  # `llm.structured`'s attempts per call: the overlap check counts e
 # and 21% below the densest measured.
 GATE_CHARS_PER_TOKEN = {"openai": 2.0, "anthropic": 1.2}
 READS_MAX = 2  # samples read at the same time with `parallel_reads` (each read runs a PDF worker process)
+# Longest wait for cancelled calls to clean up (release their reservation, write their call-log entry, close
+# their client) before an error or the caller's cancel is raised. A healthy close or audit write takes
+# milliseconds; 5 s leaves room for a slow database sink while keeping a stuck one (no timeout of its own, a
+# dead connection) from holding the job: short beside a writer call (tens of seconds) or the 300 s deadline.
+CLEANUP_S = 5.0
 
 Progress = Callable[[float, str], None]
 T = TypeVar("T")
@@ -290,7 +295,12 @@ async def _in_order(jobs: Sequence[Callable[[], Awaitable[T]]], workers: int, *,
     Otherwise the jobs run as tasks on this event loop (not in threads: `Usage` is shared and unlocked). On
     failure the caller gets the error a plain loop would raise, that of the lowest-numbered job that fails:
     no job after it starts, jobs before it run to the end (a plain loop would have run them), and jobs after
-    it that are already running are cancelled with `cancel_later`, or else left to finish."""
+    it that are already running are cancelled with `cancel_later`, or else left to finish.
+
+    Cleanup of a cancelled job (a call's client close and call-log entry) is waited for, but at most
+    `CLEANUP_S` seconds; a job whose cleanup takes longer is left cancelled and the error is raised. When the
+    caller is cancelled, its first cancel waits for that cleanup in the same way; a further cancel cancels
+    what is left again and is raised at once."""
     if workers <= 1 or len(jobs) <= 1:
         return [await job() for job in jobs]
     sem = asyncio.Semaphore(workers)
@@ -312,15 +322,30 @@ async def _in_order(jobs: Sequence[Callable[[], Awaitable[T]]], workers: int, *,
                             _cancel_once(later)
                 raise
 
+    loop = asyncio.get_running_loop()
+    until: float | None = None  # when the wait for cancelled jobs' cleanup ends (one deadline for all of it)
+
+    def cleanup_left() -> float:
+        nonlocal until
+        if until is None:
+            until = loop.time() + CLEANUP_S
+        return max(0.0, until - loop.time())
+
     tasks.extend(asyncio.ensure_future(run(i, job)) for i, job in enumerate(jobs))
     try:
-        await asyncio.wait(tasks)
-    except BaseException:  # the caller was cancelled: stop every job and let each clean up
+        while pending := [t for t in tasks if not t.done()]:
+            if cancel_later and first_bad < len(tasks) and all(t.done() for t in tasks[:first_bad + 1]):
+                # Only cancelled later jobs are left: wait for their cleanup, bounded.
+                await asyncio.wait(pending, timeout=cleanup_left())
+                break
+            await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+    except BaseException:  # the caller was cancelled: stop every job and let each clean up, bounded
         for t in tasks:
             _cancel_once(t)
-        await _settle(tasks)
+        await _settle(tasks, cleanup_left())
         raise
-    errors = [None if t.cancelled() else t.exception() for t in tasks]  # every exception is retrieved
+    # Every exception is retrieved; a job still cleaning up after `CLEANUP_S` comes after the failed one.
+    errors = [None if not t.done() or t.cancelled() else t.exception() for t in tasks]
     for exc in errors:
         if exc is not None:
             raise exc
@@ -334,19 +359,23 @@ def _cancel_once(task: asyncio.Task) -> None:
         task.cancel()
 
 
-async def _settle(tasks: Sequence[asyncio.Task]) -> None:
-    """Wait until every task is done, even when the caller is cancelled again meanwhile (`asyncio.wait`
-    never cancels what it waits for)."""
+async def _settle(tasks: Sequence[asyncio.Task], limit: float) -> None:
+    """Wait for cancelled tasks to finish their cleanup, at most `limit` seconds (`asyncio.wait` never cancels
+    what it waits for, so the caller's cancel being handled does not cut that cleanup short). A further cancel
+    of the caller while waiting cancels the tasks left once more and is raised at once."""
     pending = [t for t in tasks if not t.done()]
-    while pending:
-        try:
-            await asyncio.wait(pending)
-        except asyncio.CancelledError:
-            pass  # the caller's own cancel is raised by the caller once every task has cleaned up
-        pending = [t for t in pending if not t.done()]
-    for t in tasks:  # retrieve every exception, so none is logged as never retrieved
-        if not t.cancelled():
-            t.exception()
+    try:
+        if pending:
+            await asyncio.wait(pending, timeout=limit)
+    except asyncio.CancelledError:
+        for t in pending:
+            if not t.done():
+                t.cancel()  # the caller insists: cut the cleanup short
+        raise
+    finally:
+        for t in tasks:  # retrieve every exception, so none is logged as never retrieved
+            if t.done() and not t.cancelled():
+                t.exception()
 
 
 def _custom_endpoint(model: str, s: Settings) -> bool:

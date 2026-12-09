@@ -575,23 +575,20 @@ def test_a_later_failure_does_not_drop_a_cancelled_calls_log_entry(monkeypatch, 
     assert 4 in model.closed
 
 
-def test_a_second_cancel_by_the_caller_still_lets_every_call_clean_up(monkeypatch, samples):
-    """The caller cancels with four calls in flight, then cancels again while one of them is closing."""
-    state: dict[str, asyncio.Event] = {}
-
+def test_the_callers_cancel_waits_for_every_calls_cleanup(monkeypatch, samples):
+    """The caller cancels once with four calls in flight; one of them takes a while to close its client: every
+    close finishes before the cancel is raised."""
     async def behave(part, attempt):
         await asyncio.wait_for(asyncio.Event().wait(), 5)
 
     async def on_close(part):
         if part == 2:
-            state["in_close"].set()
             await asyncio.sleep(0.02)
 
     model = ClosingModel(behave, on_close)
     monkeypatch.setattr(llm, "_client", model.client)
 
     async def main():
-        state["in_close"] = asyncio.Event()
         usage = llm.Usage()
         task = asyncio.ensure_future(g.awrite_guidance(samples, _usage=usage, **_opts()))
         for _ in range(200):
@@ -599,8 +596,6 @@ def test_a_second_cancel_by_the_caller_still_lets_every_call_clean_up(monkeypatc
             if len(model.started) == 4:
                 break
         task.cancel()
-        await asyncio.wait_for(state["in_close"].wait(), 5)
-        task.cancel()  # again, while part 2 is closing its client
         with pytest.raises(asyncio.CancelledError):
             await task
         return usage
@@ -608,6 +603,111 @@ def test_a_second_cancel_by_the_caller_still_lets_every_call_clean_up(monkeypatc
     usage = asyncio.run(main())
     assert sorted(model.closed) == [1, 2, 3, 4]
     assert usage.reserved_usd == 0 and usage.in_flight == 0
+
+
+def _stuck(monkeypatch, *, earlier_hang: bool):
+    """Part 3 fails; part 4 is then cancelled and its client close never returns (a dead connection, or an
+    audit sink with no timeout). Parts 1 and 2 hang (`earlier_hang`) or answer."""
+    release: dict[str, asyncio.Event] = {}
+
+    async def behave(part, attempt):
+        if part == 3:
+            await asyncio.sleep(0.005)
+            raise RuntimeError("made-up failure 3")
+        if part == 4 or earlier_hang:
+            await asyncio.wait_for(asyncio.Event().wait(), 30)
+
+    async def on_close(part):
+        if part == 4:
+            await release["close"].wait()  # set only when the test ends
+
+    model = ClosingModel(behave, on_close)
+    monkeypatch.setattr(llm, "_client", model.client)
+    return model, release
+
+
+def test_caller_timeout_still_works_when_a_cancelled_calls_cleanup_never_finishes(monkeypatch, samples):
+    """From the independent check: the caller's own timeout must end the job even when a cancelled call's
+    cleanup never finishes; the wait for that cleanup is capped at `CLEANUP_S` (shortened here)."""
+    monkeypatch.setattr(g, "CLEANUP_S", 0.05)
+    model, release = _stuck(monkeypatch, earlier_hang=True)
+    out: dict[str, object] = {}
+
+    async def main():
+        release["close"] = asyncio.Event()
+        loop = asyncio.get_running_loop()
+
+        async def job():
+            async with asyncio.timeout(0.05):
+                await g.awrite_guidance(samples, _usage=llm.Usage(), **_opts())
+
+        t0 = loop.time()
+        task = asyncio.ensure_future(job())
+        done, _ = await asyncio.wait([task], timeout=1.0)
+        out["done"], out["seconds"] = bool(done), loop.time() - t0
+        out["closed"] = sorted(model.closed)  # when the job returned
+        release["close"].set()
+        try:
+            await task
+        except BaseException as exc:  # noqa: BLE001
+            out["error"] = type(exc).__name__
+
+    asyncio.run(main())
+    assert out["done"] and out["error"] == "TimeoutError", out
+    assert 4 in model.close_started and 4 not in out["closed"]  # left cancelled, not waited for
+
+
+def test_a_second_cancel_gets_out_at_once_while_a_cleanup_never_finishes(monkeypatch, samples):
+    """At the default cap the first cancel waits for cleanup; a second cancel from the caller cuts it short."""
+    model, release = _stuck(monkeypatch, earlier_hang=True)
+    out: dict[str, object] = {}
+
+    async def main():
+        release["close"] = asyncio.Event()
+        usage = llm.Usage()
+        task = asyncio.ensure_future(g.awrite_guidance(samples, _usage=usage, **_opts()))
+        for _ in range(500):
+            await asyncio.sleep(0.001)
+            if 4 in model.close_started:
+                break
+        task.cancel()
+        done, _ = await asyncio.wait([task], timeout=0.05)
+        out["after_first"] = bool(done)  # still waiting for part 4's cleanup (up to CLEANUP_S)
+        task.cancel()
+        done, _ = await asyncio.wait([task], timeout=0.5)
+        out["after_second"] = bool(done)
+        release["close"].set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        out["usage"] = (usage.reserved_usd, usage.in_flight)
+
+    asyncio.run(main())
+    assert out == {"after_first": False, "after_second": True, "usage": (0.0, 0)}
+
+
+def test_a_failed_job_raises_after_the_cleanup_time_cap(monkeypatch, samples):
+    """Without any cancel from the caller: part 3 fails, part 4's cleanup never finishes, parts 1 and 2 answer.
+    The error is raised once `CLEANUP_S` (shortened here) has passed, not never."""
+    monkeypatch.setattr(g, "CLEANUP_S", 0.05)
+    model, release = _stuck(monkeypatch, earlier_hang=False)
+    out: dict[str, object] = {}
+
+    async def main():
+        release["close"] = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        t0 = loop.time()
+        task = asyncio.ensure_future(g.awrite_guidance(samples, _usage=llm.Usage(), **_opts()))
+        done, _ = await asyncio.wait([task], timeout=1.0)
+        out["done"], out["seconds"] = bool(done), loop.time() - t0
+        out["closed"] = sorted(model.closed)  # when the job returned
+        release["close"].set()
+        with pytest.raises(LlmCallFailed, match="RuntimeError") as err:
+            await task
+        out["error"] = str(err.value)
+
+    asyncio.run(main())
+    assert out["done"] and out["seconds"] >= 0.05, out
+    assert out["closed"] == [1, 2, 3]  # part 4 left cancelled after the cap
 
 
 # ── streams are read one at a time ──
