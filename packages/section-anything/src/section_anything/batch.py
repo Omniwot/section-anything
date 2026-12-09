@@ -162,7 +162,9 @@ def section_many(
     documents are in flight at once, so their model calls wait together: a batch of quick or standard
     documents takes about 1/`workers` of the time, as far as the provider's rate limits allow (a
     refused call waits and retries; see `structured`). Each document runs exactly as it would alone
-    (the same requests, sections, cost and cap) and results still come in input order, each when you
+    (the same requests, sections, cost and cap; only timings differ, as between any two runs, and with
+    them anything that depends on time, such as a retry made only while enough of a call's time limit
+    is left) and results still come in input order, each when you
     ask for it; at most `workers` documents are between their start and your loop (so at most that
     many trees and extracted texts are held). Errors are handled as above, the first in input order:
     with ``on_error="raise"``, a `ConfigError` or another exception, the documents after the failing
@@ -174,7 +176,8 @@ def section_many(
 
     Only the waiting overlaps. Extraction (the step that takes memory: a worker process per PDF) runs
     for at most `extract_workers` documents at a time (default 1; raise it only with memory to spare;
-    with ``isolate_extraction=False`` it stays 1), and the rules run one document at a time, so in
+    with ``isolate_extraction=False`` it stays 1; it counts only with `workers` above 1), and the
+    rules run one document at a time, so in
     free mode `workers` gains little: the next PDF's extraction runs while the rules work on the one
     before. Documents still run one at a time, whatever `workers` says, when `max_usd_total` is set
     (each document's cap is what the documents before it left, known only once they finish), for

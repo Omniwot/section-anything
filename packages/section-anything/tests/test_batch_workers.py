@@ -652,3 +652,9 @@ def test_called_from_inside_a_running_loop(docs, quick_extract, monkeypatch):
         return [plain(r) for r in section_many(docs, "quick", api_key="sk-test", workers=3)]
 
     assert asyncio.run(inside()) == one
+
+
+def test_configuration_error_is_raised_before_any_pdf_is_read(docs, monkeypatch):
+    monkeypatch.setattr(api, "extract_pdf", lambda *_a, **_k: pytest.fail("a PDF was read"))
+    with pytest.raises(ConfigError, match="needs an API key"):
+        list(section_many(docs, "quick", workers=4))
