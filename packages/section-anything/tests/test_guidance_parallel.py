@@ -6,6 +6,7 @@ read) except in the last test. Calls overlap through events, never through long 
 from __future__ import annotations
 
 import asyncio
+import gc
 import inspect
 import io
 import math
@@ -713,6 +714,55 @@ def test_a_failed_job_raises_after_the_cleanup_time_cap(monkeypatch, samples):
     asyncio.run(main())
     assert out["done"] and out["seconds"] >= 0.05, out
     assert out["closed"] == [1, 2, 3]  # part 4 left cancelled after the cap
+
+
+@pytest.mark.parametrize("caller_timeout", [False, True], ids=["failure", "caller-timeout"])
+def test_a_stuck_call_that_later_fails_is_not_logged_as_never_retrieved(monkeypatch, samples, caller_timeout):
+    """From the independent check: a call still cleaning up after `CLEANUP_S` is left cancelled; when its
+    cleanup later raises, its exception is still retrieved, so asyncio logs no "Task exception was never
+    retrieved". Either part 3 fails (the failure path) or the caller's timeout ends the job (`_settle`); part
+    4's client close is stuck past the cap and then raises."""
+    monkeypatch.setattr(g, "CLEANUP_S", 0.05)
+    release: dict[str, asyncio.Event] = {}
+
+    async def behave(part, attempt):
+        if part == 3 and not caller_timeout:
+            await asyncio.sleep(0.005)
+            raise RuntimeError("made-up failure 3")
+        if part == 4 or caller_timeout:
+            await asyncio.wait_for(asyncio.Event().wait(), 30)
+
+    async def on_close(part):
+        if part == 4:
+            await release["close"].wait()
+            raise OSError("made-up close failure")
+
+    model = ClosingModel(behave, on_close)
+    monkeypatch.setattr(llm, "_client", model.client)
+    logged: list[str | None] = []
+
+    async def main():
+        asyncio.get_running_loop().set_exception_handler(lambda _loop, ctx: logged.append(ctx.get("message")))
+        release["close"] = asyncio.Event()
+
+        async def job():
+            if caller_timeout:
+                async with asyncio.timeout(0.05):
+                    await g.awrite_guidance(samples, _usage=llm.Usage(), **_opts())
+            else:
+                await g.awrite_guidance(samples, _usage=llm.Usage(), **_opts())
+
+        with pytest.raises(TimeoutError if caller_timeout else LlmCallFailed):
+            await job()
+        assert 4 in model.close_started and 4 not in model.closed  # left behind, still closing
+        release["close"].set()
+        for _ in range(5):
+            await asyncio.sleep(0.01)
+            gc.collect()
+
+    asyncio.run(main())
+    gc.collect()
+    assert logged == []
 
 
 # ── streams are read one at a time ──

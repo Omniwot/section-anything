@@ -347,7 +347,9 @@ async def _in_order(jobs: Sequence[Callable[[], Awaitable[T]]], workers: int, *,
             _cancel_once(t)
         await _settle(tasks, cleanup_left())
         raise
-    # Every exception is retrieved; a job still cleaning up after `CLEANUP_S` comes after the failed one.
+    # Every exception is retrieved; a job still cleaning up after `CLEANUP_S` comes after the failed one and
+    # retrieves its own when it ends.
+    _retrieve_later(tasks)
     errors = [None if not t.done() or t.cancelled() else t.exception() for t in tasks]
     for exc in errors:
         if exc is not None:
@@ -379,6 +381,21 @@ async def _settle(tasks: Sequence[asyncio.Task], limit: float) -> None:
         for t in tasks:  # retrieve every exception, so none is logged as never retrieved
             if t.done() and not t.cancelled():
                 t.exception()
+        _retrieve_later(tasks)  # tasks left cleaning up after `limit` or a further cancel
+
+
+def _retrieve_later(tasks: Sequence[asyncio.Task]) -> None:
+    """Have each task still running retrieve its own exception when it ends. A task left cancelled after the
+    cleanup cap is no longer awaited; if its cleanup then raises, asyncio would log "Task exception was never
+    retrieved"."""
+    for t in tasks:
+        if not t.done():
+            t.add_done_callback(_retrieve)
+
+
+def _retrieve(task: asyncio.Task) -> None:
+    if not task.cancelled() and (exc := task.exception()) is not None:
+        logger.debug("a step left cancelled after the cleanup time cap ended with %s", type(exc).__name__)
 
 
 def _custom_endpoint(model: str, s: Settings) -> bool:
