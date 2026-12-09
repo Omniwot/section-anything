@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import logging
+import math
 import random
 import re
 from types import SimpleNamespace
@@ -475,7 +477,7 @@ def _holds(monkeypatch, ext, prices) -> list[float]:
     _run(monkeypatch, model, ext, parallel=True, cap=100.0, prices=prices, coverage_retry=False)
     ctx, _, _ = _context(100.0, prices)
     reqs = sorted(model.requests, key=lambda kw: int(SLICE.search(kw["messages"][1]["content"]).group(1)))
-    return [llm_text._call_hold(ctx, len(kw["messages"][0]["content"]) + 2 + len(kw["messages"][1]["content"]))
+    return [llm_text._call_hold(ctx, f'{kw["messages"][0]["content"]}\n\n{kw["messages"][1]["content"]}')
             for kw in reqs]
 
 
@@ -486,7 +488,10 @@ def test_tight_cap_at_the_boundary(monkeypatch, slack, peak):
     prices = {"m": {"input": 0.10, "output": 10.0}}
     holds = _holds(monkeypatch, _doc(3), prices)
     assert all(h == pytest.approx(2 * (llm.MAX_OUTPUT_TOKENS * 10.0 / 1e6), rel=0.01) for h in holds)
-    cap = sum(holds) * (1 + slack)
+    total = 0.0
+    for h in holds:  # added left to right as the gate adds them (Python 3.12's sum() rounds differently)
+        total += h
+    cap = total * (1 + slack)
     model = Model()
     found, usage, _, _ = _run(monkeypatch, model, _doc(3), parallel=True, cap=cap, prices=prices,
                               coverage_retry=False)
@@ -567,3 +572,259 @@ def test_one_window_documents_are_read_as_today(monkeypatch, parallel):
     assert model.requests == base.requests and len(model.requests) == 2  # first reading and re-read
     assert sections == sections0 and calls == calls0 == ["free after 2 model calls"]
     assert [r["from"] for r in usage.window_previous] == ["model"]
+
+
+
+# ── A provider that counts more prompt tokens than the estimate (checker's probe) ──
+
+
+class Dense:
+    """OpenAI-style fake that bills `cpt` characters per prompt token (the cap check assumes 3.0; gpt-6-luna was
+    measured at 2.39) and uses every output token it is allowed: each call's first attempt is cut off at its limit,
+    the second answers at its limit."""
+
+    def __init__(self, cpt: float) -> None:
+        self.cpt, self.attempts, self.peak, self.in_flight = cpt, {}, 0, 0
+        self.max: list[int] = []
+
+    def client(self, _model, _settings):
+        fake = self
+
+        async def parse(**kw):
+            system, user = kw["messages"][0]["content"], kw["messages"][1]["content"]
+            key = int(SLICE.search(user).group(1))
+            fake.attempts[key] = fake.attempts.get(key, 0) + 1
+            fake.max.append(kw["max_completion_tokens"])
+            fake.in_flight += 1
+            fake.peak = max(fake.peak, fake.in_flight)
+            try:
+                for _ in range(3):
+                    await asyncio.sleep(0)
+            finally:
+                fake.in_flight -= 1
+            usage = SimpleNamespace(prompt_tokens=math.ceil(len(f"{system}\n\n{user}") / fake.cpt),
+                                    completion_tokens=kw["max_completion_tokens"], prompt_tokens_details=None,
+                                    completion_tokens_details=None)
+            if fake.attempts[key] == 1:
+                msg = SimpleNamespace(refusal=None, parsed=None)
+                return SimpleNamespace(usage=usage, choices=[SimpleNamespace(message=msg, finish_reason="length")])
+            heads = [int(m.group(1)) for m in HEADING.finditer(user)]
+            secs = [TextSection(start_line=i, level=1, title_from_text=True, title="") for i in heads]
+            msg = SimpleNamespace(refusal=None, parsed=TextResult(sections=secs))
+            return SimpleNamespace(usage=usage, choices=[SimpleNamespace(message=msg, finish_reason="stop")])
+
+        async def close():
+            return None
+
+        return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(parse=parse)), close=close)
+
+
+def _dense_run(monkeypatch, parallel: bool, cap: float, prices) -> tuple[float, Dense]:
+    fake = Dense(2.39)
+    monkeypatch.setattr(llm, "_client", fake.client)
+    ctx, _, _ = _context(cap, prices, coverage_retry=False)
+    with pytest.raises(CostCapExceeded):  # the cap is set to end the run
+        asyncio.run(_strategy(parallel).run(_doc(8), ctx))
+    return ctx.usage.cost_usd, fake
+
+
+def test_a_provider_counting_more_prompt_tokens_cannot_push_the_parallel_path_past_the_cap(monkeypatch):
+    # The checker's probe: input-heavy made-up price, 8 windows, the cap set to the 8 calls' holds as the gate
+    # counted them before the margin (prompts at the cap check's 3.0 characters per token). Every attempt bills
+    # 2.39 characters per token and its whole output limit. In series the run stops under the cap; in parallel,
+    # holds at 3.0 let 8 attempts run on too-small reservations and the run spent 7% over the cap.
+    prices = {"m": {"input": 2.0, "output": 0.05}}
+    model = Model()
+    _run(monkeypatch, model, _doc(8), parallel=True, cap=100.0, prices=prices, coverage_retry=False)
+    ctx, _, _ = _context(100.0, prices)
+    price = ctx.settings.price_for("m")
+    old = sum(2 * llm._worst_cost(price, len(f'{kw["messages"][0]["content"]}\n\n{kw["messages"][1]["content"]}'),
+                                  ctx.usage, llm.MAX_OUTPUT_TOKENS, 3.0) for kw in model.requests)
+    serial, _ = _dense_run(monkeypatch, False, old, prices)
+    parallel, fake = _dense_run(monkeypatch, True, old, prices)
+    assert serial <= old and parallel <= old
+    # Without the margin (the gate counting at the cap check's ratio) the same run passes the cap.
+    monkeypatch.setattr(llm_text, "GATE_CHARS_PER_TOKEN", {"openai": 3.0, "anthropic": 1.5})
+    monkeypatch.setattr(llm_text, "_gate_chars", lambda text, cpt: len(text))
+    before, fake_before = _dense_run(monkeypatch, True, old, prices)
+    assert before > old * 1.05 and fake_before.peak == 8
+
+
+def test_the_hold_counts_denser_than_the_cap_check_and_non_ascii_as_tokens():
+    ctx, _, _ = _context(1.0, {"m": {"input": 1.0, "output": 0.0}})
+    one = lambda text: llm_text._call_hold(ctx, text) / llm_text.CALL_ATTEMPTS  # noqa: E731
+    assert one("a" * 2000) == pytest.approx(1000 / 1e6)  # 2.0 characters per token
+    assert one("⟨" * 2000) == pytest.approx(2000 / 1e6)  # one token each
+    claude, _, _ = _context(1.0, {"claude-x": {"input": 1.0, "output": 0.0}})
+    claude.model = "claude-x"
+    assert llm_text._call_hold(claude, "a" * 1200) / 2 == pytest.approx(1000 / 1e6)  # 1.2 for Claude
+
+
+# ── Cancelling and cleanup ──────────────────────────────────────────────────
+
+
+class _AsyncioLog(logging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.msgs: list[str] = []
+
+    def emit(self, record):
+        self.msgs.append(record.getMessage())
+
+
+@pytest.fixture
+def asyncio_log():
+    import gc
+    h = _AsyncioLog()
+    logging.getLogger("asyncio").addHandler(h)
+    yield h.msgs
+    gc.collect()
+    logging.getLogger("asyncio").removeHandler(h)
+    assert [m for m in h.msgs if "never retrieved" in m or "destroyed but it is pending" in m] == []
+
+
+def _stuck_cleanup_context(**kw):
+    """A call-record sink that never returns for a cancelled call (its record has no error text), as a dead database
+    connection would; every other record is written."""
+    ctx, entries, _ = _context(**kw)
+
+    async def sink(entry):
+        if entry["status"] == "error" and entry["error"] is None:
+            await asyncio.Event().wait()
+        entries.append(entry)
+
+    ctx.usage.sink = sink
+    return ctx
+
+
+def test_a_stuck_sink_needs_no_more_cancels_than_in_series(monkeypatch, asyncio_log):
+    async def stuck(_entry):
+        await asyncio.Event().wait()
+
+    def cancels(parallel: bool) -> int:
+        model = Model(held=True)
+        monkeypatch.setattr(llm, "_client", model.client)
+        ctx, _, _ = _context()
+        ctx.usage.sink = stuck
+
+        async def go():
+            t = asyncio.ensure_future(_strategy(parallel).run(_doc(4), ctx))
+            await model.until(4 if parallel else 1)
+            n = 0
+            while not t.done() and n < 10:
+                t.cancel()
+                n += 1
+                await asyncio.wait({t}, timeout=0.02)
+            return n
+
+        return asyncio.run(go())
+
+    assert cancels(True) <= cancels(False) == 2
+
+
+def test_one_cancel_ends_the_run_after_at_most_the_cleanup_limit(monkeypatch, asyncio_log):
+    monkeypatch.setattr(llm_text, "CLEANUP_S", 0.05)
+    model = Model(held=True)
+    monkeypatch.setattr(llm, "_client", model.client)
+    ctx = _stuck_cleanup_context()
+
+    async def go():
+        t = asyncio.ensure_future(_strategy(True).run(_doc(4), ctx))
+        await model.until(4)
+        loop = asyncio.get_running_loop()
+        t0 = loop.time()
+        t.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await t
+        return loop.time() - t0
+
+    assert asyncio.run(go()) < 1.0
+
+
+def test_a_caller_timeout_with_a_cleanup_that_never_finishes(monkeypatch, asyncio_log):
+    monkeypatch.setattr(llm_text, "CLEANUP_S", 0.05)
+    model = Model(held=True)
+    monkeypatch.setattr(llm, "_client", model.client)
+    ctx = _stuck_cleanup_context()
+
+    async def go():
+        async with asyncio.timeout(0.05):
+            await _strategy(True).run(_doc(4), ctx)
+
+    with pytest.raises(TimeoutError):
+        asyncio.run(go())
+
+
+def test_a_second_cancel_is_raised_at_once(monkeypatch, asyncio_log):
+    monkeypatch.setattr(llm_text, "CLEANUP_S", 60.0)  # the first cancel would wait a minute for the stuck cleanup
+    model = Model(held=True)
+    monkeypatch.setattr(llm, "_client", model.client)
+    ctx = _stuck_cleanup_context()
+
+    async def go():
+        t = asyncio.ensure_future(_strategy(True).run(_doc(4), ctx))
+        await model.until(4)
+        t.cancel()
+        done, _ = await asyncio.wait({t}, timeout=0.05)
+        assert not done  # still waiting for the cleanup
+        t.cancel()
+        done, _ = await asyncio.wait({t}, timeout=0.5)
+        assert done and t.cancelled()
+
+    asyncio.run(go())
+
+
+def test_a_later_failure_while_a_cancelled_call_cleans_up_keeps_the_first_window_s_error(monkeypatch, asyncio_log):
+    monkeypatch.setattr(llm_text, "CLEANUP_S", 0.05)
+
+    def plan(win, reread, n):
+        return FailEarly("made up") if win[0] == L else FailLate("made up") if win[0] == 2 * L else None
+
+    async def drive(model, task):
+        await model.until(4)
+        for attempt in (0, 1):  # window 3 fails first; window 4 is cancelled and its cleanup never ends
+            await model.release((2 * L, False, attempt))
+        await model.release((0, False, 0))
+        for attempt in (0, 1):  # then window 2 fails, while window 4 is still cleaning up
+            await model.release((L, False, attempt))
+
+    model = Model(plan, held=True)
+    monkeypatch.setattr(llm, "_client", model.client)
+    ctx = _stuck_cleanup_context()
+
+    async def go():
+        task = asyncio.ensure_future(_strategy(True).run(_doc(4), ctx))
+        await drive(model, task)
+        return await task
+
+    with pytest.raises(LlmCallFailed, match="FailEarly"):  # not a timeout, not window 3's
+        asyncio.run(go())
+    assert next(r for r in model.log if r["window"][0] == 3 * L)["cancelled"]
+
+
+@pytest.mark.parametrize("offset", [-0.002, 0.0, 0.002])
+def test_a_cancel_as_the_cleanup_deadline_expires(monkeypatch, asyncio_log, offset):
+    monkeypatch.setattr(llm_text, "CLEANUP_S", 0.03)
+
+    def plan(win, reread, n):
+        return FailEarly("made up") if win[0] == L else None
+
+    model = Model(plan, held=True)
+    monkeypatch.setattr(llm, "_client", model.client)
+    ctx = _stuck_cleanup_context()
+
+    async def go():
+        task = asyncio.ensure_future(_strategy(True).run(_doc(3), ctx))
+        await model.until(3)
+        await model.release((0, False, 0))
+        for attempt in (0, 1):
+            await model.release((L, False, attempt))
+        loop = asyncio.get_running_loop()
+        loop.call_later(llm_text.CLEANUP_S + offset, task.cancel)
+        done, _ = await asyncio.wait({task}, timeout=1.0)
+        assert done
+        return task
+
+    task = asyncio.run(go())
+    # Either outcome is a clean end: the window's error, or the caller's cancel; never a timeout error.
+    assert task.cancelled() or isinstance(task.exception(), LlmCallFailed)
