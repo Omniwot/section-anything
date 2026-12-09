@@ -13,8 +13,14 @@ represent the documents the sheet will be used on can make results worse (resear
 sheet written from samples whose annexes were templates and tables made the model skip numbered
 annex groups in another document).
 
-Calls run one at a time, so the cost cap holds exactly: the whole job is estimated first and refused
-when the estimate is over `max_usd`, and every call is checked against the cap again before it starts.
+The cost cap: the whole job is estimated first and refused when the estimate is over `max_usd`, and
+every call is checked against the cap again before it starts. The writer calls (one per part of about
+90,000 characters of the samples) do not depend on each other, so they run at the same time, at most
+`WRITERS_MAX` at once, but only when every one of them could run all its attempts at its full output
+limit within the cap: then each call is sent exactly what it would be sent one at a time, and none is
+refused that the one-at-a-time path would allow. Otherwise, and for local or browser models, they run
+one at a time. Their partial sheets are merged in sample order either way. The merge, shorten and
+rewrite calls depend on what came before and run one at a time.
 """
 
 from __future__ import annotations
@@ -24,17 +30,17 @@ import concurrent.futures
 import logging
 import math
 import re
-from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
 from section_anything.api import _require_price, _settings_for
-from section_anything.config import Price, Settings
+from section_anything.config import BROWSER_PREFIX, LOCAL_PREFIX, Price, Settings
 from section_anything.errors import ConfigError, CostCapExceeded, limit_hint
 from section_anything.extract import Extraction
 from section_anything.isolate import PdfInput, extract_pdf
-from section_anything.llm import Usage, structured, token_profile
+from section_anything.llm import Usage, fits_together, structured, token_profile
 from section_anything.strategies.llm_text import TEXT_SYSTEM, _tagged
 
 __all__ = ["awrite_guidance", "write_guidance"]
@@ -54,8 +60,16 @@ MIN_SAMPLES = 2
 THINKING_SHARE = 0.5
 TOKENS_PER_WORD = 2  # a sheet's answer tokens per word, generous (Markdown, placeholders)
 CHARS_PER_WORD = 7  # characters per word of a sheet, for the merge, shorten and rewrite prompts
+# Writer calls in flight at once. Each is a prompt of up to about 94,000 characters (about 60,000 Claude
+# tokens); four at once stay far below a provider's per-minute input limits (Claude Haiku 5.5, lowest tier:
+# 2,000,000 input tokens a minute) but are a sudden burst, which providers may answer with 429. More would
+# add little: samples of two to five documents rarely make more than four parts, and the merge waits for all.
+WRITERS_MAX = 4
+ATTEMPTS = 2  # `llm.structured`'s attempts per call: the overlap check counts each call's worst case this often
+READS_MAX = 2  # samples read at the same time with `parallel_reads` (each read runs a PDF worker process)
 
 Progress = Callable[[float, str], None]
+T = TypeVar("T")
 
 
 class Sheet(BaseModel):
@@ -257,10 +271,69 @@ def estimate_usd(exts: list[Extraction], model: str, settings: Settings) -> floa
     return usd
 
 
+# ── running independent steps at the same time ──
+
+async def _in_order(jobs: Sequence[Callable[[], Awaitable[T]]], workers: int, *, cancel_later: bool) -> list[T]:
+    """Run `jobs`, at most `workers` at a time, and return their results in job order.
+
+    With `workers` 1 (or one job) each job is awaited in turn in the caller's task, as a plain loop would.
+    Otherwise the jobs run as tasks on this event loop (not in threads: `Usage` is shared and unlocked). On
+    failure the caller gets the error a plain loop would raise, that of the lowest-numbered job that fails:
+    no job after it starts, jobs before it run to the end (a plain loop would have run them), and jobs after
+    it that are already running are cancelled with `cancel_later`, or else left to finish."""
+    if workers <= 1 or len(jobs) <= 1:
+        return [await job() for job in jobs]
+    sem = asyncio.Semaphore(workers)
+    first_bad = len(jobs)  # the lowest-numbered job known to have failed
+    tasks: list[asyncio.Task] = []
+
+    async def run(i: int, job: Callable[[], Awaitable[T]]) -> T | None:
+        nonlocal first_bad
+        async with sem:
+            if i > first_bad:
+                return None  # a plain loop would have stopped before this job
+            try:
+                return await job()
+            except Exception:
+                if i < first_bad:  # marked before the slot is freed, so no later job starts
+                    first_bad = i
+                    if cancel_later:
+                        for later in tasks[i + 1:]:
+                            later.cancel()
+                raise
+
+    tasks.extend(asyncio.ensure_future(run(i, job)) for i, job in enumerate(jobs))
+    try:
+        await asyncio.wait(tasks)
+    except BaseException:  # the caller was cancelled: stop every job and let each clean up
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
+    errors = [None if t.cancelled() else t.exception() for t in tasks]  # every exception is retrieved
+    for exc in errors:
+        if exc is not None:
+            raise exc
+    return [t.result() for t in tasks]
+
+
+def _writer_pool(model: str, s: Settings, usage: Usage, cap: float, prompts: list[str], wanted: int | None) -> int:
+    """How many writer calls may run at once: `wanted` (default: one per call, at most `WRITERS_MAX`), but
+    1 for local and browser models (they answer one request at a time; a queued request would use up its
+    own deadline) and 1 unless all the calls, each with all its attempts, could run at their full output
+    limit within the cap. Then a call's output limit and the cap check never depend on what the calls
+    beside it hold, so every call is sent and allowed exactly as when they run one at a time."""
+    workers = min(len(prompts), WRITERS_MAX if wanted is None else wanted)
+    if workers <= 1 or model.startswith((LOCAL_PREFIX, BROWSER_PREFIX)):
+        return 1
+    chars = [len(WRITER_SYSTEM) + 2 + len(u) for u in prompts] * ATTEMPTS  # as `structured` builds the prompt
+    return workers if fits_together(usage, cap, model, chars, s) else 1
+
+
 # ── the job ──
 
 async def _write(samples: Sequence[PdfInput], model: str, s: Settings, progress: Progress,
-                 usage: Usage) -> str:
+                 usage: Usage, parallel_reads: bool = False, writers: int | None = None) -> str:
     if isinstance(samples, str | bytes | bytearray | memoryview) or hasattr(samples, "read"):
         raise TypeError("samples is a list of PDFs, for example sorted(Path(folder).glob('*.pdf'))")
     samples = list(samples)
@@ -271,13 +344,20 @@ async def _write(samples: Sequence[PdfInput], model: str, s: Settings, progress:
                        "rather than its type. Use two to five samples that represent the documents you will run it on.",
                        len(samples))
     cap = s.max_usd_per_doc
-    exts: list[Extraction] = []
-    for k, pdf in enumerate(samples):
-        progress(0.1 * k / len(samples), f"Reading sample {k + 1} of {len(samples)}")
-        ext = await asyncio.to_thread(extract_pdf, pdf, settings=s)
-        if not ext.text.strip():
-            raise ConfigError(f"sample {k + 1} has no text layer: the PDF needs OCR first")
-        exts.append(ext)
+
+    def read(k: int, pdf: PdfInput) -> Callable[[], Awaitable[Extraction]]:
+        async def job() -> Extraction:
+            progress(0.1 * k / len(samples), f"Reading sample {k + 1} of {len(samples)}")
+            ext = await asyncio.to_thread(extract_pdf, pdf, settings=s)
+            if not ext.text.strip():
+                raise ConfigError(f"sample {k + 1} has no text layer: the PDF needs OCR first")
+            return ext
+        return job
+
+    # A read that fails stops later reads from starting; reads already running finish (their worker
+    # processes are not left behind).
+    exts = await _in_order([read(k, pdf) for k, pdf in enumerate(samples)], READS_MAX if parallel_reads else 1,
+                           cancel_later=False)
     usd = estimate_usd(exts, model, s)
     if usd > cap:
         need = f"{math.ceil(usd * 100) / 100:.2f}"
@@ -293,10 +373,17 @@ async def _write(samples: Sequence[PdfInput], model: str, s: Settings, progress:
 
     calls = _calls(exts)
     prompts = _write_prompts(calls, len(exts))
-    partials = []
-    for c, user in enumerate(prompts, 1):
-        progress(0.1 + 0.8 * (c - 1) / len(prompts), f"Writing from part {c} of {len(prompts)} of the samples")
-        partials.append(await ask(WRITER_SYSTEM, user, f"write sheet {c}/{len(prompts)}"))
+
+    def writer(c: int, user: str) -> Callable[[], Awaitable[str]]:
+        async def job() -> str:
+            progress(0.1 + 0.8 * (c - 1) / len(prompts), f"Writing from part {c} of {len(prompts)} of the samples")
+            return await ask(WRITER_SYSTEM, user, f"write sheet {c}/{len(prompts)}")
+        return job
+
+    # A failed call cancels the writer calls after it that are still running: the one-at-a-time path would
+    # never have started them.
+    partials = await _in_order([writer(c, user) for c, user in enumerate(prompts, 1)],
+                               _writer_pool(model, s, usage, cap, prompts, writers), cancel_later=True)
     if len(partials) == 1:
         sheet = partials[0]
     else:
@@ -329,16 +416,20 @@ async def awrite_guidance(
     max_mb: float | None = None,
     max_chars: int | None = None,
     progress: Progress | None = None,
+    parallel_reads: bool = False,
     _usage: Usage | None = None,
+    _writers: int | None = None,
 ) -> str:
-    """Async form of `write_guidance`."""
+    """Async form of `write_guidance`. `_writers` (private): writer calls at once; 1 runs them one at a time,
+    as before; default one per call, at most `WRITERS_MAX` (see `_writer_pool` for when it falls to 1)."""
     s = _settings_for(settings, api_key=api_key, base_url=base_url, provider=provider, max_usd_per_doc=max_usd,
                       prices=prices, max_pages=max_pages, max_mb=max_mb, max_chars=max_chars)
     model = (model or s.standard_model).strip()
     if not model:
         raise ConfigError("write_guidance needs a model: model= or SECTIONANY_STANDARD_MODEL")
     _require_price("standard", model, s)  # before any PDF is read: a refused run costs nothing
-    return await _write(samples, model, s, progress or (lambda _f, _m: None), _usage if _usage is not None else Usage())
+    return await _write(samples, model, s, progress or (lambda _f, _m: None), _usage if _usage is not None else Usage(),
+                        parallel_reads=parallel_reads, writers=_writers)
 
 
 def write_guidance(samples: Sequence[PdfInput], **opts: Any) -> str:
@@ -364,6 +455,12 @@ def write_guidance(samples: Sequence[PdfInput], **opts: Any) -> str:
     job is estimated before any model call and refused with `CostCapExceeded` when the estimate is
     over the cap; every call is checked against the cap again. `progress` is callback(fraction,
     message).
+
+    The model calls that write from different parts of the samples run at the same time (at most four)
+    when the cap could pay for all of them at once; their results are merged in sample order. The
+    samples are read one at a time. `parallel_reads=True` reads two at a time: faster on several long
+    samples, but each read runs its own PDF worker process, so it needs up to twice the memory. It is
+    off by default.
     """
     coro = awrite_guidance(samples, **opts)
     try:
