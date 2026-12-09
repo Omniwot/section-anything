@@ -106,6 +106,7 @@ class Tracking(FakeModel):
         self.together = 0  # most different documents waiting at once
         self.closed = 0
         self.opened = 0
+        self.answered: list[str] = []  # documents in the order their calls were answered
 
     async def _parse(self, **kwargs):
         doc = doc_of(kwargs["messages"][1]["content"])
@@ -114,7 +115,9 @@ class Tracking(FakeModel):
         self.together = max(self.together, len(self.waiting))
         try:
             await asyncio.sleep(self.delay(doc))
-            return await super()._parse(**kwargs)
+            out = await super()._parse(**kwargs)
+            self.answered.append(doc)
+            return out
         finally:
             self.waiting.discard(doc)
 
@@ -153,9 +156,10 @@ def test_four_workers_give_each_document_its_one_at_a_time_requests_and_result(m
                                                                                monkeypatch):
     serial = install(monkeypatch, Tracking())
     one = [plain(r) for r in section_many(docs, mode, api_key="sk-test")]
-    # Later documents answer first, so they finish out of order.
-    fast = install(monkeypatch, Tracking(delay=lambda doc: 0.002 * (len(docs) - NAMES.index(doc))))
+    # Later documents answer first (40, 30, 20, 10 ms), so they finish out of order.
+    fast = install(monkeypatch, Tracking(delay=lambda doc: 0.01 * (len(docs) - NAMES.index(doc))))
     four = [plain(r) for r in section_many(docs, mode, api_key="sk-test", workers=4)]
+    assert fast.answered[0] != "Alpha" and fast.answered[-1] == "Alpha"  # finished out of order
     assert four == one  # every tree, cost and cap, in input order
     assert sorted(fast.by_doc) == sorted(serial.by_doc) == sorted(NAMES[:4])
     for doc in serial.by_doc:
@@ -179,13 +183,43 @@ def test_workers_one_is_todays_path(docs, quick_extract, monkeypatch):
     assert requests_json(fake.requests) == requests_json(alone.requests)  # same requests, same order
 
 
+class Held(Tracking):
+    """Calls wait until `release` is set."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.release = asyncio.Event()
+
+    async def _parse(self, **kwargs):
+        doc = doc_of(kwargs["messages"][1]["content"])
+        self.waiting.add(doc)
+        self.together = max(self.together, len(self.waiting))
+        await self.release.wait()
+        self.waiting.discard(doc)
+        return await FakeModel._parse(self, **kwargs)
+
+
 def test_in_flight_bound_and_extraction_bound(tmp_path, quick_extract, monkeypatch):
     paths = make_docs(tmp_path, 8)
     quick_extract["warm"](paths)
-    fake = install(monkeypatch, Tracking(delay=lambda doc: 0.01))
-    results = list(section_many(paths, "quick", api_key="sk-test", workers=3))
-    assert [r.path for r in results] == paths and all(r.ok for r in results)
-    assert 2 <= fake.together <= 3 and quick_extract["peak"] == 1
+    fake = install(monkeypatch, Held())
+    out: list = []
+
+    async def go():
+        task = asyncio.ensure_future(_consume(paths, out, workers=3))
+        for _ in range(1000):
+            if len(fake.waiting) == 3:
+                break
+            await asyncio.sleep(0.002)
+        await asyncio.sleep(0.03)  # time for a fourth document to start, extract and call, were it allowed
+        held = (len(fake.waiting), quick_extract["calls"])
+        fake.release.set()
+        await task
+        return held
+
+    assert asyncio.run(go()) == (3, 3)  # three documents in flight, the fourth not even extracted
+    assert [r.path for r in out] == paths and all(r.ok for r in out)
+    assert fake.together == 3 and quick_extract["peak"] == 1
     quick_extract["peak"] = 0
     install(monkeypatch, Tracking(delay=lambda doc: 0.01))
     list(section_many(paths, "quick", api_key="sk-test", workers=3, extract_workers=2))
@@ -246,7 +280,8 @@ def never_retrieved(caplog):
     caplog.set_level(logging.ERROR, logger="asyncio")
     yield
     gc.collect()
-    bad = [r.getMessage() for r in caplog.records if r.name == "asyncio"]
+    records = caplog.get_records("setup") + caplog.get_records("call") + caplog.get_records("teardown")
+    bad = [r.getMessage() for r in records if r.name == "asyncio"]
     assert not [m for m in bad if "never retrieved" in m or "destroyed but it is pending" in m], bad
 
 
@@ -585,3 +620,35 @@ def test_cli_workers(docs, quick_extract, tmp_path, monkeypatch, capsys):
     assert main([*map(str, docs), "-o", str(out4), "--workers", "4", "--max-usd-total", "1"]) == 0
     err = capsys.readouterr().err
     assert "only for a folder" in err and "--workers 4: one document at a time" in err
+
+
+class Dense(Tracking):
+    """The provider counts far more prompt tokens than the library's estimate (30,000 for a short prompt)."""
+
+    async def _parse(self, **kwargs):
+        out = await super()._parse(**kwargs)
+        out.usage.prompt_tokens = 30_000
+        return out
+
+
+@pytest.mark.parametrize("mode", ["quick", "standard"])
+def test_per_document_caps_decide_alike_when_the_provider_counts_more_tokens(mode, docs, quick_extract, monkeypatch):
+    # Each document has its own Usage and cap, so an under-estimate in one cannot move another's decisions.
+    kw = {"api_key": "sk-test", "max_usd": 0.0035, "over_budget": "fail"}
+    serial = install(monkeypatch, Dense())
+    one = [plain(r) for r in section_many(docs, mode, **kw)]
+    fast = install(monkeypatch, Dense(delay=lambda doc: 0.002 * (4 - NAMES.index(doc))))
+    four = [plain(r) for r in section_many(docs, mode, workers=4, **kw)]
+    assert four == one
+    for doc in serial.by_doc:
+        assert requests_json(fast.by_doc[doc]) == requests_json(serial.by_doc[doc])
+
+
+def test_called_from_inside_a_running_loop(docs, quick_extract, monkeypatch):
+    install(monkeypatch, Tracking())
+    one = [plain(r) for r in section_many(docs, "quick", api_key="sk-test")]
+
+    async def inside():
+        return [plain(r) for r in section_many(docs, "quick", api_key="sk-test", workers=3)]
+
+    assert asyncio.run(inside()) == one
