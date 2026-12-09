@@ -145,6 +145,9 @@ class Usage:
     # (pings included; measured every POLL_SECONDS) and the rate-limit headers (`_attempt_stats`). Kept out of
     # the call records and of `summary()`, so neither changes; read it from the `Usage` passed in.
     attempt_stats: list[dict] = field(default_factory=list)
+    # Standard: one entry per window answer kept, in window order: the PREVIOUS SECTIONS its prompt carried and
+    # where they came from (`llm_text`). For analysis only; kept out of `summary()` and of the call records.
+    window_previous: list[dict] = field(default_factory=list)
 
     def begin(self, step: str, reserve: float) -> int:
         """An attempt starts: its call-log number and its step's place in `by_step` are taken now, in
