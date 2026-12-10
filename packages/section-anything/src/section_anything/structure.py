@@ -980,11 +980,17 @@ def text_furniture_of(ext: Extraction) -> set[int]:
     into the band. Here such a line is left out only when its whole box lies inside the band, or when it is only a
     page number in Roman numerals; lines Docling labels as headings stay out as before. The sections are still found
     without those lines, as `furniture_of` says, so they come back in the text of the section they fall in and change
-    no heading; one that lies before the first section is in no section's text."""
+    no heading; one that lies before the first section is in no section's text.
+
+    One kind of line does not come back: text that Docling places inside a picture (`DoclingHints.in_picture`).
+    When only the band test drops such a line it stays out, whole box in the band or not, because near the page's
+    edge it is most often a scrap read out of a logo or a decoration that repeats on many pages. Text inside a
+    picture elsewhere on the page is in the text as before."""
     hints = ext._derived.get("docling")
     if hints is None or not hints.lines_from_docling:
         return furniture_of(ext)
-    return _cached("text_furniture", ext, lambda e: furniture_of(e) & _furniture(e, whole_boxes=True))
+    # `furniture_of` minus the lines the whole-box test brings back, except those inside a picture.
+    return _cached("text_furniture", ext, lambda e: furniture_of(e) & (_furniture(e, whole_boxes=True) | hints.in_picture))
 
 
 def detect_toc(ext: Extraction) -> Toc:

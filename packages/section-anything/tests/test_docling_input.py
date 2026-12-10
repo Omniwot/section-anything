@@ -253,6 +253,86 @@ def test_page_numbers_and_headings_at_the_edge_keep_the_plain_test():
     assert "xvii" not in text and "Notes on the margin" not in text
 
 
+def inside_picture(doc: dict[str, Any], texts: list[int], top: float, bottom: float) -> dict[str, Any]:
+    """`doc` with a picture from `top` to `bottom` of page 1 that takes the text items `texts` out of
+    the body as its children, as Docling does with text it reads inside a picture."""
+    ref = f"#/pictures/{len(doc['pictures'])}"
+    kids = [{"$ref": f"#/texts/{k}"} for k in texts]
+    doc["pictures"].append({
+        "self_ref": ref, "parent": {"$ref": "#/body"}, "children": kids, "content_layer": "body", "label": "picture",
+        "prov": [{"page_no": 1, "bbox": {"l": 72.0, "t": H * (1 - top), "r": 540.0, "b": H * (1 - bottom),
+                                         "coord_origin": "BOTTOMLEFT"}, "charspan": [0, 0]}],
+        "captions": [], "references": [], "footnotes": [], "annotations": [],
+    })
+    for k in texts:
+        doc["texts"][k]["parent"] = {"$ref": ref}
+    first = doc["body"]["children"].index(kids[0])
+    doc["body"]["children"] = [c for c in doc["body"]["children"] if c not in kids]
+    doc["body"]["children"].insert(first, {"$ref": ref})
+    return doc
+
+
+def test_text_inside_a_picture_near_the_edge_stays_out_of_the_text():
+    """A short text item that Docling places inside a picture and whose box only reaches into the
+    band is in no chunk: near the page's edge it is most often a scrap of a logo or a decoration.
+    The same kind of item in the middle of the page is in the text, as it always was."""
+    from section_anything.structure import furniture_of, text_furniture_of
+
+    doc = docling_json([at("text", "Maple Lane Press", 0.05, 0.08),  # inside the picture at the top
+                        at("section_header", "Getting started", 0.10, 0.13, level=1),
+                        at("text", "The first paragraph of the guide, in plain words. " * 4, 0.15, 0.25),
+                        at("text", "Step two: stir", 0.42, 0.44)])  # inside the picture in the middle
+    doc = inside_picture(inside_picture(doc, [0], 0.03, 0.09), [3], 0.40, 0.60)
+    tree = section_anything.section(doc)
+    assert headings(tree) == [(1, "Getting started")]
+    assert "Maple Lane Press" in tree.text  # still in the text the offsets refer to
+    assert "Maple Lane Press" not in chunk_text(tree)
+    assert "Maple Lane Press" not in tree.to_markdown(body=True)
+    assert "Step two: stir" in chunk_text(tree)
+    ext = tree.extraction
+    scrap = next(ln.i for ln in ext.lines if ln.text == "Maple Lane Press")
+    assert scrap in furniture_of(ext) and scrap in text_furniture_of(ext)
+
+
+def test_text_in_a_group_inside_a_picture_counts_as_inside_it():
+    """Docling can put a picture's text in a group under the picture: any parent up to the body counts."""
+    doc = inside_picture(docling_json([at("section_header", "Getting started", 0.10, 0.13, level=1),
+                                       at("text", "The first paragraph of the guide, in plain words. " * 4, 0.15, 0.25),
+                                       at("list_item", "Fresh every morning", 0.92, 0.95)]), [2], 0.90, 0.97)
+    doc["groups"].append({"self_ref": "#/groups/0", "parent": {"$ref": "#/pictures/0"}, "children": [{"$ref": "#/texts/2"}],
+                          "content_layer": "body", "name": "list", "label": "list"})
+    doc["pictures"][0]["children"] = [{"$ref": "#/groups/0"}]
+    doc["texts"][2]["parent"] = {"$ref": "#/groups/0"}
+    assert "Fresh every morning" not in chunk_text(section_anything.section(doc))
+
+
+def test_body_items_near_the_edge_come_back_with_a_picture_on_the_page():
+    """Only text inside a picture is held back. On the same page a paragraph of the body that reaches
+    into the band is in its section's chunk, a table that reaches into it gives its rows, and a
+    picture's caption that is an item of the body, not a child of the picture, is in the text."""
+    para = "The opening paragraph of the guide explains how the parts fit together. " * 6
+    doc = docling_json([at("section_header", "Getting started", 0.005, 0.035, level=1),
+                        at("text", para.strip(), 0.04, 0.30),
+                        at("text", "Open daily", 0.40, 0.42),  # inside the picture
+                        at("caption", "Figure 1: the front of the shop on a market day.", 0.52, 0.55),
+                        at("section_header", "Counts", 0.58, 0.61, level=1),
+                        at("text", "The counts below come from one afternoon of sorting. " * 3, 0.62, 0.68),
+                        at("text", "Hand made", 0.93, 0.95),  # inside the picture at the foot
+                        at("caption", "Figure 2: the sign above the door of the shop.", 0.925, 0.955)])
+    doc = inside_picture(inside_picture(doc, [2], 0.38, 0.50), [6], 0.91, 0.96)
+    doc["pictures"][0]["captions"] = [{"$ref": "#/texts/3"}]
+    doc["pictures"][1]["captions"] = [{"$ref": "#/texts/7"}]
+    tree = section_anything.section(with_table(doc, [["Colour", "Count"], ["Amber", "12"], ["Blue", "7"]], 0.70, 0.97))
+    assert headings(tree) == [(1, "Getting started"), (1, "Counts")]
+    first, second = tree.chunks(min_chars=0)
+    assert first.heading_path == ["Getting started"] and second.heading_path == ["Counts"]
+    assert para.strip() in first.text and "Open daily" in first.text
+    assert "Figure 1: the front of the shop on a market day." in first.text
+    for row in ("Colour Count", "Amber 12", "Blue 7", "Figure 2: the sign above the door of the shop."):
+        assert row in second.text
+    assert "Hand made" not in chunk_text(tree)
+
+
 def test_pdf_lines_in_the_band_stay_furniture_with_or_without_hints(tmp_path):
     """For a PDF's own lines, with Docling's output as hints or without, a body line that reaches
     into the bottom band is furniture as before, though its box is not wholly inside it."""
