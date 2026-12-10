@@ -19,6 +19,7 @@ missed headings are set like body text and carry no evidence this list can use.
 
 from __future__ import annotations
 
+import bisect
 import math
 import re
 from collections import Counter
@@ -82,6 +83,9 @@ ENTRY_EVIDENCE = {
 }
 
 
+_LETTER = re.compile(r"[^\W\d_]")
+
+
 def features(sections: list[dict], ext: Extraction) -> list[dict[str, Any]]:
     """Heading-like lines no section starts at, each with its line, page, text and the evidence
     `WEIGHTS` scores."""
@@ -101,13 +105,17 @@ def features(sections: list[dict], ext: Extraction) -> list[dict[str, Any]]:
     above = _space_above(ext)
     numbered = [(s["first_line"], _numbers(s.get("number") or "")) for s in body]
     numbered = [(i, n) for i, n in numbered if n is not None]
+    # The numbered sections before and after a line, by bisection when their lines are in order (sections are), else
+    # by the scan this replaces: with thousands of numbered sections a scan per line was quadratic.
+    at = [i for i, _ in numbered]
+    in_order = all(a <= b for a, b in zip(at, at[1:], strict=False))
     # Short lines set apart from the text above them, which no candidate rule took, join the pool.
     taken = {x.i for ln, _, text in loose for x in lines[ln.i:ln.i + text.count("\n") + 1]}
     skip = furniture | toc_of(ext).lines | side | taken
     pool = list(loose) + [
         (ln, (m.group("num").strip() if (m := NUMBERING.match(ln.text)) else ""), ln.text) for ln in lines
         if ln.i in above and ln.i not in skip and len(ln.text.split()) <= STANDALONE_WORDS
-        and len(re.findall(r"[^\W\d_]", ln.text)) >= 3 and not CAPTION.match(ln.text)
+        and len(_LETTER.findall(ln.text)) >= 3 and not CAPTION.match(ln.text)
     ]
     loose_lines = {ln.i for ln, _, _ in loose}
     out = []
@@ -116,8 +124,13 @@ def features(sections: list[dict], ext: Extraction) -> list[dict[str, Any]]:
         if any(ln.i - 1 <= i <= last + 1 for i in starts[_lo(starts, ln.i - 1):_lo(starts, last + 2)]):
             continue
         cur = _numbers(num)
-        prev = next((n for i, n in reversed(numbered) if i < ln.i), None)
-        nxt = next((n for i, n in numbered if i > last), None)
+        if in_order:
+            p, q = _lo(at, ln.i) - 1, bisect.bisect_right(at, last)
+            prev = numbered[p][1] if p >= 0 else None
+            nxt = numbered[q][1] if q < len(numbered) else None
+        else:
+            prev = next((n for i, n in reversed(numbered) if i < ln.i), None)
+            nxt = next((n for i, n in numbered if i > last), None)
         in_seq = cur is not None and _in_sequence(prev, cur)
         fills = (cur is not None and prev is not None and nxt is not None and in_seq and _in_sequence(cur, nxt)
                  and not _in_sequence(prev, nxt))

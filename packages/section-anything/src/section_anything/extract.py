@@ -23,7 +23,7 @@ import re
 import statistics
 import threading
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -62,6 +62,28 @@ ITALIC_FONT = re.compile(
     r"|^(?:CMTI|CMBXTI|CMSL|CMBXSL|CMSSI|CMITT|CMSLTT|SFTI|SFSL|SFBI|SFSI|SFIT|SFST|ECTI|ECSL|ECBI|ECSI|ECIT|ECST)\d"
 )
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+_PLAIN_TYPES = frozenset({str, int, float, bool, type(None)})
+_FIELD_NAMES: dict[type, tuple[str, ...]] = {}
+
+
+def _as_dict(obj: Any) -> dict[str, Any]:
+    """`dataclasses.asdict(obj)` without its recursive copy, for the extraction's own records (`Page`, `Line`,
+    `OutlineItem`): the same keys in the same order and the same values, so `Extraction.save` writes the same bytes.
+    Only when every field holds a plain value (a string, number, boolean or None, or a list of these); anything else,
+    and anything that is not a dataclass instance, goes through `asdict` as before."""
+    names = _FIELD_NAMES.get(type(obj))
+    if names is None:
+        if not is_dataclass(obj) or isinstance(obj, type):
+            return asdict(obj)
+        names = _FIELD_NAMES.setdefault(type(obj), tuple(f.name for f in fields(obj)))
+    out = {name: getattr(obj, name) for name in names}
+    for value in out.values():
+        kind = type(value)
+        if kind not in _PLAIN_TYPES and not (kind is list and set(map(type, value)) <= _PLAIN_TYPES):
+            return asdict(obj)
+    return out
 
 
 @dataclass
@@ -146,9 +168,9 @@ class Extraction:
     def save(self, path: Path) -> None:
         raw: dict[str, Any] = {
             "version": self.version,
-            "pages": [asdict(p) for p in self.pages],
-            "lines": [asdict(ln) for ln in self.lines],
-            "outline": [asdict(o) for o in self.outline],
+            "pages": [_as_dict(p) for p in self.pages],
+            "lines": [_as_dict(ln) for ln in self.lines],
+            "outline": [_as_dict(o) for o in self.outline],
         }
         if self.artifacts:
             raw["artifacts"] = sorted([i, kind] for i, kind in self.artifacts.items())
@@ -476,8 +498,29 @@ def _italic_by_descriptor(rsrcmgr) -> set[str]:
     return found
 
 
+# The font-name tests are kept per name: a page sets thousands of characters in a few fonts. The descriptor's italic
+# set fills as fonts load, so it is read each time, not kept.
+FONT_NAME_CACHE = 4096
+
+
+@functools.lru_cache(maxsize=FONT_NAME_CACHE)
+def _bold_name(fontname: str) -> bool:
+    return bool(BOLD_FONT.search(fontname))
+
+
+@functools.lru_cache(maxsize=FONT_NAME_CACHE)
+def _italic_name(fontname: str) -> bool:
+    return bool(ITALIC_FONT.search(fontname.split("+")[-1]))
+
+
+def _is_bold(fontname: str) -> bool:
+    """`BOLD_FONT` in the font's name. A name that is not a string (a damaged font descriptor) is tested uncached."""
+    return _bold_name(fontname) if type(fontname) is str else bool(BOLD_FONT.search(fontname))
+
+
 def _is_italic(fontname: str, by_descriptor: set[str]) -> bool:
-    return fontname in by_descriptor or bool(ITALIC_FONT.search(fontname.split("+")[-1]))
+    return fontname in by_descriptor or (
+        _italic_name(fontname) if type(fontname) is str else bool(ITALIC_FONT.search(fontname.split("+")[-1])))
 
 
 def _tagged(pdf) -> bool:
@@ -610,7 +653,7 @@ def extract(
                         continue
                     chars = [c for c in tl if isinstance(c, LTChar)]
                     size = round(statistics.median(c.size for c in chars), 1) if chars else 0.0
-                    bold = bool(chars) and sum(bool(BOLD_FONT.search(c.fontname)) for c in chars) * 2 > len(chars)
+                    bold = bool(chars) and sum(_is_bold(c.fontname) for c in chars) * 2 > len(chars)
                     italic = bool(chars) and sum(_is_italic(c.fontname, italic_fonts) for c in chars) * 2 > len(chars)
                     kind = _line_artifact(chars) if tagged else None
                     if kind is not None:

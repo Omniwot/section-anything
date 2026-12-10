@@ -1009,6 +1009,9 @@ def _number_key(text: str) -> str:
     return m.group(1) if m else ""
 
 
+_ASCII_LETTER = re.compile(r"[A-Za-z]")
+
+
 def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
     """Lines that look like headings, with their numbering prefix ("" if none).
     `loose` widens recall for an LLM to filter afterwards; TOC lines are
@@ -1042,7 +1045,17 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
     ("Australian entity means:"), a definition's header line with its category at the right ("[Function]",
     `_reference_entries`), and a term over its indented definition (`_term_entries`); a cover page's lines below its
     title (`_cover_lines`); lines that go on from a paragraph in their own type (`_paragraph_line`); and numbered
-    paragraphs in body type (`_numbered_paragraph`)."""
+    paragraphs in body type (`_numbered_paragraph`).
+
+    Worked out once per extraction and mode (Free's rules and its possible misses both ask); each call gets its own
+    list."""
+    derived = getattr(ext, "derived", None)
+    if derived is None:
+        return _candidates(ext, loose)
+    return list(derived("candidates_loose" if loose else "candidates", lambda e: _candidates(e, loose)))
+
+
+def _candidates(ext: Extraction, loose: bool) -> list[tuple[Line, str]]:
     body = ext.body_size()
     furniture = furniture_of(ext)
     toc = toc_of(ext).lines
@@ -1115,7 +1128,7 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
         styled = ln.size >= body + bump or (ln.bold and ln.size >= body - 0.3) or ln.i in titles
         # A bare "§ 97" set like a heading has no letters: a section with no title, or a repealed one.
         bare_label = styled and bool(LABEL_ONLY.match(_label_text(text)))
-        if not re.search(r"[A-Za-z]", text) and not bare_label:
+        if not _ASCII_LETTER.search(text) and not bare_label:
             continue
         if _abstract_heading(ln):
             out.append((ln, ""))
@@ -1256,10 +1269,14 @@ AMENDMENT_MARK = re.compile(r"^\[F\d+(?=[A-Z][A-Za-z])")
 def _label_text(text: str) -> str:
     """The line's text with letter spacing removed ("T e i l 1" -> "Teil 1") and without an amendment mark
     run into it ("[F76SCHEDULE 4A" -> "SCHEDULE 4A"), for label matching."""
-    t = AMENDMENT_MARK.sub("", text.strip())
-    tokens = t.split()
-    if len(tokens) >= 4 and all(len(x) == 1 for x in tokens):
-        t = re.sub(r"(?<=[^\W\d_]) (?=[^\W\d_])", "", t)
+    t = text.strip()
+    if t.startswith("[F"):  # the mark is anchored at the start
+        t = AMENDMENT_MARK.sub("", t)
+    # Four or more one-character words take at least 7 characters, the second a space: most lines are not split.
+    if len(t) >= 7 and t[1].isspace():
+        tokens = t.split()
+        if len(tokens) >= 4 and all(len(x) == 1 for x in tokens):
+            t = re.sub(r"(?<=[^\W\d_]) (?=[^\W\d_])", "", t)
     return t
 
 
@@ -1340,7 +1357,14 @@ def side_notes(ext: Extraction) -> set[int]:
     """References printed smaller beside a bare structural label, on its row and to its right: a UK
     Act sets the section that brings a schedule in next to the schedule's label ("SCHEDULE 1" ...
     "Section 5"). They belong to the label's heading block; they are neither headings nor the
-    label's title, and the heading starts at the label."""
+    label's title, and the heading starts at the label.
+
+    Worked out once per extraction (Free asks several times); each call gets its own copy."""
+    derived = getattr(ext, "derived", None)
+    return set(derived("side_notes", _side_notes)) if derived is not None else _side_notes(ext)
+
+
+def _side_notes(ext: Extraction) -> set[int]:
     skip = furniture_of(ext) | toc_of(ext).lines
     by_page: dict[int, list[Line]] = defaultdict(list)
     for ln in ext.lines:
@@ -1487,8 +1511,9 @@ def _label_levels(texts: list[str], *, numbers_count: bool, min_share: float,
     kind set in its style, when there is one, instead of going under the last labeled heading."""
     parsed = [_label_kind(t) for t in texts]
     # A label that occurs once ("PART 385 OF THE CODE ...", a cross-reference that opens a line) says
-    # nothing about the structure; its line counts as unlabeled.
-    once = {k for k, _, _ in parsed if k not in TOP_KINDS and sum(x == k for x, _, _ in parsed) == 1}
+    # nothing about the structure; its line counts as unlabeled. (Counted once, not once per heading.)
+    count = Counter(k for k, _, _ in parsed)
+    once = {k for k, _, _ in parsed if k not in TOP_KINDS and count[k] == 1}
     parsed = [(None, "", 0) if k in once else (k, n, d) for k, n, d in parsed]
     kinds = [k for k, _, _ in parsed]
     labeled = [k for k in kinds if k is not None]

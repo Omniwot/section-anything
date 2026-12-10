@@ -17,6 +17,19 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   n 1,555 heading-tree TEDS 71.602 -> 72.911 (+1.309, 95% interval +1.016 to +1.618; 109 papers higher, 2 lower);
   READoc arXiv n 905 73.083 -> 73.748; the multi-genre test split and READoc READMEs unchanged. Of the long PDFs, one
   changes: a survey paper in set B, run without its bookmarks, gains 28 real section headings.
+- **`free`: the structure step takes about half as long on long PDFs, and its output is the same.** After the text
+  is read, Free worked out the same things many times: each line's canonical form for every lookup, and the heading
+  candidates and side notes several times per run. A few lookups also scanned a whole list for every line or
+  bookmark, so on some inputs the time grew with the square of the document. These are now worked out once (two
+  bounded caches) or found by bisection. On three PDFs of 466 to 493 pages the structure step took 51.5% to 55.4%
+  less time (median of 3 runs, alternating with 0.1.18). Every tree of the development sets (3,729 trees in 15 sets) and
+  every extraction checked (the worker's JSON for 948 PDFs) is byte-equal to 0.1.18's. A worst-case probe of
+  5 million characters takes under 5 s in this step, and 4 times the input takes 4.0 to 4.2 times as long (F300).
+- The extractor tests each font name for bold and italic once, and writes its JSON without `dataclasses.asdict`
+  (the same bytes). Reading the text is a little faster: 183 s against 209 s for the 100 PDFs of the multi-genre
+  test split (one run each).
+- The caches stay in memory after a run: up to 65,536 canonical strings of at most 200 characters, and 4,096 font
+  names for each test. In the development runs, peak memory rose by up to about 50 MB.
 
 ## 0.1.18 (2026-12-06)
 

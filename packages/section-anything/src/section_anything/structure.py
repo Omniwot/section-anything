@@ -45,6 +45,10 @@ TOC_TITLE = re.compile(
 )
 # "Title .... 12", "Title . . . 12", "Title … 12", "Title   12"
 PAGE_REF = re.compile(r"^(?P<body>.*?\S)\s*(?P<lead>(?:\.\s?){2,}|…+|·{2,}|_{2,})?\s*(?P<page>\d{1,4}|[ivxlc]{1,7})$", re.I)
+# The end a `PAGE_REF` match needs: a digit or a Roman numeral's letter last, or just before a final line break. Most
+# lines end otherwise, and `_page_number_runs` does not try `PAGE_REF` on them (searched from two characters before
+# the end only).
+PAGE_REF_END = re.compile(r"[\divxlc]\n?\Z", re.I)
 # The number that opens a contents entry or a bookmark: a label with its number, dotted or not ("Appendix B.3"), the
 # section sign with its number or range ("§ 4.12", "§§ 4.12–4.14"), a multi-level number, closed by a colon or not
 # ("2.1.4:"), a Roman numeral or a letter.
@@ -134,7 +138,7 @@ def _page_number_runs(ext: Extraction) -> list[list[int]]:
     runs: list[list[int]] = []
     cur: list[int] = []
     for ln in ext.lines:
-        m = PAGE_REF.match(ln.text)
+        m = PAGE_REF.match(ln.text) if PAGE_REF_END.search(ln.text, len(ln.text) - 2) else None
         entry_like = m and len(ln.text.split()) <= 18 and re.search(r"[A-Za-z]", m.group("body"))
         if entry_like:
             cur.append(ln.i)
@@ -208,9 +212,11 @@ def _titled_runs(ext: Extraction, gap: float) -> list[list[int]]:
 def _despaced(text: str) -> str:
     """A letter-spaced line read as its words ("I n h a l t s ü b e r s i c h t", "K a p i t e l 4")."""
     t = text.strip()
-    tokens = t.split()
-    if len(tokens) >= 4 and all(len(x) == 1 for x in tokens):
-        t = re.sub(r"(?<=[^\W\d_]) (?=[^\W\d_])", "", t)
+    # Four or more one-character words take at least 7 characters, the second a space: most lines are not split.
+    if len(t) >= 7 and t[1].isspace():
+        tokens = t.split()
+        if len(tokens) >= 4 and all(len(x) == 1 for x in tokens):
+            t = re.sub(r"(?<=[^\W\d_]) (?=[^\W\d_])", "", t)
     return t
 
 
@@ -226,6 +232,7 @@ OPEN_TITLE = re.compile(
 # The titles of the lists that often follow a contents list on its pages; they are not entries.
 LIST_TITLE = re.compile(r"^(list of [a-z ]{3,30}|tables|figures|abbreviations|acronyms|appendices)\s*:?$", re.I)
 LEADERS = re.compile(r"(?:[.·…:_]\s?){3,}")
+TRAILING_PAGE = re.compile(r"\s+\d{1,4}\s*$")  # a contents entry's page number at the end of its line
 LEADER_ONLY = re.compile(r"^[\s.·…:_\-–]*\d*[\s.·…:_\-–]*$")
 OPEN_RUN_MIN_ENTRIES = 4
 OPEN_RUN_MIN_LATER = 3  # entries whose text the body prints again after the list
@@ -245,7 +252,7 @@ ENTRY_LABEL = re.compile(
 def _entry_key(text: str) -> str:
     """An entry's words without its label or number, leaders and page number, in canonical form."""
     t = LEADERS.split(_despaced(text))[0]
-    t = re.sub(r"\s+\d{1,4}\s*$", "", t)
+    t = TRAILING_PAGE.sub("", t)
     m = ENTRY_LABEL.match(t)
     rest = t[m.end():] if m else t
     return canon(rest if rest.strip() else t).replace(" ", "")
@@ -364,17 +371,23 @@ HEAD_LABELS = (r"(?:part|chapter|schedule|section|division|subdivision|annex|ann
 ZONE_TOP, ZONE_BOTTOM = 0.14, 0.08  # the page's top and bottom margin zones, as shares of its height
 ZONE_MIN_PAGES = 3
 BARE_HEAD = re.compile(rf"^(?:{HEAD_LABELS}|§+)\.?\s*#$")
+# `_zone_key`'s patterns, compiled once (it runs for every line in the page margins).
+_ZONE_LABEL_ROMAN = re.compile(rf"\b({HEAD_LABELS})\s+[ivxlc]+\b")
+_ZONE_NUMBER = re.compile(r"\d+[a-z]{0,3}\b")
+_ZONE_MARKS = re.compile(r"[#|•·.\-–—\s]+")
+_ZONE_LEADING_NUMBER = re.compile(r"^#[\s|•·.\-–—]+")
+_ZONE_TRAILING_NUMBER = re.compile(r"[\s|•·.\-–—]+#$")
 
 
 def _zone_key(text: str) -> str:
     """A running head's words with its section numbers masked ("Section 16A", "Part III") and a page number at either
     end left out ("12 | Annual report"): `part # preliminary`, `section #`."""
     t = text.strip().lower()
-    t = re.sub(rf"\b({HEAD_LABELS})\s+[ivxlc]+\b", r"\1 #", t)
-    t = re.sub(r"\d+[a-z]{0,3}\b", "#", t)
-    if len(re.sub(r"[#|•·.\-–—\s]+", " ", t).split()) >= 2:
-        t = re.sub(r"^#[\s|•·.\-–—]+", "", t)
-        t = re.sub(r"[\s|•·.\-–—]+#$", "", t) if len(re.sub(r"[#|•·.\-–—\s]+", " ", t).split()) >= 2 else t
+    t = _ZONE_LABEL_ROMAN.sub(r"\1 #", t)
+    t = _ZONE_NUMBER.sub("#", t)
+    if len(_ZONE_MARKS.sub(" ", t).split()) >= 2:
+        t = _ZONE_LEADING_NUMBER.sub("", t)
+        t = _ZONE_TRAILING_NUMBER.sub("", t) if len(_ZONE_MARKS.sub(" ", t).split()) >= 2 else t
     return t.strip()
 
 
@@ -435,6 +448,10 @@ def _zone_heads(ext: Extraction, body: float, heights: dict[int, tuple[float, fl
     return {i for i, k in found if (k in ok and not (BARE_HEAD.match(k) and titled(i))) or (not BARE_HEAD.match(k) and copy(i))}
 
 
+_DIGITS = re.compile(r"\d+")
+_PAGE_NUMBER_ONLY = re.compile(r"[#\s\-–—|.]*(page\s*#)?[#\s]*")  # a line of masked digits: a page number
+
+
 def _furniture(ext: Extraction) -> set[int]:
     """Running headers/footers and page numbers: text that repeats (digits
     masked) at about the same height on many pages, or the same text at the
@@ -443,26 +460,29 @@ def _furniture(ext: Extraction) -> set[int]:
     names the current part or section (`_zone_heads`)."""
     seen: dict[tuple[str, int], set[int]] = {}
     exact: dict[tuple[str, int], set[int]] = {}
+    keys: list[tuple[str, str, int]] = []  # per line: digits masked, stripped, height band (worked out once)
     for ln in ext.lines:
         band = round(ln.y0 / 12)
-        seen.setdefault((re.sub(r"\d+", "#", ln.text.lower()), band), set()).add(ln.page)
-        exact.setdefault((ln.text.strip().lower(), band), set()).add(ln.page)
+        lower = ln.text.lower()
+        key = (_DIGITS.sub("#", lower), ln.text.strip().lower(), band)
+        keys.append(key)
+        seen.setdefault((key[0], band), set()).add(ln.page)
+        exact.setdefault((key[1], band), set()).add(ln.page)
     threshold = max(3, int(len(ext.pages) * 0.3))
     repeated = {k for k, pages in seen.items() if len(pages) >= threshold}
     in_a_row = {k for k, pages in exact.items() if len(pages) >= 3 and any(p + 1 in pages and p + 2 in pages for p in pages)}
     body = ext.body_size()
     heights = {p.n: (p.origin_y, p.height) for p in ext.pages}
     out = set()
-    for ln in ext.lines:
-        masked = re.sub(r"\d+", "#", ln.text.lower())
+    for ln, (masked, stripped, band) in zip(ext.lines, keys, strict=True):
         oy, h = heights[ln.page]
         # Running headers whose wording changes per section ("10.1 • Cell
         # Division") don't repeat, but they sit in the margin in small type.
         in_margin = (ln.y1 - oy) > h * 0.94 or (ln.y0 - oy) < h * 0.06
         if (
-            (masked, round(ln.y0 / 12)) in repeated
-            or (ln.text.strip().lower(), round(ln.y0 / 12)) in in_a_row
-            or re.fullmatch(r"[#\s\-–—|.]*(page\s*#)?[#\s]*", masked)
+            (masked, band) in repeated
+            or (stripped, band) in in_a_row
+            or _PAGE_NUMBER_ONLY.fullmatch(masked)
             or (in_margin and ln.size <= body)
         ):
             out.add(ln.i)
@@ -744,8 +764,10 @@ def _anchor_bookmarks(ext: Extraction) -> tuple[list[Anchored], list[OutlineItem
             found = index.lines_naming(canon(title))
         aside = _numbers_aside(ext, title)
         # A line under a line that names the bookmark as it stands is that heading's title line ("CHAPTER 3" over
-        # "Sampling methods", bookmarked "Chapter 3 - Sampling methods"), not another place for it.
-        loose = sorted(i for i in set(aside) - set(found) if i - 1 not in found and i - 2 not in found)
+        # "Sampling methods", bookmarked "Chapter 3 - Sampling methods"), not another place for it. (`found` is sorted:
+        # membership by bisection, so many bookmarks of one title do not each copy its thousands of lines.)
+        loose = sorted(i for i in aside if not _sorted_has(found, i) and not _sorted_has(found, i - 1)
+                       and not _sorted_has(found, i - 2))
         best = None
         for p in (it.page, it.page + 1):
             a, b = index.page_range(p)
@@ -773,6 +795,12 @@ def _anchor_bookmarks(ext: Extraction) -> tuple[list[Anchored], list[OutlineItem
         num = m.group("num").strip() if m else ""
         out.append(Anchored(best.i, it.level, num, title[m.end():].strip() if m else title))
     return out, missed
+
+
+def _sorted_has(xs: list[int], v: int) -> bool:
+    """`v in xs` for an ascending list."""
+    p = bisect.bisect_left(xs, v)
+    return p < len(xs) and xs[p] == v
 
 
 def _placed_aside(it, page: int, more: list[Line], hits: list[Line], taken: list[Line]) -> list[Line]:
@@ -869,6 +897,7 @@ LISTING_MIN_SHARE = 0.5  # of the lines with letters from the first entry to the
 LISTING_MIN_AHEAD = 30  # lines between an entry and its later copy
 LISTING_MIN_SPREAD = 0.15  # of the document's lines, from the first later copy to the last
 LISTING_MIN_APART = 0.5  # share of consecutive later copies more than 3 lines apart
+_TWO_LETTERS = re.compile(r"[^\W\d_]{2}")
 
 
 def detect_listings(ext: Extraction) -> set[int]:
@@ -885,15 +914,26 @@ def _listings(ext: Extraction) -> tuple[set[int], list[tuple[int, int]]]:
         t = ln.text.strip()
         m = NUMBER.match(t)
         t = t[m.end():] if m else t
-        if re.search(r"[^\W\d_]{2}", t):
+        if _TWO_LETTERS.search(t):
             keys[ln.i] = canon(t)
     heading_like = {
         ln.i for ln in ext.lines if ln.bold or ln.size >= body + 0.8 or NUMBER.match(ln.text.strip())
     }
+    # Each key's heading-like lines in line order, so the first copy past a line is found by bisection (a label
+    # repeated on thousands of lines made a scan per line quadratic).
     copies: dict[str, list[int]] = {}
     for i, k in keys.items():
         if i in heading_like:
             copies.setdefault(k, []).append(i)
+    order = sorted(keys)
+
+    def first_after(k: str, after: int) -> int | None:
+        """The first line holding `k`'s heading-like copy after line `after`."""
+        found = copies.get(k)
+        if not found:
+            return None
+        p = bisect.bisect_right(found, after)
+        return found[p] if p < len(found) else None
 
     lines: set[int] = set()
     pairs: list[tuple[int, int]] = []
@@ -904,7 +944,7 @@ def _listings(ext: Extraction) -> tuple[set[int], list[tuple[int, int]]]:
     def close() -> None:
         if len(entries) < LISTING_MIN_ENTRIES:
             return
-        span = sum(1 for i in keys if entries[0] <= i <= entries[-1])
+        span = bisect.bisect_right(order, entries[-1]) - bisect.bisect_left(order, entries[0])
         apart = 1 + sum(b - a > 3 for a, b in zip(later, later[1:], strict=False))
         if not (len(entries) >= LISTING_MIN_SHARE * span and later[-1] - later[0] >= LISTING_MIN_SPREAD * len(ext.lines)
                 and apart >= LISTING_MIN_APART * len(entries)):
@@ -912,9 +952,10 @@ def _listings(ext: Extraction) -> tuple[set[int], list[tuple[int, int]]]:
         # The first entries of a short list sit closer than LISTING_MIN_AHEAD to their copies: take the
         # lines before the list whose copies come after it and before the copies already matched.
         first, end, missed = entries[0], later[0], 0
-        for i in sorted((x for x in keys if x < entries[0]), reverse=True):
-            x = next((c for c in copies.get(keys[i], ()) if entries[-1] < c < end), None)
-            if x is None:
+        for p in range(bisect.bisect_left(order, entries[0]) - 1, -1, -1):
+            i = order[p]
+            x = first_after(keys[i], entries[-1])
+            if x is None or x >= end:
                 missed += 1
                 if missed > LISTING_MAX_GAP:
                     break
@@ -924,9 +965,9 @@ def _listings(ext: Extraction) -> tuple[set[int], list[tuple[int, int]]]:
         lines.update(range(first, entries[-1] + 1))
         pairs.extend(zip(entries, later, strict=True))
 
-    for i in sorted(keys):
+    for i in order:
         k = keys[i]
-        j = next((x for x in copies.get(k, ()) if x > i + LISTING_MIN_AHEAD), None) if len(k) >= 4 else None
+        j = first_after(k, i + LISTING_MIN_AHEAD) if len(k) >= 4 else None
         if j is not None and (not entries or (j > later[-1] and i < later[0])):
             entries.append(i)
             later.append(j)
