@@ -5,6 +5,38 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
 ## Unreleased
 
+### Added
+
+- **Chunks say which pages their own text is printed on.** Each `Chunk` from `tree.chunks()` has `text_page_start`
+  and `text_page_end` (the pages of the chunk's own text, not of the heading path, the repeated overlap or the
+  lead-in) and `start` and `end` (that text's character span in `tree.text`). `page_start` and `page_end` are
+  unchanged: the pages of the chunk's sections, so every piece of a long section still gets the whole section's
+  pages. A merged section's heading counts as printed on its heading lines; a heading whose section has no line of
+  its own takes its section's pages, with no span. The new fields are None for `chunk_sections` on plain section
+  dicts, whose text carries no positions.
+- **`standard`: `parallel_windows` (`--parallel-windows`), off by default.** A long document is read in windows of
+  about 120,000 characters, one after another. With the option, window 1 is read alone first, then the other windows
+  are read at the same time, each told the sections of window 1, so a long document takes less time. It applies only
+  to documents of three or more windows read by a hosted model; the windows are read one after another as before
+  for shorter documents, with a local or browser model, with a custom `base_url`, and in `section_many` with
+  `workers` above 1. The windows share the per-document cap: a window waits while the cap could not pay for it
+  beside the ones already running. If a window fails, the windows after it are stopped, and calls already sent may
+  be billed. Measured on one model only (Claude Haiku 5.5, on long documents): faster, with no change detected in
+  the sections found; other models may differ.
+- **`section_many`: `workers` and `extract_workers` (`--workers`, `--extract-workers`), both 1 by default.** With
+  `workers` above 1 (at most 16), that many `quick` or `standard` documents wait on their model calls at the same
+  time; results come in input order. Reading the PDFs still runs for `extract_workers` documents at a time (at most
+  4; each runs a worker process that can take a lot of memory). A document's result is the same as one at a time
+  unless one of its calls nears its time limit: another document's rule work pauses the reading of its answer, so
+  the call can be cut and sent again (an extra attempt, which the provider may bill) or, with a short time limit,
+  fail. Documents run one at a time anyway, with a warning, when `max_usd_total` or `llm_stall_seconds` is set and
+  for local and browser models and a custom `base_url`. In `free` mode `workers` gains little.
+- `Settings.llm_stall_seconds` (off by default): ends an attempt on a Claude stream when no data at all has
+  arrived for that many seconds, then retries it. `Usage.attempt_stats` has each attempt's timings, waits and
+  rate-limit headers.
+- `write_guidance(parallel_reads=True)` reads two samples at a time (off by default; it needs up to twice the
+  memory).
+
 ### Changed
 
 - `free` mode: a numbered heading set in small capitals, in italics or in bold under the body size ("II. RELATED
@@ -13,7 +45,7 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   be is left out: a copy of a larger heading, a line whose number and title are printed on two pages or more, a line
   at the top of a page where lines of its type stand at its height on many pages, and a line across which a sentence
   runs on from the page before. General signals only (type size, slant, weight, numbering, position, repetition); the
-  extraction's furniture marks are not read. On the development sets (research findings F293 and F302): arXiv papers
+  extraction's furniture marks are not read. On the development sets: arXiv papers
   n 1,555 heading-tree TEDS 71.602 -> 72.911 (+1.309, 95% interval +1.016 to +1.618; 109 papers higher, 2 lower);
   READoc arXiv n 905 73.083 -> 73.748; the multi-genre test split and READoc READMEs unchanged. Of the long PDFs, one
   changes: a survey paper in set B, run without its bookmarks, gains 28 real section headings.
@@ -22,14 +54,29 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   candidates and side notes several times per run. A few lookups also scanned a whole list for every line or
   bookmark, so on some inputs the time grew with the square of the document. These are now worked out once (two
   bounded caches) or found by bisection. On three PDFs of 466 to 493 pages the structure step took 51.5% to 55.4%
-  less time (median of 3 runs, alternating with 0.1.18). Every tree of the development sets (3,729 trees in 15 sets) and
-  every extraction checked (the worker's JSON for 948 PDFs) is byte-equal to 0.1.18's. A worst-case probe of
-  5 million characters takes under 5 s in this step, and 4 times the input takes 4.0 to 4.2 times as long (F300).
+  less time (median of 3 runs, alternating with 0.1.18). With this change by itself, every tree of the development
+  sets (3,729 trees in 15 sets) and every extraction checked (the worker's JSON for 948 PDFs) is byte-equal to
+  0.1.18's. A worst-case probe of
+  5 million characters takes under 5 s in this step, and 4 times the input takes 4.0 to 4.2 times as long.
 - The extractor tests each font name for bold and italic once, and writes its JSON without `dataclasses.asdict`
   (the same bytes). Reading the text is a little faster: 183 s against 209 s for the 100 PDFs of the multi-genre
   test split (one run each).
 - The caches stay in memory after a run: up to 65,536 canonical strings of at most 200 characters, and 4,096 font
   names for each test. In the development runs, peak memory rose by up to about 50 MB.
+- **Model calls wait before they retry a rate limit or an overload.** Rate limits, overload, server errors and
+  dropped connections wait first (the server's `retry-after`, else a capped exponential backoff with jitter). A
+  request the provider turned away with 429, 503 or 529 is not billed and does not use up one of the call's
+  attempts. A failure that cannot succeed on a second try (invalid request, authentication, permission, unknown
+  model, no credit or a spend cap) fails at once. Timeouts, refusals and unparsable answers are retried at once, as
+  before. Attempts and waits together never run longer than the call's attempts at their full time limit, and no
+  attempt starts with less than half a time limit left.
+- Opening a connection to the model's server is given at most 10 s; each read keeps the whole
+  `llm_timeout_seconds`. An OpenAI answer cut off at its length limit is counted and reported like Claude's.
+- `write_guidance`: the model calls that write from different parts of the samples run at the same time (at most
+  four) when the cap could pay for all of them at once; their results are merged in sample order. Local models and a
+  custom `base_url` get one call at a time. If one of these calls fails, the ones after it that are still running
+  are cancelled; the provider may still bill a cancelled call.
+- The call record of an attempt stopped by the caller's cancel now says `cancelled` as its error.
 
 ## 0.1.18 (2026-12-06)
 
