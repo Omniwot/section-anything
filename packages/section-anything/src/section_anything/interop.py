@@ -5,7 +5,9 @@ Both exports hold, in reading order, one heading item per section ("number title
 and box) followed by the section's body paragraphs as `to_markdown(body=True)` prints them (running
 headers and footers removed, lines reflowed), each paragraph with the page and box of its lines.
 Front matter (text before the first heading) gets no heading item. A tree with no extraction (built
-by hand) exports its headings only.
+by hand) exports its headings only. A tree made with ``separate_footnotes=True`` exports its text
+without the notes, and the notes are left out: neither export has a place that ties a note to the
+text that refers to it (they are in the sections' `footnotes`).
 
 Boxes are in PDF points from the page's corner, as each format expects: Unstructured's
 ``PixelSpace`` (origin top-left, the system its own fast PDF strategy uses), Docling's
@@ -39,9 +41,7 @@ def _parts(tree: SectionTree) -> list[tuple[list[Any], list[Paragraph]]]:
     ext = tree.extraction
     if ext is None or len(tree.resolved) != len(tree.sections):
         return [([], []) for _ in tree.sections]
-    from section_anything.structure import furniture_of
-
-    return section_parts(ext, tree.resolved, furniture_of(ext))
+    return section_parts(ext, tree.resolved, tree._text_furniture())
 
 
 def _box(lines: list[Any], pages: dict[int, Any]) -> tuple[float, float, float, float] | None:

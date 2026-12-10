@@ -66,6 +66,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--docling", type=Path, default=None, metavar="JSON",
                    help="Docling's output of the same PDF (saved as JSON) as hints: its section headers, page "
                         "headers and footers (one PDF only)")
+    p.add_argument("--separate-footnotes", action="store_true",
+                   help="with Docling's JSON as the input: take the notes Docling labels footnote out of the text "
+                        "(--body), so sentences over page breaks read whole, and list each note under the section "
+                        "that refers to it (json: `footnotes`); with a PDF it changes nothing but a warning")
     p.add_argument("--max-mb", type=float, default=None, metavar="MB",
                    help=f"refuse larger files, before anything is parsed (default {defaults['max_mb'].default:g})")
     p.add_argument("--max-pages", type=int, default=None, metavar="N",
@@ -153,7 +157,8 @@ def guidance_main(argv: list[str]) -> int:
 def _options(args: argparse.Namespace) -> dict:
     return {"model": args.model, "provider": args.provider, "base_url": args.base_url, "max_usd": args.max_usd,
             "over_budget": args.over_budget, "max_mb": args.max_mb, "max_pages": args.max_pages,
-            "max_chars": args.max_chars, "extract_timeout": args.timeout}
+            "max_chars": args.max_chars, "extract_timeout": args.timeout,
+            "separate_footnotes": args.separate_footnotes}
 
 
 def _render(tree, args: argparse.Namespace) -> str:
