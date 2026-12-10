@@ -6,10 +6,10 @@ most about 1,400 words on what the sections of that type look like. Pass the she
 ``Settings(heading_guidance=...)`` (or ``SECTIONANY_HEADING_GUIDANCE``) to `standard` runs on documents
 of the same type. `quick` ignores it.
 
-This is the writer measured in research finding F069 (round 2, writer prompt "docs2"): the prompts are
+These are the writer prompts that were measured on sample and test documents: the prompts are
 the same, including the two rules every sheet gets (an untitled numbered paragraph or provision is a
 section; index letter groups, running headers and contents entries are not). Samples that do not
-represent the documents the sheet will be used on can make results worse (research finding F075: a
+represent the documents the sheet will be used on can make results worse (in one test, a
 sheet written from samples whose annexes were templates and tables made the model skip numbered
 annex groups in another document).
 
@@ -52,7 +52,7 @@ __all__ = ["awrite_guidance", "write_guidance"]
 
 logger = logging.getLogger(__name__)
 
-# As measured (F069 round 2): user content per call within about 90,000 characters, the model's
+# As measured: user content per call within about 90,000 characters, the model's
 # "medium" effort, a sheet of at most 1,400 words (800 per partial sheet when the samples take
 # several calls), shortened once when it comes back over 1,700.
 BUDGET_CHARS = 90_000
@@ -73,9 +73,9 @@ WRITERS_MAX = 4
 ATTEMPTS = 2  # `llm.structured`'s attempts per call: the overlap check counts each call's worst case this often
 # Characters per prompt token the overlap check counts with, denser than the cap check's own (llm.py: 3.0, and
 # 1.5 for Claude), so that a provider counting more tokens than the cap check expects cannot make the calls at
-# the same time differ from one at a time. Measured on these tagged prompts (llm.py 46-56): gpt-6-luna 2.39
-# (one document); Claude 1.52 to 2.76 over 200 documents, 1.86 on the same one. 2.0 and 1.2 leave about 16%
-# and 21% below the densest measured.
+# the same time differ from one at a time. Measured on these tagged prompts (notes beside
+# `llm.CLAUDE_CHARS_PER_TOKEN`): gpt-6-luna 2.39 (one document); Claude 1.52 to 2.76 over 200 documents,
+# 1.86 on the same one. 2.0 and 1.2 leave about 16% and 21% below the densest measured.
 GATE_CHARS_PER_TOKEN = {"openai": 2.0, "anthropic": 1.2}
 # Those measurements are English. Text in Chinese, Japanese, Korean and many other scripts runs at about one
 # token per character or more, so the gate counts every non-ASCII character as a token of its own.
@@ -107,7 +107,7 @@ SHEET_RULES = """Rules for the sheet:
 - State only what the documents support. Do not repeat the general instructions above: add what is specific to this type of document.
 - Write direct instructions to the model as short bullet points under a few short headings."""
 
-# The owner's two rules (F069 round 2, "docs2"), in the writer and merge prompts.
+# The two rules every sheet gets, in the writer and merge prompts.
 OWNER_RULES = """
 - A numbered paragraph or provision is a section even when it has no title: it starts at its number.
 - Index letter groups, running headers and contents entries are not sections."""
@@ -306,10 +306,11 @@ async def _in_order(jobs: Sequence[Callable[[], Awaitable[T]]], workers: int, *,
     what is left again and is raised at once.
 
     A call left behind that way can still hold its cost reservation when the error is raised: if it is stuck
-    inside the request (for example closing the HTTP response) it has not reached llm.py's
-    `finally: usage.end(hold)`, so the shared `Usage` still shows its worst case in `reserved_usd` and one call
-    in `in_flight` until the call ends. Nothing is spent by it; only a caller that reuses that `Usage` for more
-    capped calls in that window sees less room under the cap. The accounting is left as it is."""
+    inside the request (for example closing the HTTP response) it has not yet released its reservation
+    (`llm.structured` does that when the call ends), so the shared `Usage` still shows its worst case in
+    `reserved_usd` and one call in `in_flight` until the call ends. Nothing is spent by it; only a caller
+    that reuses that `Usage` for more capped calls in that window sees less room under the cap. The
+    accounting is left as it is."""
     if workers <= 1 or len(jobs) <= 1:
         return [await job() for job in jobs]
     sem = asyncio.Semaphore(workers)

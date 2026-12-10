@@ -167,36 +167,38 @@ def section_many(
     is read. Other exceptions are not caught.
 
     `progress(fraction, message)` reports on the whole run: fraction of all documents, and a message
-    naming the document. Documents run sequentially; extraction already runs in a worker process.
+    naming the document. With `workers` 1 documents run one after another; extraction already runs in a
+    worker process. With `workers` above 1, see below.
 
-    `workers` (default 1: one document at a time, exactly as above; at most `WORKERS_MAX`, 16). Above
-    1, up to that many documents are in flight at once, so their model calls wait together: a batch of
-    quick or standard documents takes about 1/`workers` of the time, as far as the provider's rate
-    limits allow (a refused call waits and retries; see `structured`). Each document starts with its
-    own budget, cap and options, as it would alone, so its requests, sections and cost are the same
-    as one at a time AS LONG AS NONE OF ITS CALLS COMES NEAR ITS TIME LIMIT (`llm_timeout_seconds`,
-    300 s by default). The documents share one event loop, and a document's rule work (Free's pass,
-    resolving the sections) runs on it without pause, for seconds on a long PDF (up to tens of seconds
-    at the size limit, and the rule work of several documents can follow one another); meanwhile no other
-    document's answer is read, but that call's time limit keeps counting. A call that would have
-    finished close to its limit can then be cut and sent again: an extra attempt, which the provider
-    may bill and which is not in `cost_usd`, and with a short `llm_timeout_seconds` (or a call cut
-    with too little of its time left for another try) the document can fail where it succeeds alone.
-    Results come in input order, each when you ask for it; at most `workers` documents are between
-    their start and your loop (so at most that many trees and extracted texts are held), and while
-    you hold the iterator without asking, up to `workers` - 1 documents after the last one handed out
-    keep running (and spending). Errors are handled as above, the first in input order (including a
-    SystemExit or KeyboardInterrupt raised inside a document, by a progress callback for example):
-    with ``on_error="raise"``, a `ConfigError` or another exception, the documents after the failing
-    one that had already started are cancelled (calls already sent may be billed) and the earlier ones
-    are returned first. Stopping the loop (``break``, closing the iterator, Ctrl-C) cancels the
-    documents in flight and waits at most `CLEANUP_S` seconds for them to close their clients; their
-    work is lost (a document that is closing its client at that moment can have the close cut: the
-    client is then closed by the garbage collector; nothing is billed or held for it). Progress
-    messages of several documents interleave, the fraction counts documents done plus the share of
-    those in flight, and the callback may be called from another thread (never two calls at once).
-    The caller's context variables reach every document as they were when the first result was
-    asked for (one at a time, each document gets them as they are when it starts).
+    `workers` (default 1: one document at a time, exactly as above; at most `WORKERS_MAX`, 16). Above 1,
+    each document's windows are read one after another even if `parallel_windows` is set (see the end of
+    this docstring), and up to that many documents are in flight at once, so their model calls wait
+    together: a batch of quick or standard documents takes about 1/`workers` of the time, as far as the
+    provider's rate limits allow (a refused call waits and retries; see `structured`). Each document
+    starts with its own budget, cap and options, as it would alone, so its requests, sections and cost
+    are the same as one at a time AS LONG AS NONE OF ITS CALLS COMES NEAR ITS TIME LIMIT
+    (`llm_timeout_seconds`, 300 s by default). The documents share one event loop, and a document's rule
+    work (Free's pass, resolving the sections) runs on it without pause, for seconds on a long PDF (up
+    to tens of seconds at the size limit, and the rule work of several documents can follow one
+    another); meanwhile no other document's answer is read, but that call's time limit keeps counting. A
+    call that would have finished close to its limit can then be cut and sent again: an extra attempt,
+    which the provider may bill and which is not in `cost_usd`, and with a short `llm_timeout_seconds`
+    (or a call cut with too little of its time left for another try) the document can fail where it
+    succeeds alone. Results come in input order, each when you ask for it; at most `workers` documents
+    are between their start and your loop (so at most that many trees and extracted texts are held), and
+    while you hold the iterator without asking, up to `workers` - 1 documents after the last one handed
+    out keep running (and spending). Errors are handled as above, the first in input order (including a
+    SystemExit or KeyboardInterrupt raised inside a document, by a progress callback for example): with
+    ``on_error="raise"``, a `ConfigError` or another exception, the documents after the failing one that
+    had already started are cancelled (calls already sent may be billed) and the earlier ones are
+    returned first. Stopping the loop (``break``, closing the iterator, Ctrl-C) cancels the documents in
+    flight and waits at most `CLEANUP_S` seconds for them to close their clients; their work is lost (a
+    document that is closing its client at that moment can have the close cut: the client is then closed
+    by the garbage collector; nothing is billed or held for it). Progress messages of several documents
+    interleave, the fraction counts documents done plus the share of those in flight, and the callback
+    may be called from another thread (never two calls at once). The caller's context variables reach
+    every document as they were when the first result was asked for (one at a time, each document gets
+    them as they are when it starts).
 
     Only the waiting overlaps. Extraction (the step that takes memory: a worker process per PDF) runs
     for at most `extract_workers` documents at a time (default 1, at most `EXTRACT_WORKERS_MAX`, 4;

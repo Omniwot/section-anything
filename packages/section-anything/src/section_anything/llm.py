@@ -376,8 +376,8 @@ async def _deadline(seconds: float, sdk: Any, url: str, watch: _StreamWatch | No
 RETRY_BASE_SECONDS = 1.0
 RETRY_CAP_SECONDS = 30.0
 MIN_WAIT_SECONDS = 1.0
-# Half the attempt deadline: 150 s by default. Saved Claude Haiku 5.5 Standard window calls (research finding F079,
-# both arms, 394 successful calls of 13k-53k-token prompts): p99 115 s, only 2 above 150 s (167 s, 240 s); answers
+# Half the attempt deadline: 150 s by default. Saved Claude Haiku 5.5 Standard window calls on long documents
+# (394 successful calls of 13k-53k-token prompts): p99 115 s, only 2 above 150 s (167 s, 240 s); answers
 # cut off at the 32,000-token limit took 106-127 s. An attempt with less time left would likely be cut, and a cut
 # attempt may still be billed.
 MIN_ATTEMPT_SHARE = 0.5
@@ -637,7 +637,7 @@ async def _watchdog(watch: _StreamWatch, limit: asyncio.Timeout) -> None:
 def _http_lib(sdk: Any) -> Any:
     """The HTTP library `sdk` is built on: httpx for openai 1 and 2, httpx2 for openai 3 and anthropic 2,
     which no longer install httpx (a plain `import httpx` here raised ModuleNotFoundError in place of the
-    timeout error on a fresh install; research finding F091). Read from the SDK's own HTTP client class;
+    timeout error on a fresh install). Read from the SDK's own HTTP client class;
     the SDK errors only keep the request for reference."""
     import importlib
 

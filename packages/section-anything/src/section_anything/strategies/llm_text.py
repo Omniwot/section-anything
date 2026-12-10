@@ -56,7 +56,7 @@ GUIDANCE_HEADER = (
 
 # `heading_guidance` is for Standard only. Quick check sees only candidate lines, and with Claude Haiku 5.5's
 # own sheets it was level overall but dropped real sections on UK Acts (section F1 -0.134, 95% CI -0.214 to
-# -0.059; research finding F069, round 2). Quick check (also auto's quick step and local mode) ignores it.
+# -0.059). Quick check (also auto's quick step and local mode) ignores it.
 QUICK_IGNORES_GUIDANCE = (
     "heading_guidance is set but ignored by quick check (modes quick, auto and local): it applies to standard "
     "only. With sheets, quick check dropped real sections in tests (research finding F069)."
@@ -114,7 +114,7 @@ def _clip(n: int):
 class TextSection(BaseModel):
     """One section start as the model reports it. The number, a printed title and the start marker are read from
     the document at `start_line` (`rules.headings_at`), and a section ends where the next one starts: the model
-    does not copy them (research finding F079: output tokens are what Standard's time goes on)."""
+    does not copy them (measured on long documents: output tokens are what Standard's time goes on)."""
 
     start_line: int
     level: int = Field(ge=1, le=8)
@@ -159,9 +159,9 @@ def _windows(ext: Extraction, rows: list[str], budget: int) -> list[tuple[int, i
 
 # A window's answer sometimes stops early or skips a run of headings. Asked the same thing six
 # times, gpt-6-luna once listed none of the 83 sections in the first window of South Africa's POPIA,
-# and in 3 of 6 runs left 70 to 100 headings of a window of the Requests manual out (research
-# findings F041, F043). Such an answer leaves many heading-like lines unlisted: the window is read
-# once more and the answer that lists more of them is kept.
+# and in 3 of 6 runs left 70 to 100 headings of a window of the Requests manual out. Such an
+# answer leaves many heading-like lines unlisted: the window is read once more and the answer that
+# lists more of them is kept.
 COVERAGE_MIN_UNLISTED = 10
 COVERAGE_MIN_SHARE = 0.3
 COVERAGE_NOTE = (
@@ -190,7 +190,7 @@ def _signals(ext: Extraction) -> _Signals:
     """Contents lists (`toc_of`, `listing_of`) are left out: their entries look like headings and
     are never listed as section starts. Bold body-size lines count only where their text (digits
     masked) occurs fewer than `BOLD_LABEL_REPEATS` times in that style: South Africa's POPIA sets
-    its section titles that way, and one run skipped half of a window's (F043)."""
+    its section titles that way, and one run skipped half of a window's."""
     body = ext.body_size()
     skip = furniture_of(ext) | toc_of(ext).lines | listing_of(ext)
 
@@ -230,7 +230,7 @@ def _too_few(unlisted: set[int], pool: set[int]) -> bool:
 
 # An answer cut off at the output limit fails the call, retry included: Claude Haiku 5.5, thinking at its
 # default effort, ran out of its 32,000 output tokens on both 120,000-character windows of the Requests
-# manual, and on a window of POPIA in 2 of 10 runs (F051). Such a window, or one whose coverage re-read is
+# manual, and on a window of POPIA in 2 of 10 runs. Such a window, or one whose coverage re-read is
 # cut off, is read as two halves, split at the page break nearest its middle, while each half keeps at
 # least SPLIT_MIN_LINES lines.
 SPLIT_MIN_LINES = 60
@@ -306,11 +306,12 @@ def _scheme_previous(found: list[RawSection], limit: int = 8) -> list[RawSection
 # 1.5 for Claude), so that a provider counting more prompt tokens than the cap check expects cannot make calls let
 # in together spend past the cap (each attempt's own reservation is sized at the cap check's ratio; with several
 # attempts in flight their shortfalls would add up). OpenAI-style models: 2.0, about 16% below gpt-6-luna's measured
-# 2.39. Claude: the densest ratio the library has measured on these prompts is 1.52 (llm.py 58-68); 1.3 keeps about
-# 14% of margin below it and keeps a full 120,000-character window's hold under Claude Haiku 5.5's 100,000-token
-# price step, where 1.2 would price every such hold at the long-prompt rate and, at the default $0.50 cap, let only
-# one window in at a time (switching parallel reading off). Non-ASCII characters still count as one token each
-# (text in many scripts runs at about a token a character; the ⟨H+n⟩ and ⟨B⟩ tags are non-ASCII too).
+# 2.39. Claude: the densest ratio the library has measured on these prompts is 1.52 (notes beside
+# `llm.CLAUDE_CHARS_PER_TOKEN`); 1.3 keeps about 14% of margin below it and keeps a full 120,000-character
+# window's hold under Claude Haiku 5.5's 100,000-token price step, where 1.2 would price every such hold at the
+# long-prompt rate and, at the default $0.50 cap, let only one window in at a time (switching parallel reading
+# off). Non-ASCII characters still count as one token each (text in many scripts runs at about a token a
+# character; the ⟨H+n⟩ and ⟨B⟩ tags are non-ASCII too).
 GATE_CHARS_PER_TOKEN = {"openai": 2.0, "anthropic": 1.3}
 
 
@@ -473,8 +474,8 @@ async def _drop(ahead: _Ahead | None) -> None:
         await ahead.task
 
 
-# The compact answer costs 0.64 answer tokens per line of text over the F079 paid check (Claude Haiku 5.5, 36 of the
-# F069 test documents, one run each; the old 7-field answer took 3.1 per line, against the 5 per line the estimate
+# The compact answer costs 0.64 answer tokens per line of text in a paid check on long documents (Claude Haiku 5.5,
+# 36 test documents, one run each; the old 7-field answer took 3.1 per line, against the 5 per line the estimate
 # assumed). Thinking is added by the token profile.
 ANSWER_TOKENS_PER_LINE = 0.75
 
@@ -750,7 +751,7 @@ class LlmTextStrategy(Strategy):
     def contents(self, ext: Extraction) -> Toc:
         """The TOC plus contents lists without page numbers (`listing_of`): the model, reading every
         line, sometimes lists their entries as sections (one run on South Africa's POPIA listed 183
-        sections against 132 headings, 25 of the extra ones from its contents list; F051)."""
+        sections against 132 headings, 25 of the extra ones from its contents list)."""
         return toc_with(ext, listing_of(ext))
 
     async def _read(self, ctx: Context, user: str, a: int, b: int, step: str) -> list[TextSection]:
@@ -865,7 +866,7 @@ class ReviewResult(BaseModel):
 # A section number with an amendment mark run into it, in a revised UK Act: "[F1111A Enforcement by ..." is note F11
 # and section 11A, "F5755 Gangmasters Licensing Authority" note F57 and the omitted section 55. Shown as printed,
 # the line reads as a number out of sequence, and Quick check left all three such sections of the Modern Slavery
-# Act 2015 out (research finding F065).
+# Act 2015 out.
 AMENDED_SECTION = re.compile(r"^\[?F(\d{2,6})([A-Z]{0,2})\s+(?=\S)")
 SECTION_NUMBER = re.compile(r"^(\d{1,4})([A-Z]{0,2})\s+(?=\S)")
 

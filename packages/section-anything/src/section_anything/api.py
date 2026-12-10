@@ -635,8 +635,8 @@ def _auto_choice(free: list[dict], threshold: float) -> AutoInfo:
 def _next_mode(mode: str, s: Settings, notes: list[str], model: str | None = None) -> tuple[str, str | None]:
     """The next mode down from `mode` that can run, and its model. An explicit `model` (the `model=`
     argument or ``--model``) stays with the run: Standard on Claude Haiku 5.5 over the cap goes to Quick
-    on Claude Haiku 5.5, not to Quick's configured model, which can be on a provider with no key
-    (research finding F065). A mode whose model has no price or no key is skipped, with a note."""
+    on Claude Haiku 5.5, not to Quick's configured model, which can be on a provider with no key.
+    A mode whose model has no price or no key is skipped, with a note."""
     nxt = DOWNGRADE[mode]
     while nxt is not None:
         nxt_mode, nxt_model = resolve_mode(nxt, s, model)

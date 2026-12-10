@@ -68,9 +68,9 @@ def build_parser() -> argparse.ArgumentParser:
                         "windows (about 120,000 characters each) at the same time, each told window 1's sections, "
                         "so the document takes less time. Applies only to documents of three or more windows read "
                         "by a hosted model: windows are read one after another as usual for shorter documents, "
-                        "local models, a custom --base-url, and with --workers above 1. A window waits while the "
-                        "cap could not pay for it beside the others, so under a tight --max-usd they go one at a "
-                        "time. Measured on one model only (Claude Haiku 5.5)")
+                        "local and browser models, a custom --base-url, and with --workers above 1. A window waits "
+                        "while the cap could not pay for it beside the others, so under a tight --max-usd they go "
+                        "one at a time. Measured on one model only (Claude Haiku 5.5)")
     p.add_argument("--docling", type=Path, default=None, metavar="JSON",
                    help="Docling's output of the same PDF (saved as JSON) as hints: its section headers, page "
                         "headers and footers (one PDF only)")
@@ -98,7 +98,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "together; results in the same order and the same as one at a time unless a call nears its "
                         "time limit: one PDF's rule work pauses the others' calls, which can then be cut and sent "
                         "again (an extra attempt, possibly billed) or, with a short time limit, fail; one at a time "
-                        "anyway (with a warning) with --max-usd-total, local models or a custom --base-url")
+                        "anyway (with a warning) with --max-usd-total, local or browser models or a custom "
+                        "--base-url. Above 1, each PDF's windows are read one after another even with --parallel-windows")
     g.add_argument("--extract-workers", type=int, default=None, metavar="N",
                    help="PDFs read at once with --workers (1-4, default 1); each runs a worker process that can take "
                         "a lot of memory on a large PDF: raise only with memory to spare")
