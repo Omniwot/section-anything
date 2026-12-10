@@ -52,9 +52,26 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   - Markdown output does not print the notes, and the Unstructured and Docling exports leave them out. The notes
     are in `to_dict()` / `to_json()` and on the chunks.
   - It was checked on documents converted by one Docling version; other versions may label notes differently.
+- `SectionTree.section_bodies()`: each section's body as paragraphs, in the order of `sections`. It is the one
+  place section text comes from: `to_markdown(body=True)`, `chunks()`, the Unstructured and Docling exports, the MCP
+  server and the LangChain, LlamaIndex and Haystack packages all give this text (the LightRAG parser, which reads
+  PDFs only, builds its blocks from the same lines). For a tree made with `separate_footnotes=True` it leaves the
+  notes out, so those three packages' section and chunk text leaves them out too; their metadata does not carry
+  the notes.
 
 ### Changed
 
+- **A Docling document as the input: text near the top and bottom of pages is no longer left out.** Docling gives
+  one box for a whole paragraph, list item or table, and a box that only reached into the top or bottom band of a
+  page was taken for a running header or footer, so real paragraphs, list items and table rows near the page's edge
+  were missing from the text. They are now in the text of chunks, Markdown bodies, the exports, the MCP server and
+  the loader packages (which change with this release of `section-anything`; their own versions are not bumped).
+  A line is still left out when its whole box lies inside the band, when it is only a page number, or when Docling
+  labels it a heading. The sections are unchanged: headings, levels, offsets and `to_dict()` are as before, because
+  sections are still found without those lines; a returned piece that lies before the first section is in no
+  section's text. Text that Docling places inside a picture stays out near the page's edge, where it is most often
+  a scrap of a logo or a decoration (so a chart's or diagram's label there stays out too); a picture's caption
+  comes back like a paragraph. A PDF as the input, with or without `docling=`, is unchanged.
 - `free` mode: a numbered heading set in small capitals, in italics or in bold under the body size ("II. RELATED
   WORK" at 8 pt under a 10 pt body, "A. Datasets" in italics) is now a section when it stands alone over body text
   and continues a numbering run spread through the text (`rules._typed_runs`). A line that a book's running head can
