@@ -465,8 +465,8 @@ def test_extraction_worker_gets_no_anthropic_key(paper_pdf, monkeypatch):
 
 
 @needs_sdk
-def test_claude_budget_counts_one_token_per_byte(claude_api):
-    # The cap check counts the prompt at one token per UTF-8 byte, plus the answer format's bytes and the
+def test_claude_budget_counts_a_little_more_than_one_token_per_byte(claude_api):
+    # The cap check counts the prompt at 1.13 tokens per UTF-8 byte, plus the answer format's bytes and the
     # allowance (`llm.prompt_tokens`), whatever the provider.
     fake = claude_api(sse('{"answer": "ok"}'))
     s = Settings(api_key="sk-ant-k", prices={HAIKU: {"input": 10.0, "output": 100.0}})
@@ -474,7 +474,7 @@ def test_claude_budget_counts_one_token_per_byte(claude_api):
     asyncio.run(llm.structured(model=HAIKU, system="", user=user, schema=Out, usage=llm.Usage(),
                                cost_cap_usd=0.5, step="t", settings=s))
     count = llm.prompt_tokens(HAIKU, f"\n\n{user}", Out, s)
-    assert count == 20_000 + llm._format_bytes(Out, True) + llm.COUNT_ALLOWANCE_TOKENS
+    assert count == 22_600 + llm._format_bytes(Out, True) + llm.COUNT_ALLOWANCE_TOKENS  # 20,000 bytes at 1.13
     # What $0.50 leaves after the count at $10 per 1M pays for output at $100 per 1M.
     assert fake.bodies()[0]["max_tokens"] == int((0.5 - count * 10.0 / 1e6) * 1e6 / 100.0)
-    assert 2_800 < fake.bodies()[0]["max_tokens"] < 3_000
+    assert 2_500 < fake.bodies()[0]["max_tokens"] < 2_700

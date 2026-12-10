@@ -17,8 +17,8 @@ The cost cap: the whole job is estimated first and refused when the estimate is 
 every call is checked against the cap again before it starts. The writer calls (one per part of about
 90,000 characters of the samples) do not depend on each other, so they run at the same time, at most
 `WRITERS_MAX` at once, but only when every one of them could run all its attempts at its full output
-limit within the cap, with each prompt counted as the cap check counts it (`llm.prompt_tokens`: one token
-per UTF-8 byte plus an allowance for the answer format). Then each call is sent what it would be sent one
+limit within the cap, with each prompt counted as the cap check counts it (`llm.prompt_tokens`: a little more
+than one token per UTF-8 byte plus an allowance for the answer format). Then each call is sent what it would be sent one
 at a time and none is refused that the one-at-a-time path would allow, as long as the provider counts no
 more prompt tokens than that. Otherwise, and for local or browser models or a custom `base_url` (a self-hosted
 server often answers one request at a time), they run one at a time. Their partial sheets are merged
@@ -406,7 +406,7 @@ def _writer_pool(model: str, s: Settings, usage: Usage, cap: float, prompts: lis
     for local and browser models and for a custom `base_url` (such servers often answer one request at a
     time, and a queued request would use up its own deadline), and 1 unless all the calls, each with all its
     attempts, could run at their full output limit within the cap, prompts counted as the cap check counts
-    them (`llm.prompt_tokens`: one token per UTF-8 byte plus an allowance for the answer format).
+    them (`llm.prompt_tokens`: a little more than one token per UTF-8 byte, plus an allowance for the answer format).
 
     Why that keeps the calls identical to one at a time: this check and each attempt's own check count a
     prompt the same way, so before any attempt, in either order, the money not yet spent or held covers

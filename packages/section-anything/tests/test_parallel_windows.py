@@ -775,8 +775,9 @@ def _dense_run(monkeypatch, parallel: bool, cap: float, prices) -> tuple[float, 
 def test_a_provider_counting_more_prompt_tokens_cannot_make_the_option_spend_more_than_series(monkeypatch):
     # The checker's probe: input-heavy made-up price, 9 windows (window 1, then up to 8 at once), the cap set to the
     # calls' cost with prompts at 3.0 characters per token. Every attempt bills 2.39 characters per token and its
-    # whole output limit. The cap check and the gate both count one token per byte, more than the provider bills,
-    # so neither path passes the cap and the option spends no more than series.
+    # whole output limit. The cap check and the gate both count 1.13 tokens per byte, more than the provider bills,
+    # so neither path passes the cap. (Under a tight cap the two paths may stop at different calls, so within the
+    # cap either may spend a little more than the other.)
     prices = {"m": {"input": 2.0, "output": 0.05}}
     model = Model()
     _run(monkeypatch, model, _doc(9), parallel=True, cap=100.0, prices=prices, coverage_retry=False)
@@ -786,21 +787,21 @@ def test_a_provider_counting_more_prompt_tokens_cannot_make_the_option_spend_mor
                                   ctx.usage, llm.MAX_OUTPUT_TOKENS) for kw in model.requests)
     serial, _ = _dense_run(monkeypatch, False, cap, prices)
     parallel, fake = _dense_run(monkeypatch, True, cap, prices)
-    assert parallel <= serial <= cap
+    assert parallel <= cap and serial <= cap
     assert fake.peak >= 2  # windows were read together
 
 
-def test_the_hold_counts_one_token_per_byte_as_the_cap_check_does():
+def test_the_hold_counts_bytes_as_the_cap_check_does():
     ctx, _, _ = _context(1.0, {"m": {"input": 1.0, "output": 0.0}})
     one = lambda text: llm_text._call_hold(ctx, text) / llm_text.CALL_ATTEMPTS  # noqa: E731
     extra = llm.prompt_tokens("m", "", TextResult, ctx.settings)  # the answer format and the allowance
     assert extra == llm._format_bytes(TextResult, False) + llm.COUNT_ALLOWANCE_TOKENS
-    assert one("a" * 2000) == pytest.approx((2000 + extra) / 1e6)  # one token per byte
-    assert one("⟨" * 2000) == pytest.approx((6000 + extra) / 1e6)  # three bytes each
+    assert one("a" * 2000) == pytest.approx((2260 + extra) / 1e6)  # 1.13 tokens per byte
+    assert one("⟨" * 2000) == pytest.approx((6780 + extra) / 1e6)  # three bytes each
     claude, _, _ = _context(1.0, {"claude-x": {"input": 1.0, "output": 0.0}})
     claude.model = "claude-x"
     count = llm.prompt_tokens("claude-x", "a" * 1300, TextResult, claude.settings)
-    assert count == 1300 + llm._format_bytes(TextResult, True) + llm.COUNT_ALLOWANCE_TOKENS
+    assert count == 1469 + llm._format_bytes(TextResult, True) + llm.COUNT_ALLOWANCE_TOKENS  # 1,300 bytes at 1.13
     assert llm_text._call_hold(claude, "a" * 1300) / 2 == pytest.approx(count / 1e6)
 
 

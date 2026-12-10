@@ -1,4 +1,4 @@
-"""The cost cap's count of a prompt: one token per UTF-8 byte plus an allowance, the price step it falls in,
+"""The cost cap's count of a prompt: a little more than one token per UTF-8 byte plus an allowance, the price step it falls in,
 and the warning when a provider reports more prompt tokens than were counted."""
 
 from __future__ import annotations
@@ -52,16 +52,18 @@ def _call(monkeypatch, fake: Biller, s: Settings, usage: llm.Usage, cap: float, 
 
 def test_the_count_is_bytes_plus_the_answer_format_plus_the_allowance():
     s = Settings(api_key="k")
-    assert llm.COUNT_ALLOWANCE_TOKENS == 1_024
-    assert llm.prompt_tokens("m", "a" * 500, None, s) == 500 + 1_024
-    assert llm.prompt_tokens("m", "é" * 500, None, s) == 1_000 + 1_024  # two bytes each
-    assert llm.prompt_tokens("m", "字" * 500, None, s) == 1_500 + 1_024  # three bytes each
-    assert llm.prompt_tokens("m", "😀" * 500, None, s) == 2_000 + 1_024  # four bytes each
+    assert llm.COUNT_ALLOWANCE_TOKENS == 1_024 and llm.COUNT_TOKENS_PER_BYTE == 1.13
+    assert llm.prompt_tokens("m", "a" * 500, None, s) == 565 + 1_024  # 500 bytes at 1.13
+    assert llm.prompt_tokens("m", "é" * 500, None, s) == 1_130 + 1_024  # two bytes each
+    assert llm.prompt_tokens("m", "字" * 500, None, s) == 1_695 + 1_024  # three bytes each
+    assert llm.prompt_tokens("m", "😀" * 500, None, s) == 2_260 + 1_024  # four bytes each
+    assert llm.prompt_tokens("m", "a" * 501, None, s) == 567 + 1_024  # 566.13, rounded up
+    assert llm.prompt_tokens("m", "", None, s) == 1_024
     fmt = llm._format_bytes(Out, False)
     assert fmt >= len('{"answer"')  # the schema as it is sent
-    assert llm.prompt_tokens("m", "a" * 500, Out, s) == 500 + fmt + 1_024
+    assert llm.prompt_tokens("m", "a" * 500, Out, s) == 565 + fmt + 1_024
     claude = llm.prompt_tokens("claude-haiku-5-5", "a" * 500, Out, Settings(api_key="k"))
-    assert claude == 500 + llm._format_bytes(Out, True) + 1_024
+    assert claude == 565 + llm._format_bytes(Out, True) + 1_024
 
 
 def test_the_count_is_the_same_for_every_provider_s_text():
@@ -109,9 +111,9 @@ def test_a_prompt_billed_over_the_step_stays_within_the_cap(monkeypatch):
         assert usage.undercounted == 0
 
 
-@pytest.mark.parametrize("per_byte", [0.2, 0.33, 0.5, 0.87, 1.0])
+@pytest.mark.parametrize("per_byte", [0.2, 0.33, 0.5, 0.87, 1.0, 1.10, 1.13])
 @pytest.mark.parametrize("cap", [0.01, 0.02, 0.05, 0.10, 0.50])
-def test_calls_billed_up_to_one_token_per_byte_never_pass_the_cap(monkeypatch, per_byte, cap):
+def test_calls_billed_up_to_the_count_s_tokens_per_byte_never_pass_the_cap(monkeypatch, per_byte, cap):
     s = Settings(api_key="k", prices={"m": STEP})
     usage = llm.Usage()
     fake = Biller(per_byte, with_format=True)
@@ -132,7 +134,7 @@ def test_calls_billed_up_to_one_token_per_byte_never_pass_the_cap(monkeypatch, p
 def test_a_provider_counting_more_than_the_count_is_warned_about_once_and_flagged(monkeypatch, caplog):
     s = Settings(api_key="k", prices={"m": {"input": 1.0, "output": 1.0}})
     usage = llm.Usage()
-    fake = Biller(1.5, answer=10)
+    fake = Biller(1.5, answer=10)  # more than the count's 1.13 tokens per byte
     with caplog.at_level(logging.WARNING, logger="section_anything.llm"):
         for _ in range(3):
             _call(monkeypatch, fake, s, usage, 5.0, "x" * 50_000)

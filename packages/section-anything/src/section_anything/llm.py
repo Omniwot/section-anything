@@ -22,8 +22,8 @@
   attempt, waking once a second, also when the cut is off: it measures the stream's quiet time.
 - Each attempt's timings, waits and rate-limit headers go to `Usage.attempt_stats` (not to the call records,
   which hosts store as table rows, nor to the run's usage summary).
-- Cost cap: checked before every attempt. The prompt is counted at one token per UTF-8 byte plus an
-  allowance for the answer format (`prompt_tokens`), and each call's output tokens are limited to what the
+- Cost cap: checked before every attempt. The prompt is counted at a little more than one token per UTF-8
+  byte plus an allowance for the answer format (`prompt_tokens`), and each call's output tokens are limited to what the
   remaining budget can pay for. A call in flight holds that amount (`Usage.reserved_usd`) until its
   cost is counted, so calls made at the same time each hold their own. For Claude models on Anthropic's own
   API, when that count would cost something (it is over the model's price step, or it would lower the call's
@@ -74,10 +74,15 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
 
 CallSink = Callable[[dict], Awaitable[None]]
-# The cap check counts a prompt at one token per UTF-8 byte (a tokenizer that works on bytes returns no more
-# tokens than bytes; ordinary text needs a half to a fifth of that), plus the bytes of the answer format's
-# JSON schema, plus this many tokens for the message framing. See `prompt_tokens`.
+# The cap check counts a prompt at a little more than one token per UTF-8 byte (`COUNT_TOKENS_PER_BYTE`), plus
+# the bytes of the answer format's JSON schema, plus this many tokens for the message framing. See
+# `prompt_tokens`. Ordinary text is billed at a fifth to a half of a token per byte.
 COUNT_ALLOWANCE_TOKENS = 1_024
+# Where 1.13 comes from: a measurement on 10 Dec 2026 of made-up strings against the provider's own token
+# counter (Claude Haiku 5.5, 79 strings: plain text, digits, symbols, emoji, many scripts, marks and control
+# characters). Nearly all counted fewer tokens than bytes, but not all: the densest text, made only of
+# combining marks, counted 1.10 tokens per byte. 1.13 is that figure plus 0.03.
+COUNT_TOKENS_PER_BYTE = 1.13
 # Claude models on Anthropic's own API: the token-count endpoint's answer is held with this margin on top (the
 # provider calls its count an estimate), and the request for it may take this long before the byte count stays.
 COUNT_MARGIN_SHARE, COUNT_MARGIN_TOKENS = 0.01, 64
@@ -733,14 +738,14 @@ def _format_bytes(schema: type[BaseModel], anthropic: bool) -> int:
 
 def prompt_tokens(model: str, prompt: str, schema: type[BaseModel] | None = None,
                   settings: Settings | None = None) -> int:
-    """The prompt tokens the cost cap's check counts for a call: one token for every UTF-8 byte of `prompt`
-    (the instructions, a blank line and the user text, as `structured` joins them), plus the bytes of the answer
-    format's JSON schema, plus `COUNT_ALLOWANCE_TOKENS`. It is meant as an upper limit on what a provider bills,
-    whatever the text (other scripts, tables of numbers); ordinary text is billed at well under half of it.
-    Images are not counted."""
+    """The prompt tokens the cost cap's check counts for a call: `COUNT_TOKENS_PER_BYTE` tokens (a little more
+    than one) for every UTF-8 byte of `prompt` (the instructions, a blank line and the user text, as `structured`
+    joins them), rounded up, plus the bytes of the answer format's JSON schema, plus `COUNT_ALLOWANCE_TOKENS`. It
+    is meant as an upper limit on what a provider bills, whatever the text (other scripts, tables of numbers,
+    combining marks); ordinary text is billed at well under half of it. Images are not counted."""
     s = settings or Settings()
     extra = _format_bytes(schema, _is_anthropic(model, s)) if schema is not None else 0
-    return len(prompt.encode("utf-8")) + extra + COUNT_ALLOWANCE_TOKENS
+    return math.ceil(len(prompt.encode("utf-8")) * COUNT_TOKENS_PER_BYTE) + extra + COUNT_ALLOWANCE_TOKENS
 
 
 def _count_key(model: str, prompt: str, schema: type[BaseModel] | None) -> str:

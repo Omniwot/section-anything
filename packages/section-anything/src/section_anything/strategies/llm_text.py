@@ -331,9 +331,9 @@ async def _real_size(ctx: Context, system: str, user: str, effort: str | None, w
 def _call_hold(ctx: Context, prompt: str) -> float:
     """The most one window call can spend, as the gate counts it: `CALL_ATTEMPTS` attempts at the full output limit,
     the prompt (`structured`'s `system + "\n\n" + user`) counted as the cap check counts it (`llm.held_tokens`:
-    one token per UTF-8 byte plus the allowance, or the token-count endpoint's answer with its margin when this
-    prompt was asked about) and priced as `llm._worst_cost` prices an attempt (the long-prompt price above its
-    token limit); 0 for an unpriced or free model."""
+    a little more than one token per UTF-8 byte, plus the allowance, or the token-count endpoint's answer with its
+    margin when this prompt was asked about) and priced as `llm._worst_cost` prices an attempt (the long-prompt
+    price above its token limit); 0 for an unpriced or free model."""
     s = ctx.settings or Settings()
     tokens = held_tokens(ctx.model, prompt, TextResult, ctx.usage, s)
     return CALL_ATTEMPTS * _worst_cost(s.price_for(ctx.model), tokens, ctx.usage, MAX_OUTPUT_TOKENS)
