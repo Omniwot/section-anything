@@ -435,12 +435,39 @@ def _zone_heads(ext: Extraction, body: float, heights: dict[int, tuple[float, fl
     return {i for i, k in found if (k in ok and not (BARE_HEAD.match(k) and titled(i))) or (not BARE_HEAD.match(k) and copy(i))}
 
 
+EDGE_BAND = 0.06  # the top and bottom bands of a page, as shares of its height, where a plain line is furniture
+# A page number in Roman numerals ("xvii", "- IV -"), which the digit masks above do not catch.
+ROMAN_FOLIO = re.compile(r"(?i)[\s\-–—|.]*(?=[ivx])x{0,3}(?:ix|iv|v?i{0,3})[\s\-–—|.]*")
+
+
+def _in_edge_band(ln: Line, oy: float, h: float, whole: bool) -> bool:
+    """The line's box reaches into the top or bottom `EDGE_BAND` of its page, or with `whole`, lies wholly inside it."""
+    if whole:
+        return (ln.y0 - oy) > h * (1 - EDGE_BAND) or (ln.y1 - oy) < h * EDGE_BAND
+    return (ln.y1 - oy) > h * (1 - EDGE_BAND) or (ln.y0 - oy) < h * EDGE_BAND
+
+
 def _furniture(ext: Extraction) -> set[int]:
     """Running headers/footers and page numbers: text that repeats (digits
     masked) at about the same height on many pages, or the same text at the
     same height on three pages in a row (a header that changes with each part,
     a table's repeated header row), or a running head in the margin zone that
-    names the current part or section (`_zone_heads`)."""
+    names the current part or section (`_zone_heads`).
+
+    A line of body size or smaller in the top or bottom band of a page
+    (`EDGE_BAND`) is furniture too. For a PDF's own lines it is enough that the
+    line reaches into the band. When the lines are a Docling document's
+    (`extraction_from_docling`), each line is a whole box: a paragraph, a list
+    item, or a table row that carries the whole table's box. Such a line is
+    furniture only when its whole box lies inside the band, or when it reaches
+    into the band and holds nothing but a page number in Roman numerals; a
+    paragraph or table that only reaches into the band is content. A line Docling
+    labels a heading keeps the plain test: its box holds one printed line, as a
+    PDF's line does, and one of body size at the page's edge can as well be a
+    running head or a table's title."""
+    hints = ext._derived.get("docling")  # Docling's page headers and footers (docling_input)
+    whole_boxes = hints is not None and hints.lines_from_docling
+    headings = hints.headers if hints is not None else set()
     seen: dict[tuple[str, int], set[int]] = {}
     exact: dict[tuple[str, int], set[int]] = {}
     for ln in ext.lines:
@@ -458,7 +485,9 @@ def _furniture(ext: Extraction) -> set[int]:
         oy, h = heights[ln.page]
         # Running headers whose wording changes per section ("10.1 • Cell
         # Division") don't repeat, but they sit in the margin in small type.
-        in_margin = (ln.y1 - oy) > h * 0.94 or (ln.y0 - oy) < h * 0.06
+        in_margin = _in_edge_band(ln, oy, h, whole=False)
+        if whole_boxes and ln.i not in headings:
+            in_margin = _in_edge_band(ln, oy, h, whole=True) or (in_margin and bool(ROMAN_FOLIO.fullmatch(ln.text)))
         if (
             (masked, round(ln.y0 / 12)) in repeated
             or (ln.text.strip().lower(), round(ln.y0 / 12)) in in_a_row
@@ -470,7 +499,6 @@ def _furniture(ext: Extraction) -> set[int]:
     # A heading's number split off its title looks like a page number; it is furniture only
     # when its title line is.
     out = {i for i in out if i + 1 in out or not split_number(ext, ext.lines[i])}
-    hints = ext._derived.get("docling")  # Docling's page headers and footers (docling_input)
     out = out | hints.furniture if hints is not None else out
     return out | _marked_furniture(ext, out)
 

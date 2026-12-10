@@ -265,7 +265,10 @@ def extraction_from_docling(doc: Any, levels: str = "outline") -> Extraction:
     Docling gives no font sizes. A heading's size is read from the height of its box. When
     Docling's heading levels differ (its heading-hierarchy stage, or a format with marked-up
     levels), they are used as the document's outline (`levels="outline"`), as bookmarks would
-    be, or stand in for the size (`levels="size"`)."""
+    be, or stand in for the size (`levels="size"`).
+
+    Each line keeps its item's whole box, and a table's rows all keep the table's box: the
+    page-edge furniture test reads them as boxes, not printed lines (`structure._furniture`)."""
     d = as_dict(doc)
     pieces = _read(d)
     found = {it.get("level") for it, *_ in pieces if it.get("label") == "section_header"}

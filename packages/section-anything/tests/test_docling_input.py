@@ -119,6 +119,105 @@ def test_docling_document_errors():
         section_anything.section(docling_json([item("text", "x " * 5, 700)], pages=3), max_pages=2)
 
 
+# -- The page's top and bottom bands ------------------------------------------------------------
+# A line of body size whose box reaches into the top or bottom 6% of a page is page furniture. A
+# Docling line is a whole box (a paragraph, a list item, a table row with its table's box), so for
+# Docling's lines only a box that lies wholly inside the band counts.
+
+H = PAGE["height"]
+
+
+def at(label: str, text: str, top: float, bottom: float, **kw: Any) -> dict[str, Any]:
+    """An item whose box runs from `top` to `bottom`, as shares of the page's height from its top."""
+    return {"label": label, "text": text, "page": 1, "box": (72.0, H * (1 - bottom), 540.0, H * (1 - top)), **kw}
+
+
+def with_table(doc: dict[str, Any], rows: list[list[str]], top: float, bottom: float) -> dict[str, Any]:
+    """`doc` with a table at the end of its body, its box from `top` to `bottom` of page 1."""
+    cells = [{"text": t, "start_row_offset_idx": r, "end_row_offset_idx": r + 1, "start_col_offset_idx": c,
+              "end_col_offset_idx": c + 1} for r, row in enumerate(rows) for c, t in enumerate(row)]
+    doc["tables"].append({
+        "self_ref": "#/tables/0", "parent": {"$ref": "#/body"}, "children": [], "content_layer": "body",
+        "label": "table", "prov": [{"page_no": 1, "bbox": {"l": 72.0, "t": H * (1 - top), "r": 540.0,
+                                                            "b": H * (1 - bottom), "coord_origin": "BOTTOMLEFT"},
+                                    "charspan": [0, 0]}],
+        "data": {"table_cells": cells, "num_rows": len(rows), "num_cols": len(rows[0])},
+    })
+    doc["body"]["children"].append({"$ref": "#/tables/0"})
+    return doc
+
+
+def chunk_text(tree) -> str:
+    return "\n".join(c.text for c in tree.chunks())
+
+
+def test_a_paragraph_that_reaches_into_the_top_band_is_kept():
+    """A paragraph whose box runs from 4% to 30% below the top of the page is the section's text,
+    not a running head."""
+    para = "The opening paragraph of the guide explains how the parts fit together. " * 6
+    doc = docling_json([at("section_header", "Getting started", 0.005, 0.035, level=1),
+                        at("text", para.strip(), 0.04, 0.30)])
+    tree = section_anything.section(doc)
+    assert headings(tree) == [(1, "Getting started")]
+    chunks = tree.chunks()
+    assert len(chunks) == 1 and chunks[0].heading_path == ["Getting started"]
+    assert para.strip() in chunks[0].text
+    assert para.strip() in tree.to_markdown(body=True)
+
+
+def test_a_short_line_wholly_inside_the_bottom_band_is_furniture():
+    """A line Docling labels as text whose whole box lies in the bottom 3% of the page (a footer it
+    did not recognise) stays out of every chunk."""
+    doc = docling_json([at("section_header", "Getting started", 0.10, 0.13, level=1),
+                        at("text", "The first paragraph of the guide, in plain words. " * 4, 0.15, 0.25),
+                        at("text", "Prepared for the reading group", 0.975, 0.99)])
+    tree = section_anything.section(doc)
+    assert "Prepared for the reading group" in tree.text  # still in the text the offsets refer to
+    assert "Prepared for the reading group" not in chunk_text(tree)
+    assert "Prepared for the reading group" not in tree.to_markdown(body=True)
+
+
+def test_a_table_that_reaches_into_the_bottom_band_is_kept():
+    """Every row of a table carries the table's box; a table that runs into the bottom band is
+    content, row by row."""
+    rows = [["Colour", "Count"], ["Amber", "12"], ["Blue", "7"], ["Green", "30"]]
+    doc = docling_json([at("section_header", "Results", 0.10, 0.13, level=1),
+                        at("text", "The counts below come from one afternoon of sorting. " * 3, 0.15, 0.22)])
+    tree = section_anything.section(with_table(doc, rows, 0.70, 0.97))
+    text = chunk_text(tree)
+    for row in ("Colour Count", "Amber 12", "Blue 7", "Green 30"):
+        assert row in text
+
+
+def test_page_numbers_and_headings_at_the_edge_keep_the_plain_test():
+    """A Roman page number whose box only reaches into the band is still furniture, and so is a
+    small line Docling labels a heading: one printed line, as in a PDF."""
+    doc = docling_json([at("section_header", "Getting started", 0.10, 0.13, level=1),
+                        at("text", "The first paragraph of the guide, in plain words. " * 4, 0.15, 0.25),
+                        at("section_header", "Notes on the margin", 0.05, 0.065, level=1),
+                        at("text", "xvii", 0.93, 0.95)])
+    tree = section_anything.section(doc)
+    assert headings(tree) == [(1, "Getting started")]
+    text = chunk_text(tree)
+    assert "xvii" not in text and "Notes on the margin" not in text
+
+
+def test_pdf_lines_in_the_band_stay_furniture_with_or_without_hints(tmp_path):
+    """For a PDF's own lines, with Docling's output as hints or without, a body line that reaches
+    into the bottom band is furniture as before, though its box is not wholly inside it."""
+    from section_anything.structure import furniture_of
+
+    last = "A closing line printed close to the foot of the page."
+    pdf = write_pdf(tmp_path / "long.pdf", [[("Getting started", 14, True), *body(38), (last, 10, False)]])
+    lines = extract(pdf).lines
+    foot = next(ln for ln in lines if ln.text == last)
+    assert foot.y0 < 0.06 * H < foot.y1  # it reaches into the bottom band, but not wholly inside it
+    hints = docling_json(boxed(lines, {"Getting started": "section_header"}))
+    for tree in (section_anything.section(pdf), section_anything.section(pdf, docling=hints)):
+        assert foot.i in furniture_of(tree.extraction)
+        assert last not in chunk_text(tree)
+
+
 def test_round_trip_through_our_own_docling_export(paper_pdf):
     pytest.importorskip("docling_core")
     tree = section_anything.section(paper_pdf)
