@@ -65,11 +65,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="endpoint for the provider (default OpenAI's; Anthropic's for Claude models)")
     p.add_argument("--parallel-windows", action="store_true",
                    help="standard only, off by default: read window 1 of a long document alone, then the other "
-                        "windows (about 120,000 characters each) at the same time, each told window 1's sections; "
-                        "faster on documents of three or more windows read by a hosted model. Windows are read "
-                        "one after another anyway with local models, a custom --base-url, or --workers above 1. "
-                        "A window waits while the cap could not pay for it beside the others, so under a tight "
-                        "--max-usd they go one at a time. Measured on one model only (Claude Haiku 5.5)")
+                        "windows (about 120,000 characters each) at the same time, each told window 1's sections, "
+                        "so the document takes less time. Applies only to documents of three or more windows read "
+                        "by a hosted model: windows are read one after another as usual for shorter documents, "
+                        "local models, a custom --base-url, and with --workers above 1. A window waits while the "
+                        "cap could not pay for it beside the others, so under a tight --max-usd they go one at a "
+                        "time. Measured on one model only (Claude Haiku 5.5)")
     p.add_argument("--docling", type=Path, default=None, metavar="JSON",
                    help="Docling's output of the same PDF (saved as JSON) as hints: its section headers, page "
                         "headers and footers (one PDF only)")
