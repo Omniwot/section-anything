@@ -285,15 +285,24 @@ class SectionTree:
             out["auto"] = dict(self.auto)
         return out
 
+    def section_bodies(self) -> list[list[str]]:
+        """Each section's body as paragraphs, in the order of `sections`: the text that
+        `to_markdown(body=True)`, `chunks()` and the integrations give, reflowed into paragraphs, with
+        the heading lines and the running headers and footers left out (`text_furniture_of`). Empty
+        for a tree with no extraction (one built by hand)."""
+        if self.extraction is None or not self.resolved:
+            return []
+        from section_anything.structure import text_furniture_of
+
+        return section_bodies(self.extraction, self.resolved, text_furniture_of(self.extraction))
+
     def to_markdown(self, body: bool = False) -> str:
         """Headings as Markdown: the document title (flag ``doc_title``) as '#', other headings
         as '#' x (level + 1), capped at six. With `body`, each heading is followed by its section's
         text reflowed into paragraphs; otherwise front matter is left out."""
         out: list[str] = []
         if body and self.extraction is not None and self.resolved:
-            from section_anything.structure import text_furniture_of
-
-            bodies = section_bodies(self.extraction, self.resolved, text_furniture_of(self.extraction))
+            bodies = self.section_bodies()
             for sec, paras in zip(self.resolved, bodies, strict=True):
                 if "front_matter" not in sec["flags"]:
                     out.append(f"{markdown_hashes(sec)} {heading_text(sec)}")
@@ -429,9 +438,7 @@ class SectionTree:
         from section_anything.chunking import chunk_sections
 
         if self.extraction is not None and self.resolved:
-            from section_anything.structure import text_furniture_of
-
-            bodies = section_bodies(self.extraction, self.resolved, text_furniture_of(self.extraction))
+            bodies = self.section_bodies()
             secs = []
             for sec, paras in zip(self.sections, bodies, strict=True):
                 head = "" if "front_matter" in sec["flags"] else heading_text(sec)

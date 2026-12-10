@@ -18,6 +18,16 @@ from section_anything.export import heading_text, markdown_hashes, section_bodie
 from section_anything.structure import furniture_of
 
 
+def _bodies(tree: Any) -> list[list[str]]:
+    """Each section's body paragraphs, from the same place as `tree.to_markdown(body=True)` and
+    `tree.chunks()`: `SectionTree.section_bodies()`. Releases of section-anything before it had that
+    method read the bodies with `furniture_of`, which is what they used themselves."""
+    own = getattr(tree, "section_bodies", None)
+    if callable(own):
+        return own()
+    return section_bodies(tree.extraction, tree.resolved, furniture_of(tree.extraction)) if tree.resolved else []
+
+
 def section_options(opts: dict[str, Any]) -> dict[str, Any]:
     """Check pass-through options against `section_anything.section`'s own keyword options
     (api_key, base_url, model, max_usd, prices, over_budget, max_pages, extract_timeout, progress,
@@ -47,8 +57,8 @@ def section_records(tree: Any, include_heading: bool = True) -> list[SectionReco
     `include_heading`, the text starts with the heading as a Markdown line ("## 3.1 Data"), so
     joining all texts gives `tree.to_markdown(body=True)`. Without it, sections with no text of
     their own (a heading directly followed by a subheading) are skipped."""
-    sections, resolved = tree.sections, tree.resolved
-    bodies = section_bodies(tree.extraction, resolved, furniture_of(tree.extraction)) if resolved else []
+    sections = tree.sections
+    bodies = _bodies(tree)
     if len(bodies) != len(sections):  # pragma: no cover - the library returns both lists together
         raise ValueError("the section tree holds no extraction; call section_anything.section(...)")
     doc_title = next((heading_text(s) for s in sections if "doc_title" in s["flags"]), None)

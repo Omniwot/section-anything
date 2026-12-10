@@ -166,6 +166,27 @@ def test_a_paragraph_that_reaches_into_the_top_band_is_kept():
     assert para.strip() in tree.to_markdown(body=True)
 
 
+def test_section_bodies_are_the_text_of_every_body_export():
+    """`section_bodies()` is where the body exports and the integrations take a section's text: with
+    a paragraph reaching into the bottom band, heading lines and bodies joined give
+    `to_markdown(body=True)`, and the paragraph is in its section's body."""
+    from section_anything.export import heading_text, markdown_hashes
+
+    foot = "The closing paragraph sits low on the page and runs into its last few lines. " * 4
+    doc = docling_json([at("section_header", "Getting started", 0.10, 0.13, level=1),
+                        at("text", "The first paragraph of the guide, in plain words. " * 4, 0.15, 0.25),
+                        at("text", foot.strip(), 0.85, 0.97)])
+    tree = section_anything.section(doc)
+    bodies = tree.section_bodies()
+    assert len(bodies) == len(tree.sections) and foot.strip() in bodies[-1]
+    parts = []
+    for sec, paras in zip(tree.sections, bodies, strict=True):
+        if "front_matter" not in sec["flags"]:
+            parts.append(f"{markdown_hashes(sec)} {heading_text(sec)}")
+        parts.extend(paras)
+    assert "\n\n".join(parts) + "\n" == tree.to_markdown(body=True)
+
+
 def test_a_short_line_wholly_inside_the_bottom_band_is_furniture():
     """A line Docling labels as text whose whole box lies in the bottom 3% of the page (a footer it
     did not recognise) stays out of every chunk."""
@@ -220,7 +241,8 @@ def test_rows_near_the_edge_come_back_in_the_text_but_do_not_change_the_sections
 
 def test_page_numbers_and_headings_at_the_edge_keep_the_plain_test():
     """A Roman page number whose box only reaches into the band is still furniture, and so is a
-    small line Docling labels a heading: one printed line, as in a PDF."""
+    small line Docling labels a heading: such a line at the page's edge can as well be a running
+    head or a table's title, so it keeps the plain test."""
     doc = docling_json([at("section_header", "Getting started", 0.10, 0.13, level=1),
                         at("text", "The first paragraph of the guide, in plain words. " * 4, 0.15, 0.25),
                         at("section_header", "Notes on the margin", 0.05, 0.065, level=1),
