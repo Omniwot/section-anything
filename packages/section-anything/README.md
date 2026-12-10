@@ -266,8 +266,10 @@ section-anything scanned.json                        # the Docling document itse
 - The hints must be Docling's output of the same PDF. When too few of the PDF's lines match the
   text in Docling's boxes, `section` raises `ConfigError`. A Docling run on some of the pages gives
   hints for those pages only.
-- **A Docling document as the input** (`section(doc)`): for scanned PDFs, or any format Docling
-  reads. Docling gives no font sizes, so heading levels come from Docling's own levels when they
+- **A Docling document as the input** (`section(doc)`): for a Docling document made from a PDF or
+  from scanned pages. A Docling document without page information (one that Docling made from a
+  Word, HTML or Markdown file) is not supported yet: it is refused with "the Docling document has
+  no text". Docling gives no font sizes, so heading levels come from Docling's own levels when they
   differ (its heading-hierarchy stage), and otherwise from the height of each heading's box.
   `tree.text` puts Docling's page headers first and its page footers last on each page. The page
   and character caps apply; the file-size cap and the extraction worker do not, as no PDF is read.

@@ -78,6 +78,14 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   are cancelled; the provider may still bill a cancelled call.
 - The call record of an attempt stopped by the caller's cancel now says `cancelled` as its error.
 
+### Documentation
+
+- The package README and the `docling_input` module said that a Docling document works as the input "for any format
+  Docling reads". That was wrong. A Docling document made from a PDF or from scanned pages works; a Docling document
+  without page information (one that Docling made from a Word, HTML or Markdown file) is not supported yet, and is
+  refused with "the Docling document has no text". The entry for 0.1.6 below made the same claim and is left as it
+  was written.
+
 ## 0.1.18 (2026-12-06)
 
 `free` mode (no model) only. Two changes: many more PDFs' bookmarks can be used, and the author and date lines

@@ -11,10 +11,12 @@ JSON file saved with `save_as_json`):
   (Free) mode, styled lines that Docling reads as body text, list items, captions or code are
   not headings.
 - Lines (`extraction_from_docling`): the document's text items become the lines, so no PDF text
-  layer is needed. Scanned PDFs go through Docling's OCR, and the same holds for any format
-  Docling reads. Docling gives no font sizes, so a heading's size stands in for its level when
-  Docling's levels differ (its heading-hierarchy stage, or markup headings), and is read from the
-  height of its box otherwise.
+  layer is needed. A Docling document made from a PDF or from scanned pages (through Docling's
+  OCR) works. A document whose items carry no page numbers (one that Docling made from a Word,
+  HTML or Markdown file) is not supported yet: no lines are read from it, and `section` refuses it
+  with "the Docling document has no text". Docling gives no font sizes, so a heading's size stands
+  in for its level when Docling's levels differ (its heading-hierarchy stage, or markup headings),
+  and is read from the height of its box otherwise.
 
 docling-core is not needed: everything here reads the JSON form (`export_to_dict()`).
 """
