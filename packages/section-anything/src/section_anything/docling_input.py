@@ -38,6 +38,7 @@ from section_anything.markers import canon
 
 HEADING = frozenset({"section_header", "title"})
 FURNITURE = frozenset({"page_header", "page_footer"})
+NOTE = "footnote"  # page footnotes, and the notes of tables and pictures
 BODY_SIZE = 10.0  # Docling gives no font sizes: body lines get this one, headings a bigger one
 # Hints from Docling's output of another PDF would label lines at random. Of the PDF's lines inside
 # Docling's text boxes, the share whose text is in the text of a box that holds them was 0.57 to
@@ -55,6 +56,10 @@ class DoclingHints:
     body: set[int] = field(default_factory=set)  # any other labelled text: text, list items, captions, code
     item: dict[int, int] = field(default_factory=dict)  # heading line -> its Docling item, to keep items apart
     lines_from_docling: bool = False  # the lines (and any outline) are Docling's own, not a PDF's
+    # Lines from Docling items labelled ``footnote`` -> their item, numbered in reading order (a note that runs onto
+    # the next page is one item with a line on each page). Only for Docling's own lines; read only by
+    # `section(..., separate_footnotes=True)`.
+    notes: dict[int, int] = field(default_factory=dict)
 
     def same_item(self, a: int, b: int) -> bool:
         """Lines `a` and `b` belong to one Docling heading, or Docling does not say otherwise."""
@@ -290,6 +295,10 @@ def extraction_from_docling(doc: Any, levels: str = "outline") -> Extraction:
     pages_meta = {int(n): p["size"] for n, p in d.get("pages", {}).items()}
     lines: list[Line] = []
     hints = DoclingHints()
+    note_items: dict[int, int] = {}  # id of a footnote item -> its number in reading order
+    for it, *_ in pieces:
+        if it.get("label") == NOTE and id(it) not in note_items:
+            note_items[id(it)] = len(note_items)
     cursor = 0
     for item, page, text, (x0, y0, x1, y1), size, bold in sized:
         label = item.get("label")
@@ -300,6 +309,8 @@ def extraction_from_docling(doc: Any, levels: str = "outline") -> Extraction:
                           size=size, bold=bold, start=cursor, end=cursor + len(text)))
         cursor += len(text) + 1
         (hints.headers if label in HEADING else hints.furniture if label in FURNITURE else hints.body).add(i)
+        if label == NOTE:
+            hints.notes[i] = note_items[id(item)]
     with_text = {ln.page for ln in lines}
     pages = [Page(n=n, width=float(s["width"]), height=float(s["height"]), origin_x=0.0, origin_y=0.0, rotation=0,
                   has_text=n in with_text) for n, s in sorted(pages_meta.items())]

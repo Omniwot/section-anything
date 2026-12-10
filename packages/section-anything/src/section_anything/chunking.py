@@ -108,7 +108,11 @@ class Chunk:
     positions. A chunk none of whose text is on a line of its own (the heading of a section that
     starts on the same line as the next one) gets its sections' pages and no span (`start` / `end`
     None). `page_start` / `page_end` do not change: for a piece of a long section they can be several
-    pages wider than `text_page_start` / `text_page_end`."""
+    pages wider than `text_page_start` / `text_page_end`.
+
+    `footnotes` is empty unless the chunks come from a tree made with ``separate_footnotes=True``
+    (or were made with `footnotes`): then it lists the notes whose referring text the chunk holds,
+    as in the section's `footnotes`; the notes are not in `text`."""
 
     text: str
     heading_path: list[str] = field(default_factory=list)
@@ -122,6 +126,7 @@ class Chunk:
     text_page_end: int | None = None
     start: int | None = None
     end: int | None = None
+    footnotes: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def prefixed_text(self) -> str:
@@ -140,7 +145,8 @@ def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min
                    overlap_chars: int = 0, length: Length = len, prefix: bool = False,
                    expand_references: int = 0, reference_chars: int = 500,
                    references: Sequence[Reference] | None = None, lead_in: bool = False,
-                   _sources: Sequence[_TextSource | None] | None = None) -> list[Chunk]:
+                   _sources: Sequence[_TextSource | None] | None = None,
+                   footnotes: Sequence[Sequence[tuple[int, dict[str, Any]]]] | None = None) -> list[Chunk]:
     """Section-aware chunks with a size cap, in reading order.
 
     `sections` are section dicts (as in `SectionTree.sections` or `to_dict(text=True)`) with
@@ -181,6 +187,11 @@ def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min
     The sections' `text` carries no positions, so `text_page_start`, `text_page_end`, `start` and
     `end` are None on these chunks; `SectionTree.chunks` sets them from the PDF's lines.
 
+    `footnotes`, one list per section of (offset in the section's `text`, note) pairs, puts each
+    note on the chunk that holds that place of its section's text (`Chunk.footnotes`); a note of a
+    section that gives no chunk (empty front matter) goes on the next chunk. `SectionTree.chunks()`
+    passes it for a tree made with ``separate_footnotes=True``.
+
     The result is the same for the same input and options."""
     if max_chars < 1:
         raise ValueError("max_chars must be at least 1")
@@ -192,6 +203,8 @@ def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min
         raise ValueError("expand_references must be 0 or more and reference_chars at least 1")
     if _sources is not None and len(_sources) != len(sections):
         raise ValueError("_sources must give one entry per section")
+    if footnotes is not None and len(footnotes) != len(sections):
+        raise ValueError("footnotes needs one list per section")
     secs = [dict(s) for s in sections]
     if any("parent" not in s or "heading_path" not in s for s in secs):
         from section_anything.api import link_sections
@@ -209,7 +222,7 @@ def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min
     placed = None if _sources is None else [_Placed(src, a) for src, (a, _b) in zip(_sources, spans, strict=True)]
     return _chunk(secs, bodies, max_chars=max_chars, min_chars=min_chars, overlap_chars=overlap_chars,
                   length=length, prefix=prefix, links=links, expand=expand_references, reference_chars=reference_chars,
-                  lead_in=lead_in, placed=placed)
+                  lead_in=lead_in, placed=placed, notes=footnotes)
 
 
 def _body(sec: dict[str, Any]) -> str:
@@ -371,11 +384,14 @@ def _key(text: str) -> str:
 
 def _chunk(secs: list[dict[str, Any]], bodies: list[str], *, max_chars: int, min_chars: int,
            overlap_chars: int, length: Length, prefix: bool, links: Sequence[Reference] = (), expand: int = 0,
-           reference_chars: int = 500, lead_in: bool = False, placed: list[_Placed] | None = None) -> list[Chunk]:
+           reference_chars: int = 500, lead_in: bool = False, placed: list[_Placed] | None = None,
+           notes: Sequence[Sequence[tuple[int, dict[str, Any]]]] | None = None) -> list[Chunk]:
     """Merge, then split: see `chunk_sections`. With `placed` (each section's `_TextSource` and where
-    its body starts), each chunk also gets the pages and the span of its own text."""
+    its body starts), each chunk also gets the pages and the span of its own text. With `notes`, each
+    note goes on the chunk that holds its place."""
     out: list[Chunk] = []
-    for group in _groups(secs, bodies, max_chars, min_chars, length):
+    groups = _groups(secs, bodies, max_chars, min_chars, length)
+    for group in groups:
         k = group[0]
         if len(group) == 1:
             path = list(secs[k].get("heading_path") or [])
@@ -391,6 +407,7 @@ def _chunk(secs: list[dict[str, Any]], bodies: list[str], *, max_chars: int, min
         mine = [r for r in links if r["source"] in group] if expand else []
         runs = _group_runs(secs, bodies, group, placed) if placed is not None else []
         his = [r.hi for r in runs]
+        group_at = len(out)  # the group's first chunk
         for n, (piece, at, shown, stop) in enumerate(pieces):
             chunk = Chunk(piece, path, k, n, page_start, page_end)
             if placed is not None:
@@ -406,6 +423,55 @@ def _chunk(secs: list[dict[str, Any]], bodies: list[str], *, max_chars: int, min
             if prefix:
                 chunk.text = chunk.prefixed_text
             out.append(chunk)
+        if notes is not None:
+            starts = [at for _piece, at, _shown, _stop in pieces]
+            for pos, note in _note_places(secs, bodies, group, notes):
+                out[group_at + max(bisect.bisect_right(starts, pos) - 1, 0)].footnotes.append(note)
+    if notes is not None and out:
+        _place_left(out, groups, notes)
+    return out
+
+
+def _place_left(out: list[Chunk], groups: list[list[int]], notes: Sequence[Sequence[tuple[int, dict[str, Any]]]]) -> None:
+    """The notes of sections that give no chunk (empty front matter): on the first chunk of the next
+    section that has one, before that chunk's own notes, or else on the last chunk."""
+    grouped = {i for group in groups for i in group}
+    first = {}  # a group's first section -> its first chunk
+    for n, chunk in enumerate(out):
+        first.setdefault(chunk.section_index, n)
+    moved: dict[tuple[int, bool], list[dict[str, Any]]] = {}  # (chunk, before its own notes) -> notes
+    for i in range(len(notes)):
+        if i in grouped or not notes[i]:
+            continue
+        later = sorted(g for g in first if g > i)
+        key = (first[later[0]], True) if later else (len(out) - 1, False)
+        moved.setdefault(key, []).extend(dict(note) for _off, note in notes[i])
+    for (n, ahead), left in moved.items():
+        if ahead:
+            out[n].footnotes[:0] = left
+        else:
+            out[n].footnotes.extend(left)
+
+
+def _note_places(secs: list[dict[str, Any]], bodies: list[str], group: list[int],
+                 notes: Sequence[Sequence[tuple[int, dict[str, Any]]]]) -> list[tuple[int, dict[str, Any]]]:
+    """Each note of the group's sections with its place in the group's text (`_chunk`): its offset in its
+    section's `text`, moved to where that section's body starts in the chunk text (its heading, when the
+    section has no body)."""
+    out: list[tuple[int, dict[str, Any]]] = []
+    pos = 0  # where the section's own part starts in the group's text
+    for i in group:
+        head = heading_text(secs[i])
+        raw = str(secs[i].get("text") or "")
+        base = len(raw.rstrip()) - len(bodies[i])  # where the body starts in the section's text
+        if len(group) == 1:
+            start = 0
+        else:
+            start = pos + (len(head) + 2 if head and bodies[i] else 0)
+        for off, note in notes[i]:
+            out.append((start + min(max(off - base, 0), len(bodies[i])), dict(note)))
+        parts = [p for p in (head, bodies[i]) if p]
+        pos += sum(len(p) + 2 for p in parts)
     return out
 
 

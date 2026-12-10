@@ -78,6 +78,8 @@ class _Batch:
             raise ConfigError(f"max_usd_total must be 0 or more, not {max_usd_total!r}")
         if kwargs.get("docling") is not None:
             raise ConfigError("docling= is Docling's output of one PDF: call section() on each PDF with its own")
+        if not isinstance(kwargs.get("separate_footnotes", False), bool):
+            raise ConfigError(f"separate_footnotes must be True or False, not {kwargs['separate_footnotes']!r}")
         self.paths = [Path(p) for p in pdfs]
         self.mode, self.total, self.on_error, self.progress, self.kwargs = mode, max_usd_total, on_error, progress, kwargs
         s = _settings_for(kwargs.get("settings"), max_usd_per_doc=kwargs.get("max_usd"),
@@ -154,7 +156,9 @@ def section_many(
     you write from them) arrive as the run goes, only the current document is in memory unless you
     keep the trees, and stopping the loop stops the run. ``list(section_many(...))`` collects them.
 
-    `section_kwargs` go to `section` (`model`, `max_usd`, `over_budget`, `settings`, `api_key`, ...).
+    `section_kwargs` go to `section` (`model`, `max_usd`, `over_budget`, `settings`, `api_key`,
+    `separate_footnotes`, ...). The paths can be Docling documents saved as JSON; then
+    ``separate_footnotes=True`` sets their notes apart (see `section`).
     `max_usd_total` caps the whole run: each document's cap is the smaller of its own (`max_usd` or
     the configured one) and what is left of the total, so a paid mode is downgraded (standard ->
     quick -> free) or, with ``over_budget="fail"``, refused with `CostCapExceeded` as the budget runs

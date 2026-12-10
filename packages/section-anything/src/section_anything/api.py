@@ -48,6 +48,7 @@ from section_anything.errors import (
 )
 from section_anything.export import heading_boxes, heading_text, markdown_hashes, section_bodies, section_parts
 from section_anything.extract import Extraction
+from section_anything.footnotes import Footnote
 from section_anything.isolate import PdfInput, extract_pdf
 from section_anything.llm import Usage
 from section_anything.references import Reference
@@ -56,6 +57,7 @@ if TYPE_CHECKING:
     from docling_core.types.doc import DoclingDocument
 
     from section_anything.chunking import Chunk
+    from section_anything.footnotes import Separated
     from section_anything.lookup import Lookup
     from section_anything.references import Review
 
@@ -69,6 +71,8 @@ LINK_KEYS = ("parent", "heading_path")  # derived from the levels by `SectionTre
 BOX_KEYS = ("heading_bbox",)  # derived from the extraction by `SectionTree`
 
 Progress = Callable[[float, str], None]
+NOTES_NEED_DOCLING = ("separate_footnotes works on a Docling document as the input (its items labelled footnote); "
+                      "with a PDF as the input it changes nothing: notes stay in the text")
 
 
 class HeadingBox(TypedDict):
@@ -98,6 +102,8 @@ class Section(TypedDict):
     heading_path: list[str]  # headings from the outermost enclosing section down to this one
     heading_bbox: HeadingBox | None  # None: no printed heading (front matter, a model-written title) or no geometry
     text: NotRequired[str]  # only from `to_dict(text=True)`: text[start:end]
+    # Only with `separate_footnotes=True` on a Docling document: the notes whose referring text is in this section
+    footnotes: NotRequired[list[Footnote]]
 
 
 class AutoInfo(TypedDict):
@@ -220,7 +226,17 @@ class SectionTree:
     `warnings` says, in plain words, what the run could not read: for example "no readable text on
     3 of 40 pages (pages 2, 17-18)" for blank, image-only or scanned pages among pages with text,
     or that the PDF has more bookmarks than are read.
-    Each is also logged as a warning when the run ends its extraction."""
+    Each is also logged as a warning when the run ends its extraction.
+
+    `separate_footnotes` is True when the tree was made with ``separate_footnotes=True`` from a
+    Docling document. Then the notes (the items Docling labels ``footnote``: page footnotes and the
+    notes of tables and pictures) are left out of the text that `chunks()`, `to_markdown(body=True)`
+    and the exports use, so a sentence that runs over a page break reads whole, and each section
+    has `footnotes`: the notes whose referring text is in that section (`Footnote`: `text`, `page`,
+    `marker` and `found_by`), each note in one section only. `text`, `start`, `end` and the
+    sections themselves do not change. Only Docling's labels count: a note that Docling did not
+    label ``footnote`` stays in the text, and text that Docling wrongly labels ``footnote`` (body
+    text, a definition, a licence line) is taken out of the text and listed as a note."""
 
     sections: list[Section]
     mode: str
@@ -234,8 +250,10 @@ class SectionTree:
     auto: AutoInfo | None = None
     possible_misses: list[PossibleMiss] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    separate_footnotes: bool = False
     _references: list[Reference] | None = field(default=None, init=False, repr=False, compare=False)
     _lookup_index: Any = field(default=None, init=False, repr=False, compare=False)
+    _separated: Separated | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         links = any(k not in s for s in self.sections for k in LINK_KEYS)
@@ -248,6 +266,36 @@ class SectionTree:
             found = self._heading_boxes()
             for sec, box in zip(self.sections, found, strict=True):
                 sec.setdefault("heading_bbox", box)
+        if self.separate_footnotes:
+            notes = self._notes().notes
+            self.sections = [{**s, "footnotes": [dict(n) for n in found]}  # type: ignore[misc]
+                             for s, found in zip(self.sections, notes, strict=True)]
+
+    def _has_lines(self) -> bool:
+        return self.extraction is not None and len(self.resolved) == len(self.sections) > 0
+
+    def _notes(self) -> Separated:
+        """The notes set apart (`separate_footnotes`), computed once."""
+        from section_anything.footnotes import Separated, separate
+
+        if self._separated is None:
+            if self.separate_footnotes and self._has_lines():
+                from section_anything.structure import furniture_of
+
+                assert self.extraction is not None
+                self._separated = separate(self.extraction, self.resolved, furniture_of(self.extraction))
+            else:
+                self._separated = Separated(notes=[[] for _ in self.sections], offsets=[[] for _ in self.sections])
+        return self._separated
+
+    def _text_furniture(self) -> set[int]:
+        """The lines left out of the section bodies: running headers and footers, and with
+        `separate_footnotes` every note line."""
+        from section_anything.structure import furniture_of
+
+        assert self.extraction is not None
+        furniture = furniture_of(self.extraction)
+        return furniture | self._notes().skip if self.separate_footnotes else furniture
 
     def _heading_boxes(self) -> list[HeadingBox | None]:
         """Each heading's printed box from the extraction; all None for a tree built by hand."""
@@ -288,12 +336,12 @@ class SectionTree:
     def to_markdown(self, body: bool = False) -> str:
         """Headings as Markdown: the document title (flag ``doc_title``) as '#', other headings
         as '#' x (level + 1), capped at six. With `body`, each heading is followed by its section's
-        text reflowed into paragraphs; otherwise front matter is left out."""
+        text reflowed into paragraphs; otherwise front matter is left out. With `separate_footnotes`,
+        the notes are not in the paragraphs, and not printed: they are in each section's
+        `footnotes` (`to_dict()`, `to_json()`)."""
         out: list[str] = []
         if body and self.extraction is not None and self.resolved:
-            from section_anything.structure import furniture_of
-
-            bodies = section_bodies(self.extraction, self.resolved, furniture_of(self.extraction))
+            bodies = section_bodies(self.extraction, self.resolved, self._text_furniture())
             for sec, paras in zip(self.resolved, bodies, strict=True):
                 if "front_matter" not in sec["flags"]:
                     out.append(f"{markdown_hashes(sec)} {heading_text(sec)}")
@@ -308,7 +356,8 @@ class SectionTree:
     def to_dict(self, text: bool = False, references: bool = False) -> TreeDict:
         """The run summary, usage and sections (`TreeDict`). With `text`, each section also
         carries `text`: ``self.text[start:end]``, its own text exactly as extracted, from its
-        heading up to the next heading of any level. With `references`, the result also carries
+        heading up to the next heading of any level (with `separate_footnotes`, notes included:
+        the extracted text does not change). With `references`, the result also carries
         `references`: what `references()` returns."""
         from section_anything import __version__
 
@@ -392,7 +441,8 @@ class SectionTree:
         extraction, ``coordinates`` (PDF points, top-left origin, on its first page); ids are
         Unstructured's own deterministic hash. `filename` sets ``filename`` (and
         ``file_directory``). Load with ``unstructured.staging.base.elements_from_dicts``; no extra
-        package is needed to export."""
+        package is needed to export. With `separate_footnotes`, the notes are not in the
+        paragraphs and are left out (they are in each section's `footnotes`)."""
         from section_anything.interop import unstructured_elements
 
         return unstructured_elements(self, filename)
@@ -405,7 +455,9 @@ class SectionTree:
         ``TextItem``s under their heading (front matter's at the top level). Items carry
         provenance (page, box, character span) from the extraction, one per page a paragraph
         is on. `filename` names the document and, when it is the PDF's path, sets ``origin``
-        with Docling's file hash. Needs the docling extra (``docling-core``)."""
+        with Docling's file hash. Needs the docling extra (``docling-core``). With
+        `separate_footnotes`, the notes are not in the paragraphs and are left out (they are in
+        each section's `footnotes`)."""
         from section_anything.interop import docling_document
 
         return docling_document(self, filename)
@@ -427,27 +479,36 @@ class SectionTree:
         of the sections its text refers to (`references()`, resolved links only), each cut at
         `reference_chars` characters. With `lead_in=True` (off by default), a chunk that starts
         inside a list carries the line that introduces the list in `lead_in` (also in
-        `prefixed_text`); by default `lead_in` is "" and `prefixed_text` is path and text alone."""
+        `prefixed_text`); by default `lead_in` is "" and `prefixed_text` is path and text alone.
+        With `separate_footnotes`, the notes are not in the text, and each chunk lists in
+        `footnotes` the notes whose referring text it holds: every note of every section is on
+        one chunk, the one that holds the place where its marker is (or where Docling put it)."""
         from section_anything.chunking import _text_source, _TextSource, chunk_sections
 
         sources: list[_TextSource | None] | None = None  # where each section's text is printed, for the chunks' own pages
+        notes = None
         if self.extraction is not None and self.resolved:
-            from section_anything.structure import furniture_of
-
-            parts = section_parts(self.extraction, self.resolved, furniture_of(self.extraction))
-            secs, sources = [], []
+            parts = section_parts(self.extraction, self.resolved, self._text_furniture())
+            secs, sources, bodies = [], [], []
             for sec, (head_lines, paras) in zip(self.sections, parts, strict=True):
                 head = "" if "front_matter" in sec["flags"] else heading_text(sec)
                 body = "\n\n".join(para.text for para in paras)  # as `section_bodies` gives them
                 secs.append({**sec, "text": "\n".join(p for p in (head, body) if p)})
                 sources.append(_text_source(head, head_lines, paras))
+                bodies.append(body)
+            if self.separate_footnotes:
+                apart = self._notes()
+                notes = []
+                for sec, body, found, offsets in zip(secs, bodies, apart.notes, apart.offsets, strict=True):
+                    shift = len(sec["text"]) - len(body)  # the heading line before the body
+                    notes.append([(shift + off, dict(n)) for off, n in zip(offsets, found, strict=True)])
         else:
             secs = [{**s, "text": self.text[s["start"]:s["end"]]} for s in self.sections]
         return chunk_sections(secs, max_chars=max_chars, min_chars=min_chars, overlap_chars=overlap_chars,
                               length=length, prefix=prefix, expand_references=expand_references,
                               reference_chars=reference_chars,
                               references=self.references() if expand_references else None, lead_in=lead_in,
-                              _sources=sources)
+                              _sources=sources, footnotes=notes)
 
     @staticmethod
     def json_schema() -> dict:
@@ -522,6 +583,7 @@ async def asection(
     progress: Progress | None = None,
     docling: DoclingDocument | Mapping[str, Any] | str | os.PathLike[str] | None = None,
     parallel_windows: bool = False,
+    separate_footnotes: bool = False,
     _usage: Usage | None = None,
     _extract: Callable[..., Awaitable[Any]] | None = None,
 ) -> SectionTree:
@@ -533,6 +595,8 @@ async def asection(
 
     if not isinstance(parallel_windows, bool):
         raise ConfigError(f"parallel_windows must be True or False, not {parallel_windows!r}")
+    if not isinstance(separate_footnotes, bool):
+        raise ConfigError(f"separate_footnotes must be True or False, not {separate_footnotes!r}")
     s = _settings_for(settings, api_key=api_key, base_url=base_url, provider=provider, max_usd_per_doc=max_usd,
                       prices=prices, over_budget=over_budget, max_pages=max_pages, max_mb=max_mb,
                       max_chars=max_chars, extract_timeout_seconds=extract_timeout)
@@ -543,7 +607,9 @@ async def asection(
 
     t0 = time.monotonic()
     off_loop = asyncio.to_thread if _extract is None else _extract
+    notes_apart = False
     if docling_input.is_docling_document(pdf_path):
+        notes_apart = separate_footnotes
         if docling is not None:
             raise ConfigError("docling= gives hints for a PDF's own lines; the input is already a Docling document")
         ext = await off_loop(docling_input.extraction_from_docling, pdf_path)
@@ -564,6 +630,8 @@ async def asection(
             await off_loop(docling_input.attach_hints, ext, docling)
 
     warnings = _extraction_warnings(ext)
+    if separate_footnotes and not notes_apart:
+        warnings.append(NOTES_NEED_DOCLING)
     for warning in warnings:
         logger.warning("%s", warning)
     cap = s.max_usd_per_doc
@@ -581,6 +649,7 @@ async def asection(
                 sections=[_public(x) for x in resolved], mode="free", model=None, pages=len(ext.pages),
                 usage=usage.summary(), seconds=round(time.monotonic() - t0, 2), extraction=ext, resolved=resolved,
                 auto=auto, possible_misses=metrics.get("possible_misses", []), warnings=warnings,
+                separate_footnotes=notes_apart,
             )
         mode = "quick"
     while True:
@@ -619,7 +688,7 @@ async def asection(
             sections=[_public(x) for x in resolved], mode=mode, model=model, pages=len(ext.pages),
             usage=usage.summary(), seconds=round(time.monotonic() - t0, 2), downgraded=downgraded,
             extraction=ext, resolved=resolved, auto=auto, possible_misses=metrics.get("possible_misses", []),
-            warnings=warnings,
+            warnings=warnings, separate_footnotes=notes_apart,
         )
 
 
@@ -703,6 +772,25 @@ def section(
     and calls already sent may be billed. It has been measured on one model only (Claude Haiku
     5.5, on long documents): faster, with no change detected in the sections found; other models
     may differ.
+
+    `separate_footnotes` (off by default) works when `pdf_path` is a Docling document: the items
+    Docling labels ``footnote`` (page footnotes, and the notes of tables and pictures) are taken
+    out of the text that `chunks()`, `to_markdown(body=True)` and the exports use, so a sentence
+    that runs over a page break is no longer cut by the notes printed between its two halves.
+    Each note that is kept is listed once: in the `footnotes` of the section whose text refers to
+    it, and on the chunk that holds that text (see `SectionTree`). A note is placed by its marker
+    when the same marker is found in the text on its page (or the page before) and only one
+    section fits; otherwise where Docling put it, usually after the last text on its page. A note
+    that the running header and footer rules drop (the page's top or bottom margin, a shape that
+    repeats from page to page) is brought back, unless it looks like page furniture itself: its
+    exact text is on three or more pages, it is a page number or has no letters, or it has no note
+    marker and a rule other than the margin rule drops it; such a line is left out of both the
+    text and the notes. Only Docling's labels count: a note that Docling did not label
+    ``footnote`` stays in the text, and text that Docling wrongly labels ``footnote`` (body text, a
+    definition, a licence line) is taken out of the text and listed as a note. The sections,
+    `text` and the character offsets do not change. With a PDF as the input (with or without
+    `docling=`) the option changes nothing and adds a line to `warnings`.
+    A value other than True or False is refused with `ConfigError`.
     """
     coro = asection(pdf_path, mode, **opts)
     try:

@@ -20,6 +20,7 @@ _EXPORTS = {
     "SectionTree": "section_anything.api",
     "Section": "section_anything.api",
     "HeadingBox": "section_anything.api",
+    "Footnote": "section_anything.footnotes",
     "PossibleMiss": "section_anything.api",
     "TreeDict": "section_anything.api",
     "resolve_mode": "section_anything.api",
@@ -63,6 +64,7 @@ __all__ = [
     "Extraction",
     "ExtractionFailed",
     "ExtractionTimeout",
+    "Footnote",
     "HeadingBox",
     "LlmCallFailed",
     "Lookup",
@@ -112,6 +114,7 @@ if TYPE_CHECKING:
         UnpricedModelError,
     )
     from section_anything.extract import Extraction
+    from section_anything.footnotes import Footnote
     from section_anything.guidance import awrite_guidance, write_guidance
     from section_anything.isolate import PdfInput, check_pdf, extract_pdf
     from section_anything.references import Reference, find_references
