@@ -19,6 +19,10 @@ A note that the furniture rules drop (the page's top or bottom margin, a shape t
 page to page) is brought back, unless it is page furniture itself: a line whose exact text is on
 three or more pages, a page number or a line with no letters, or a line without a note marker that
 a rule other than the margin rule drops.
+
+The option goes by Docling's labels alone. A note that Docling did not label ``footnote`` stays in
+the text. Text that Docling wrongly labels ``footnote`` (body text, a definition, a licence line) is
+taken out of the text all the same and listed as a note.
 """
 
 from __future__ import annotations
@@ -130,20 +134,20 @@ def references(marker: Marker, text: str) -> list[tuple[int, int]]:
             continue
         if not prev.isspace():
             if prev.isalpha() and re.search(r"(?:^|[^\w])[A-Z]$", before):
-                continue  # a one-letter name with a number: F1, H2
+                continue  # a one-letter name with a number: B2, C4
             if prev.isalpha() or prev in ")]\"'”’.,;:":
-                out.append((b, 2))  # glued: word5, core12, Javed1,2
+                out.append((b, 2))  # glued: "shed5", "beds12", "Smith1,2"
             continue
         word = before.rstrip()
         if not word:
             continue
         last = word[-1]
         if last in ".,;:)]\"'”’!?":
-            out.append((b, 1))  # after the end of a sentence or clause: "... hold-up. 109"
+            out.append((b, 1))  # after the end of a sentence or clause: "... the plan. 14"
         elif last.isalpha():
-            out.append((b, 0))  # after a word: "... translated 1 into"
+            out.append((b, 0))  # after a word: "... planted 3 in"
         elif last.isdigit() and not re.match(r"\s+[-–]?[\d£$€]", after):
-            out.append((b, 0))  # after a figure, not inside a row of figures: "... £96,175 162"
+            out.append((b, 0))  # after a figure, not inside a row of figures: "... 4,200 27"
     return out
 
 

@@ -253,7 +253,7 @@ def test_references_in_a_line():
     assert places("5 n", "beds were planted 5 in a row") == [("beds were planted 5", 0)]
     assert places("5 n", "1.5 metres, 5,000 seeds, pages 3-5, 5% more, 12/5 of them") == []
     assert places("5 n", "5 Beds are dug") == []  # a list or heading number
-    assert places("1 n", "weighted F1 score") == []  # a one-letter name with a number
+    assert places("2 n", "the soil in plot B2 drains well") == []  # a one-letter name with a number
     assert places("( 2 ) n", "as agreed ( 2 ), the plan") == [("as agreed ( 2 )", 2)]
     assert places("** n", "cost of water** 240") == [("cost of water**", 2)]
     assert places("* n", "cost of water** 240") == []

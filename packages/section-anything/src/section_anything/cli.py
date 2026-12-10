@@ -69,7 +69,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--separate-footnotes", action="store_true",
                    help="with Docling's JSON as the input: take the notes Docling labels footnote out of the text "
                         "(--body), so sentences over page breaks read whole, and list each note under the section "
-                        "that refers to it (json: `footnotes`); with a PDF it changes nothing but a warning")
+                        "that refers to it (json: `footnotes`); only Docling's labels count: notes it did not label "
+                        "footnote stay in the text, and text it wrongly labels footnote (body text, a definition, a "
+                        "licence line) is moved out and listed as a note; with a PDF it changes nothing but a warning")
     p.add_argument("--max-mb", type=float, default=None, metavar="MB",
                    help=f"refuse larger files, before anything is parsed (default {defaults['max_mb'].default:g})")
     p.add_argument("--max-pages", type=int, default=None, metavar="N",

@@ -234,7 +234,9 @@ class SectionTree:
     and the exports use, so a sentence that runs over a page break reads whole, and each section
     has `footnotes`: the notes whose referring text is in that section (`Footnote`: `text`, `page`,
     `marker` and `found_by`), each note in one section only. `text`, `start`, `end` and the
-    sections themselves do not change."""
+    sections themselves do not change. Only Docling's labels count: a note that Docling did not
+    label ``footnote`` stays in the text, and text that Docling wrongly labels ``footnote`` (body
+    text, a definition, a licence line) is taken out of the text and listed as a note."""
 
     sections: list[Section]
     mode: str
@@ -745,13 +747,19 @@ def section(
     Docling labels ``footnote`` (page footnotes, and the notes of tables and pictures) are taken
     out of the text that `chunks()`, `to_markdown(body=True)` and the exports use, so a sentence
     that runs over a page break is no longer cut by the notes printed between its two halves.
-    Each note is kept once: in the `footnotes` of the section whose text refers to it, and on the
-    chunk that holds that text (see `SectionTree`). A note is placed by its marker when the same
-    marker is found in the text on its page (or the page before) and only one section fits;
-    otherwise where Docling put it, usually after the last text on its page. Notes that the
-    running header and footer rules would drop (in the page's top or bottom 6%) are kept too.
-    The sections, `text` and the character offsets do not change. With a PDF as the input
-    (with or without `docling=`) the option changes nothing and adds a line to `warnings`.
+    Each note that is kept is listed once: in the `footnotes` of the section whose text refers to
+    it, and on the chunk that holds that text (see `SectionTree`). A note is placed by its marker
+    when the same marker is found in the text on its page (or the page before) and only one
+    section fits; otherwise where Docling put it, usually after the last text on its page. A note
+    that the running header and footer rules drop (the page's top or bottom margin, a shape that
+    repeats from page to page) is brought back, unless it looks like page furniture itself: its
+    exact text is on three or more pages, it is a page number or has no letters, or it has no note
+    marker and a rule other than the margin rule drops it; such a line is left out of both the
+    text and the notes. Only Docling's labels count: a note that Docling did not label
+    ``footnote`` stays in the text, and text that Docling wrongly labels ``footnote`` (body text, a
+    definition, a licence line) is taken out of the text and listed as a note. The sections,
+    `text` and the character offsets do not change. With a PDF as the input (with or without
+    `docling=`) the option changes nothing and adds a line to `warnings`.
     A value other than True or False is refused with `ConfigError`.
     """
     coro = asection(pdf_path, mode, **opts)
