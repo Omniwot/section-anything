@@ -1,6 +1,7 @@
-"""Free drops a section that is a running head printed on a single page: a line in body type in the top margin zone
-whose words are those of a section that starts on an earlier page (`rules.copied_heads`, applied by
-`pipeline.drop_running_heads`). The rules for repeated lines cannot see such a head: it does not repeat."""
+"""Free drops a section that is a running head printed on a single page: one line above the text block at the top of
+a page, whose words are those of a section that starts on an earlier page and which is set plainer than that
+section's heading (`rules.copied_heads`, applied by `pipeline.drop_running_heads`). The rules for repeated lines
+cannot see such a head: it does not repeat."""
 
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ from section_anything.extract import Extraction, Line, Page
 # (page, text, size, bold, x0, y0): y0 is the bottom of the line.
 Row = tuple[int, str, float, bool, float, float]
 BODY = 11.0
-HEAD_Y = 770.0  # in the top margin zone of an 842 pt page, below the margin that is always furniture
+HEAD_Y = 770.0  # above the text block of an 842 pt page, below the margin that is always furniture
 
 
 def _ext(rows: list[Row]) -> Extraction:
@@ -127,16 +128,44 @@ def test_another_number_with_the_same_title_stays():
     assert "Chapter 4: Routine checks" in titles
 
 
-def test_a_copy_set_larger_than_body_text_stays():
+def test_a_bold_copy_larger_than_body_text_stays():
     titles = _titles(_handbook((3, "Chapter 2: Routine checks", 13.0, True, 72, HEAD_Y)))
     assert "Chapter 2: Routine checks" in titles
 
 
-def test_a_copy_below_the_top_zone_stays():
+def test_a_copy_inside_the_text_block_stays():
     # The same words in body type further down a page: a heading of its own, wherever the page breaks.
     rows: list[Row] = [(1, "1 Outline", 16.0, True, 72, 720), *_prose(1, 690, 30),
                        (2, "2 Routine checks", 16.0, True, 72, 720), *_prose(2, 690, 30),
-                       *_prose(3, 730, 10), (3, "Chapter 2: Routine checks", BODY, False, 72, 560), *_prose(3, 535, 20)]
+                       *_prose(3, 730, 10), (3, "Chapter 2: Routine checks", BODY, False, 72, 560), *_prose(3, 535, 20),
+                       *_prose(4, 730, 40)]
+    assert "Chapter 2: Routine checks" in _titles(_ext(rows))
+
+
+def test_a_copy_at_the_top_of_the_text_block_stays():
+    # First line of its page, but where running text starts on the other pages: not above the block.
+    rows: list[Row] = [*_prose(1, 730, 4), (1, "1 Outline", 16.0, True, 72, 660), *_prose(1, 630, 30),
+                       *_prose(2, 730, 4), (2, "2 Routine checks", 16.0, True, 72, 660), *_prose(2, 630, 30),
+                       (3, "Chapter 2: Routine checks", BODY, False, 72, 730), *_prose(3, 700, 40),
+                       *_prose(4, 730, 40)]
+    assert "Chapter 2: Routine checks" in _titles(_ext(rows))
+
+
+def test_a_long_head_on_another_page_does_not_hide_the_block():
+    # One running head of eight words on a single page stands above every line of running text: the text block is
+    # measured from where the text of several pages starts, so the short head on page 3 is still above it.
+    ext = _handbook()
+    long_head = (4, "Chapter 2: Routine checks of the unit and all of its parts", BODY, False, 72, HEAD_Y)
+    rows = [(ln.page, ln.text, ln.size, ln.bold, ln.x0, ln.y0) for ln in ext.lines]
+    at = next(i for i, r in enumerate(rows) if r[0] == 4)
+    titles = _titles(_ext(rows[:at] + [long_head] + rows[at:]))
+    assert "Chapter 2: Routine checks" not in titles and [t for t in titles if t in PLAIN] == PLAIN
+
+
+def test_too_few_pages_of_running_text_to_place_the_block():
+    # Two pages with running text: where the block begins is not known, and the line stays.
+    rows: list[Row] = [(1, "2 Routine checks", 16.0, True, 72, 720), *_prose(1, 690, 30),
+                       (2, "Chapter 2: Routine checks", BODY, False, 72, HEAD_Y), *_prose(2, 730, 40)]
     assert "Chapter 2: Routine checks" in _titles(_ext(rows))
 
 

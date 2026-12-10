@@ -15,7 +15,7 @@ from section_anything.extract import Extraction, Line
 from section_anything.markers import canon
 from section_anything.outline_check import LETTER_SPACED, _ordinals, is_standard_heading, section_number
 from section_anything.strategies.base import Context, RawSection, Strategy
-from section_anything.structure import (NUMBER_ALONE, TOC_TITLE, ZONE_TOP, Anchored, furniture_of, listing_of,
+from section_anything.structure import (NUMBER_ALONE, TOC_TITLE, Anchored, furniture_of, listing_of,
                                         number_parts, outline_backbone, same_number, split_number, toc_of,
                                         names_line, unplaced_bookmarks)
 from section_anything.titles import run_in_end
@@ -2278,32 +2278,86 @@ def _same_heading(a: dict, b: dict) -> bool:
 
 
 HEAD_COPY_MIN = 4  # letters and digits in the words of a heading that a running head can copy
+# Where running text starts (`_block_tops`): the height that the text of at least this many pages reaches, and of
+# more than this share of the pages that have running text.
+BLOCK_TOP_PAGES = 3
+BLOCK_TOP_SHARE = 0.05
+
+
+def _block_tops(ext: Extraction) -> dict[int, float]:
+    """Where the text block begins, per page height (in whole points), measured from the page's bottom edge: the top
+    of the highest line of running text (as `_text_tops` reads it) is taken page by page, and the block begins at the
+    height that `BLOCK_TOP_PAGES` pages reach (or more than `BLOCK_TOP_SHARE` of the pages with running text, when
+    that is more pages). One long line above the text on a single page (a running head of eight words) does not move it, as it
+    moves `_text_tops`. A page height with fewer such pages has no entry."""
+
+    def make(ext: Extraction) -> dict[int, float]:
+        body, furniture = ext.body_size(), furniture_of(ext)
+        pages = {p.n: p for p in ext.pages}
+        first: dict[int, float] = {}  # page -> the top of its highest line of running text
+        for ln in ext.lines:
+            pg = pages.get(ln.page)
+            if (pg is None or ln.i in furniture or ln.bold or abs(ln.size - body) > 0.5
+                    or len(ln.text.split()) < PROSE_MIN_WORDS):
+                continue
+            first[ln.page] = max(first.get(ln.page, 0.0), ln.y1 - pg.origin_y)
+        by_height: dict[int, list[float]] = defaultdict(list)
+        for n, y in first.items():
+            by_height[round(pages[n].height)].append(y)
+        out: dict[int, float] = {}
+        for h, ys in by_height.items():
+            k = max(BLOCK_TOP_PAGES, int(len(ys) * BLOCK_TOP_SHARE) + 1)
+            if len(ys) >= k:
+                out[h] = sorted(ys, reverse=True)[k - 1]
+        return out
+
+    return ext.derived("block_tops", make)
 
 
 def copied_heads(sections: list[dict], ext: Extraction) -> set[int]:
     """Indexes of the resolved sections that are a running head printed on a single page, which the rules for
-    repeated lines cannot see: the section's heading is a line in the page's top margin zone (`structure.ZONE_TOP`),
-    set at body size or smaller, and its words are those of a section that starts on an earlier page
-    (`_same_heading`): "Chapter 4: Field checks" in body type over the third page of the chapter "4 Field checks".
+    repeated lines cannot see and `running_heads` misses when its measure of the text block is off.
 
-    The document's title, the front matter and a line a Docling document labels as a heading are never such a
-    line."""
-    lines, body, hints = ext.lines, ext.body_size(), hints_of(ext)
+    Such a section's heading is one line that is the first text on its page (no line above it, furniture aside) and
+    stands above the text block, where the block begins at the height running text reaches on several pages
+    (`_block_tops`), not at the single highest line. Its words are those of a section that starts on an earlier page
+    (`_same_heading`: the same title, and the same number whatever its label), and it is set plainer than that
+    section's heading: not bold, not larger, and either smaller or without the heading's bold. "Chapter 4: Field
+    checks" in body type over the third page of the chapter headed "4 Field checks" in large bold.
+
+    A bold line, a line in the type of the heading it repeats (a title that comes back on a divider page), a line
+    inside the text block, the document's title, the front matter and a line a Docling document labels as a heading
+    are never such a line."""
+    lines, furniture, hints = ext.lines, furniture_of(ext), hints_of(ext)
     if not lines:
         return set()
     pages = {p.n: p for p in ext.pages}
+    tops = _block_tops(ext)
+    highest: dict[int, float] = {}  # page -> the bottom edge of its highest line
+    for o in lines:
+        if o.i not in furniture and re.search(r"[^\W_]", o.text):
+            highest[o.page] = max(highest.get(o.page, o.y0), o.y0)
+
+    def plainer(ln: Line, head: Line) -> bool:
+        a, b = round(ln.size, 1), round(head.size, 1)
+        return not ln.bold and a <= b and (a < b or head.bold)
+
+    earlier: dict[str, list[dict]] = defaultdict(list)  # a title's words -> the sections before this one that carry it
     out: set[int] = set()
     for k, sec in enumerate(sections):
+        if "front_matter" in sec["flags"]:
+            continue
         ln = lines[sec["first_line"]]
         pg = pages.get(ln.page)
-        if (pg is None or pg.height <= 0 or "front_matter" in sec["flags"] or "doc_title" in sec["flags"]
-                or ln.size > body or (pg.origin_y + pg.height - ln.y1) / pg.height >= ZONE_TOP
-                or (hints is not None and ln.i in hints.headers)
-                or len(canon(f"{sec.get('number') or ''} {sec.get('title') or ''}")) < HEAD_COPY_MIN):
-            continue
-        if any("front_matter" not in o["flags"] and lines[o["first_line"]].page < ln.page and _same_heading(sec, o)
-               for o in sections[:k]):
+        title = canon(sec.get("title") or "")
+        top = tops.get(round(pg.height)) if pg is not None else None
+        if (top is not None and "doc_title" not in sec["flags"] and ln.y1 >= highest.get(ln.page, ln.y0)
+                and ln.y0 - pg.origin_y >= top and not (hints is not None and ln.i in hints.headers)
+                and len(canon(f"{sec.get('number') or ''} {sec.get('title') or ''}")) >= HEAD_COPY_MIN
+                and any(lines[o["first_line"]].page < ln.page and _same_heading(sec, o)
+                        and plainer(ln, lines[o["first_line"]]) for o in earlier[title])):
             out.add(k)
+        earlier[title].append(sec)
     return out
 
 
