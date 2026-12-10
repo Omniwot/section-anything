@@ -39,9 +39,9 @@ def _parts(tree: SectionTree) -> list[tuple[list[Any], list[Paragraph]]]:
     ext = tree.extraction
     if ext is None or len(tree.resolved) != len(tree.sections):
         return [([], []) for _ in tree.sections]
-    from section_anything.structure import furniture_of
+    from section_anything.structure import text_furniture_of
 
-    return section_parts(ext, tree.resolved, furniture_of(ext))
+    return section_parts(ext, tree.resolved, text_furniture_of(ext))  # the text exports' lines, not furniture_of
 
 
 def _box(lines: list[Any], pages: dict[int, Any]) -> tuple[float, float, float, float] | None:

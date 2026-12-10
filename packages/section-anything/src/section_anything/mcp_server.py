@@ -321,11 +321,11 @@ async def _report(ctx: Any, fraction: float, message: str) -> None:
 def _bodies(tree: SectionTree) -> list[str]:
     """Each section's reflowed body, aligned with `tree.sections`."""
     from section_anything.export import section_bodies
-    from section_anything.structure import furniture_of
+    from section_anything.structure import text_furniture_of
 
     if tree.extraction is None or len(tree.resolved) != len(tree.sections):
         return [tree.text[s["start"]:s["end"]] for s in tree.sections]
-    paras = section_bodies(tree.extraction, tree.resolved, furniture_of(tree.extraction))
+    paras = section_bodies(tree.extraction, tree.resolved, text_furniture_of(tree.extraction))
     return ["\n\n".join(p) for p in paras]
 
 

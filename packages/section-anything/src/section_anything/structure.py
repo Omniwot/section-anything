@@ -447,26 +447,22 @@ def _in_edge_band(ln: Line, oy: float, h: float, whole: bool) -> bool:
     return (ln.y1 - oy) > h * (1 - EDGE_BAND) or (ln.y0 - oy) < h * EDGE_BAND
 
 
-def _furniture(ext: Extraction) -> set[int]:
+def _furniture(ext: Extraction, whole_boxes: bool = False) -> set[int]:
     """Running headers/footers and page numbers: text that repeats (digits
     masked) at about the same height on many pages, or the same text at the
     same height on three pages in a row (a header that changes with each part,
     a table's repeated header row), or a running head in the margin zone that
     names the current part or section (`_zone_heads`).
 
-    A line of body size or smaller in the top or bottom band of a page
-    (`EDGE_BAND`) is furniture too. For a PDF's own lines it is enough that the
-    line reaches into the band. When the lines are a Docling document's
-    (`extraction_from_docling`), each line is a whole box: a paragraph, a list
-    item, or a table row that carries the whole table's box. Such a line is
+    A line of body size or smaller whose box reaches into the top or bottom band
+    of a page (`EDGE_BAND`) is furniture too. With `whole_boxes`, and only when
+    the lines are a Docling document's (`extraction_from_docling`), such a line is
     furniture only when its whole box lies inside the band, or when it reaches
-    into the band and holds nothing but a page number in Roman numerals; a
-    paragraph or table that only reaches into the band is content. A line Docling
-    labels a heading keeps the plain test, as before: only a heading of body size
-    or smaller is caught by it, and such a line at the page's edge can as well be
-    a running head or a table's title as the start of a section."""
+    into the band and holds nothing but a page number in Roman numerals; a line
+    Docling labels a heading keeps the plain test. `furniture_of` never sets
+    `whole_boxes`; `text_furniture_of` does, for the text the exports give."""
     hints = ext._derived.get("docling")  # Docling's page headers and footers (docling_input)
-    whole_boxes = hints is not None and hints.lines_from_docling
+    whole_boxes = whole_boxes and hints is not None and hints.lines_from_docling
     headings = hints.headers if hints is not None else set()
     seen: dict[tuple[str, int], set[int]] = {}
     exact: dict[tuple[str, int], set[int]] = {}
@@ -969,7 +965,26 @@ def _listings(ext: Extraction) -> tuple[set[int], list[tuple[int, int]]]:
 
 
 def furniture_of(ext: Extraction) -> set[int]:
+    """The lines left out when sections are found: running heads and footers, page numbers, and lines of body size
+    whose box reaches into the page's top or bottom band (`_furniture`). Headings, contents, levels, possible misses
+    and heading boxes all read the document without these lines, for every kind of input."""
     return _cached("furniture", ext, _furniture)
+
+
+def text_furniture_of(ext: Extraction) -> set[int]:
+    """The lines the text exports leave out (the bodies behind chunks, `to_markdown(body=True)` and the interop and
+    MCP exports). For a PDF's own lines, with or without Docling hints, the same set as `furniture_of`.
+
+    When the lines are a Docling document's, each line is a whole box: a paragraph, a list item, or a table row that
+    carries the whole table's box, so the band test of `furniture_of` drops a paragraph or table that merely reaches
+    into the band. Here such a line is left out only when its whole box lies inside the band, or when it is only a
+    page number in Roman numerals; lines Docling labels as headings stay out as before. The sections are still found
+    without those lines, as `furniture_of` says, so they come back in the text of the section they fall in and change
+    no heading; one that lies before the first section is in no section's text."""
+    hints = ext._derived.get("docling")
+    if hints is None or not hints.lines_from_docling:
+        return furniture_of(ext)
+    return _cached("text_furniture", ext, lambda e: furniture_of(e) & _furniture(e, whole_boxes=True))
 
 
 def detect_toc(ext: Extraction) -> Toc:

@@ -120,9 +120,10 @@ def test_docling_document_errors():
 
 
 # -- The page's top and bottom bands ------------------------------------------------------------
-# A line of body size whose box reaches into the top or bottom 6% of a page is page furniture. A
-# Docling line is a whole box (a paragraph, a list item, a table row with its table's box), so for
-# Docling's lines only a box that lies wholly inside the band counts.
+# A line of body size whose box reaches into the top or bottom 6% of a page is page furniture when
+# sections are found (`furniture_of`). A Docling line is a whole box (a paragraph, a list item, a
+# table row with its table's box), so the text exports (`text_furniture_of`) leave out a Docling
+# line only when its whole box lies inside the band; the sections stay as they were.
 
 H = PAGE["height"]
 
@@ -189,6 +190,34 @@ def test_a_table_that_reaches_into_the_bottom_band_is_kept():
         assert row in text
 
 
+def test_rows_near_the_edge_come_back_in_the_text_but_do_not_change_the_sections():
+    """A contents-like table whose box reaches into the bottom band: its rows are in the chunk text,
+    but the sections are found as if the rows were not there, so the table is not read as a
+    contents list."""
+    from section_anything.structure import furniture_of, text_furniture_of
+
+    rows = [["1 Scope"], ["2 Terms"], ["3 Method"]]
+    items = [at("section_header", "Overview", 0.10, 0.13, level=1),
+             at("text", "This guide has three short parts, listed below. " * 3, 0.15, 0.22)]
+    for k, title in enumerate(("1 Scope", "2 Terms", "3 Method")):
+        items += [{**at("section_header", title, 0.10 + 0.25 * k, 0.13 + 0.25 * k, level=1), "page": 2},
+                  {**at("text", f"The words of part {k + 1}, in plain sentences. " * 3, 0.15 + 0.25 * k,
+                        0.22 + 0.25 * k), "page": 2}]
+    with_rows = with_table(docling_json(items, pages=2), rows, 0.60, 0.97)
+    without = docling_json(items, pages=2)
+    tree = section_anything.section(with_rows)
+    assert headings(tree) == headings(section_anything.section(without))
+    pages = [s["page_start"] for s in section_anything.section(without).sections]
+    assert [s["page_start"] for s in tree.sections] == pages
+    assert tree.to_dict()["sections"][0]["title"] == "Overview"
+    ext = tree.extraction
+    table = {ln.i for ln in ext.lines if ln.text in ("1 Scope", "2 Terms", "3 Method") and ln.page == 1}
+    assert len(table) == 3 and table <= furniture_of(ext) and not table & text_furniture_of(ext)
+    overview = tree.chunks(min_chars=0)[0]  # the first section's own chunk
+    assert overview.heading_path[-1] == "Overview"
+    assert all(r in overview.text for r in ("1 Scope", "2 Terms", "3 Method"))
+
+
 def test_page_numbers_and_headings_at_the_edge_keep_the_plain_test():
     """A Roman page number whose box only reaches into the band is still furniture, and so is a
     small line Docling labels a heading: one printed line, as in a PDF."""
@@ -205,7 +234,7 @@ def test_page_numbers_and_headings_at_the_edge_keep_the_plain_test():
 def test_pdf_lines_in_the_band_stay_furniture_with_or_without_hints(tmp_path):
     """For a PDF's own lines, with Docling's output as hints or without, a body line that reaches
     into the bottom band is furniture as before, though its box is not wholly inside it."""
-    from section_anything.structure import furniture_of
+    from section_anything.structure import furniture_of, text_furniture_of
 
     last = "A closing line printed close to the foot of the page."
     pdf = write_pdf(tmp_path / "long.pdf", [[("Getting started", 14, True), *body(38), (last, 10, False)]])
@@ -214,6 +243,7 @@ def test_pdf_lines_in_the_band_stay_furniture_with_or_without_hints(tmp_path):
     assert foot.y0 < 0.06 * H < foot.y1  # it reaches into the bottom band, but not wholly inside it
     hints = docling_json(boxed(lines, {"Getting started": "section_header"}))
     for tree in (section_anything.section(pdf), section_anything.section(pdf, docling=hints)):
+        assert text_furniture_of(tree.extraction) is furniture_of(tree.extraction)
         assert foot.i in furniture_of(tree.extraction)
         assert last not in chunk_text(tree)
 

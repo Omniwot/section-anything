@@ -267,8 +267,10 @@ def extraction_from_docling(doc: Any, levels: str = "outline") -> Extraction:
     levels), they are used as the document's outline (`levels="outline"`), as bookmarks would
     be, or stand in for the size (`levels="size"`).
 
-    Each line keeps its item's whole box, and a table's rows all keep the table's box: the
-    page-edge furniture test reads them as boxes, not printed lines (`structure._furniture`)."""
+    Each line keeps its item's whole box, and a table's rows all keep the table's box. Sections are
+    found without the lines whose box reaches into the page's top or bottom band
+    (`structure.furniture_of`), but the text exports keep those whose box only reaches into it
+    (`structure.text_furniture_of`), so a paragraph or table near the page's edge stays in the text."""
     d = as_dict(doc)
     pieces = _read(d)
     found = {it.get("level") for it, *_ in pieces if it.get("label") == "section_header"}

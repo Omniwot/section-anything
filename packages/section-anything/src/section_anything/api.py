@@ -291,9 +291,9 @@ class SectionTree:
         text reflowed into paragraphs; otherwise front matter is left out."""
         out: list[str] = []
         if body and self.extraction is not None and self.resolved:
-            from section_anything.structure import furniture_of
+            from section_anything.structure import text_furniture_of
 
-            bodies = section_bodies(self.extraction, self.resolved, furniture_of(self.extraction))
+            bodies = section_bodies(self.extraction, self.resolved, text_furniture_of(self.extraction))
             for sec, paras in zip(self.resolved, bodies, strict=True):
                 if "front_matter" not in sec["flags"]:
                     out.append(f"{markdown_hashes(sec)} {heading_text(sec)}")
@@ -429,9 +429,9 @@ class SectionTree:
         from section_anything.chunking import chunk_sections
 
         if self.extraction is not None and self.resolved:
-            from section_anything.structure import furniture_of
+            from section_anything.structure import text_furniture_of
 
-            bodies = section_bodies(self.extraction, self.resolved, furniture_of(self.extraction))
+            bodies = section_bodies(self.extraction, self.resolved, text_furniture_of(self.extraction))
             secs = []
             for sec, paras in zip(self.sections, bodies, strict=True):
                 head = "" if "front_matter" in sec["flags"] else heading_text(sec)
