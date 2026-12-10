@@ -732,12 +732,12 @@ def asyncio_log():
 
 
 def _stuck_cleanup_context(**kw):
-    """A call-record sink that never returns for a cancelled call (its record has no error text), as a dead database
-    connection would; every other record is written."""
+    """A call-record sink that never returns for a cancelled call (its record's error is llm.CANCELLED), as a dead
+    database connection would; every other record is written."""
     ctx, entries, _ = _context(**kw)
 
     async def sink(entry):
-        if entry["status"] == "error" and entry["error"] is None:
+        if entry["status"] == "error" and entry["error"] == llm.CANCELLED:
             await asyncio.Event().wait()
         entries.append(entry)
 
