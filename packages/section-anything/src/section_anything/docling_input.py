@@ -52,7 +52,7 @@ class DoclingHints:
     furniture: set[int] = field(default_factory=set)
     body: set[int] = field(default_factory=set)  # any other labelled text: text, list items, captions, code
     item: dict[int, int] = field(default_factory=dict)  # heading line -> its Docling item, to keep items apart
-    in_picture: set[int] = field(default_factory=set)  # lines Docling places inside a picture (lines from Docling only)
+    in_picture: set[int] = field(default_factory=set)  # text read out of a picture, captions aside (Docling's lines only)
     lines_from_docling: bool = False  # the lines (and any outline) are Docling's own, not a PDF's
 
     def same_item(self, a: int, b: int) -> bool:
@@ -117,7 +117,8 @@ def _items(d: dict) -> Iterator[dict]:
 def _in_picture(d: dict, item: dict) -> bool:
     """Docling places the item inside a picture: its parent, or a parent further up towards the body, is a
     picture. Such text was read out of the picture itself: a chart's words, a diagram's labels, or scraps of a
-    logo or a decoration. A caption counts too when Docling stores it under its picture."""
+    logo or a decoration. Docling also stores a picture's caption under the picture; the caller sets captions
+    apart by their label."""
     seen: set[str] = set()
     try:
         while True:
@@ -291,7 +292,9 @@ def extraction_from_docling(doc: Any, levels: str = "outline") -> Extraction:
     (`structure.furniture_of`), but the text exports keep those whose box only reaches into it
     (`structure.text_furniture_of`), so a paragraph or table near the page's edge stays in the text.
     Text that Docling places inside a picture is the exception: near the page's edge it stays out of the
-    text, because there it is most often a scrap of a logo or a decoration that repeats from page to page."""
+    text, because there it is most often a scrap of a logo or a decoration that repeats from page to page.
+    A caption is not such text, though Docling stores it under its picture: it describes the picture and
+    was not read out of it, so it comes back like a paragraph."""
     d = as_dict(doc)
     pieces = _read(d)
     found = {it.get("level") for it, *_ in pieces if it.get("label") == "section_header"}
@@ -324,7 +327,7 @@ def extraction_from_docling(doc: Any, levels: str = "outline") -> Extraction:
                           size=size, bold=bold, start=cursor, end=cursor + len(text)))
         cursor += len(text) + 1
         (hints.headers if label in HEADING else hints.furniture if label in FURNITURE else hints.body).add(i)
-        if _in_picture(d, item):
+        if label != "caption" and _in_picture(d, item):  # a caption describes the picture, it is not text in it
             hints.in_picture.add(i)
     with_text = {ln.page for ln in lines}
     pages = [Page(n=n, width=float(s["width"]), height=float(s["height"]), origin_x=0.0, origin_y=0.0, rotation=0,

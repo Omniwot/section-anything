@@ -985,7 +985,8 @@ def text_furniture_of(ext: Extraction) -> set[int]:
     One kind of line does not come back: text that Docling places inside a picture (`DoclingHints.in_picture`).
     When only the band test drops such a line it stays out, whole box in the band or not, because near the page's
     edge it is most often a scrap read out of a logo or a decoration that repeats on many pages. Text inside a
-    picture elsewhere on the page is in the text as before."""
+    picture elsewhere on the page is in the text as before. A picture's caption is not text inside the picture,
+    also when Docling stores it under the picture: it comes back like any paragraph."""
     hints = ext._derived.get("docling")
     if hints is None or not hints.lines_from_docling:
         return furniture_of(ext)

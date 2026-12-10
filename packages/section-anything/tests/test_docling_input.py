@@ -294,6 +294,25 @@ def test_text_inside_a_picture_near_the_edge_stays_out_of_the_text():
     assert scrap in furniture_of(ext) and scrap in text_furniture_of(ext)
 
 
+def test_a_caption_stored_under_its_picture_comes_back_near_the_edge():
+    """Docling stores a picture's caption as a child of the picture. A caption describes the picture
+    and is not text read out of it: one that reaches into the band is in its section's chunk, while
+    a short text item of the same picture is still in no chunk."""
+    caption = "Figure 3: the stall on the corner, seen from the bridge in early spring."
+    doc = docling_json([at("section_header", "Getting started", 0.10, 0.13, level=1),
+                        at("text", "The first paragraph of the guide, in plain words. " * 4, 0.15, 0.25),
+                        at("text", "Fresh bread", 0.925, 0.945),
+                        at("caption", caption, 0.93, 0.955)])
+    doc = inside_picture(doc, [2, 3], 0.80, 0.96)
+    doc["pictures"][0]["captions"] = [{"$ref": "#/texts/3"}]
+    tree = section_anything.section(doc)
+    assert headings(tree) == [(1, "Getting started")]
+    chunks = tree.chunks()
+    assert len(chunks) == 1 and chunks[0].heading_path == ["Getting started"]
+    assert caption in chunks[0].text and caption in tree.to_markdown(body=True)
+    assert "Fresh bread" not in chunks[0].text and "Fresh bread" not in tree.to_markdown(body=True)
+
+
 def test_text_in_a_group_inside_a_picture_counts_as_inside_it():
     """Docling can put a picture's text in a group under the picture: any parent up to the body counts."""
     doc = inside_picture(docling_json([at("section_header", "Getting started", 0.10, 0.13, level=1),
