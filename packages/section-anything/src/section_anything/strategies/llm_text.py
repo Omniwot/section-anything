@@ -14,19 +14,28 @@
 from __future__ import annotations
 
 import asyncio
+import bisect
 import contextlib
 import logging
 import re
 from collections import Counter
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass, field
 
 from pydantic import BaseModel, Field, field_validator
 
 from section_anything.config import BROWSER_PREFIX, LOCAL_PREFIX, Settings
 from section_anything.errors import CostCapExceeded, LlmCallFailed
 from section_anything.extract import Extraction, Line
-from section_anything.llm import fits_together, structured, token_profile
+from section_anything.llm import (
+    MAX_OUTPUT_TOKENS,
+    Usage,
+    _is_anthropic,
+    _worst_cost,
+    fits_together,
+    structured,
+    token_profile,
+)
 from section_anything.markers import canon
 from section_anything.strategies.base import Context, Estimate, RawSection, Strategy
 from section_anything.strategies.rules import CAPTION, LABEL_ONLY, NUMBERING, candidates, headings_at, side_notes
@@ -265,6 +274,147 @@ def _prev_block(found: list[RawSection]) -> str:
     return "\n".join(f"L{s.level} {s.number} {s.title}".replace("  ", " ") for s in found[-8:])
 
 
+def _previous_record(window: int, a: int, b: int, source: str, prev: list[RawSection], **extra) -> dict:
+    """`Usage.window_previous` entry: the PREVIOUS SECTIONS a window's kept answer was read with."""
+    shown = lambda ps: [{"line": s.start_line, "level": s.level, "number": s.number, "title": s.title}  # noqa: E731
+                        for s in ps[-8:]]
+    return {"window": window, "lines": [a, b - 1], "from": source, "previous": shown(prev),
+            **{k: shown(v) if isinstance(v, list) else v for k, v in extra.items()}}
+
+
+# ── Windows read at the same time (private switch `LlmTextStrategy._parallel_windows`) ──────────────
+
+# A call may make this many paid attempts (`structured`'s default `attempts`; a request turned away with 429, 503
+# or 529 is not billed and does not count).
+CALL_ATTEMPTS = 2
+
+
+def _free_previous(ext: Extraction, free: list[dict], windows: list[tuple[int, int]]) -> list[RawSection]:
+    """Free's sections as PREVIOUS SECTIONS entries, in document order: Free's start lines and levels, with number
+    and title read from the line exactly as a model's section is read (`_proposals`, one call per window as the
+    model's answers are), so that where Free and the model list the same starts at the same levels, the block is
+    the one the windows read in series would get. The front matter is not a section start."""
+    starts = sorted({s["first_line"]: max(1, min(8, s["level"])) for s in free
+                     if "front_matter" not in s["flags"] and s.get("first_line") is not None}.items())
+    out: list[RawSection] = []
+    for a, b in windows:
+        out += _proposals(ext, [TextSection(start_line=i, level=lv, title_from_text=True, title="")
+                                for i, lv in starts if a <= i < b])
+    return out
+
+
+def _scheme_previous(found: list[RawSection], limit: int = 8) -> list[RawSection]:
+    """PREVIOUS SECTIONS for windows read after window 1 (second design): from window 1's accepted sections, the latest
+    section at each level used, then the most recent others, up to `limit`, in document order. So every level of the
+    model's own scheme in window 1 is shown with an example of the heading it gave that level."""
+    latest = {s.level: i for i, s in enumerate(found)}
+    chosen = set(sorted(latest.values())[-limit:])
+    for i in range(len(found) - 1, -1, -1):
+        if len(chosen) >= limit:
+            break
+        chosen.add(i)
+    return [found[i] for i in sorted(chosen)]
+
+
+# Characters per prompt token the gate counts a call's hold with: denser than the cap check's own (llm.py: 3.0, and
+# 1.5 for Claude), so that a provider counting more prompt tokens than the cap check expects cannot make calls let
+# in together spend past the cap (each attempt's own reservation is sized at the cap check's ratio; with several
+# attempts in flight their shortfalls would add up). OpenAI-style models: 2.0, about 16% below gpt-6-luna's measured
+# 2.39. Claude: the densest ratio the library has measured on these prompts is 1.52 (llm.py 58-68); 1.3 keeps about
+# 14% of margin below it and keeps a full 120,000-character window's hold under Claude Haiku 5.5's 100,000-token
+# price step, where 1.2 would price every such hold at the long-prompt rate and, at the default $0.50 cap, let only
+# one window in at a time (switching parallel reading off). Non-ASCII characters still count as one token each
+# (text in many scripts runs at about a token a character; the ⟨H+n⟩ and ⟨B⟩ tags are non-ASCII too).
+GATE_CHARS_PER_TOKEN = {"openai": 2.0, "anthropic": 1.3}
+
+
+def _gate_chars(text: str, cpt: float) -> float:
+    """`text`'s length as the gate counts it at `cpt` characters per token: each non-ASCII character counts as `cpt`
+    characters, that is as a whole token."""
+    wide = len(text) - len(text.encode("ascii", "ignore"))
+    return len(text) + wide * (cpt - 1)
+
+
+def _call_hold(ctx: Context, prompt: str) -> float:
+    """The most one window call can spend, as the gate counts it: `CALL_ATTEMPTS` attempts at the full output limit,
+    the prompt (`structured`'s `system + "\n\n" + user`) counted at `GATE_CHARS_PER_TOKEN` with each non-ASCII
+    character as one token, priced as `llm._worst_cost` prices an attempt (the long-prompt price above its token
+    limit); 0 for an unpriced or free model."""
+    s = ctx.settings or Settings()
+    cpt = GATE_CHARS_PER_TOKEN["anthropic" if _is_anthropic(ctx.model, s) else "openai"]
+    return CALL_ATTEMPTS * _worst_cost(s.price_for(ctx.model), _gate_chars(prompt, cpt), ctx.usage, MAX_OUTPUT_TOKENS,
+                                       cpt)
+
+
+@dataclass
+class _Gate:
+    """Which window calls may run now. A call is let in when fewer than `limit` calls are in and either none is
+    in, or what has been spent plus the most every call let in can still spend (`held`) plus its own most stays
+    within the cap, its most counted by `_call_hold` (a denser token count than the cap check's). So calls let in
+    together never lower each other's output limit or refuse each other at the cap (as long as the provider counts
+    no more prompt tokens than `_call_hold` does). A call the cap cannot hold beside others waits until no call is
+    in and then runs alone, its output limit lowered or the call refused as the cap check decides on what has been
+    spent; that is not always what the serial path would do, because later windows let in earlier may already have
+    spent, so which call is lowered or refused can differ. Calls wait in order of `key` (window, then call within
+    the window): the first in line is let in first, and none behind it overtakes it."""
+
+    limit: int
+    usage: Usage
+    cap: float
+    running: int = 0
+    held: float = 0.0
+    peak: int = 0
+    alone: int = 0  # calls let in alone because the cap could not hold them beside the calls in flight
+    queue: list = field(default_factory=list)  # [(key, hold, future)], sorted by key
+    _soon: bool = False
+
+    def _admit(self) -> None:
+        self._soon = False
+        while self.queue:
+            key, hold, fut = self.queue[0]
+            if fut.done():  # its task was cancelled while waiting
+                self.queue.pop(0)
+                continue
+            fits = self.usage.cost_usd + self.held + hold <= self.cap
+            if self.running and not (self.running < self.limit and fits):
+                return
+            self.queue.pop(0)
+            self.alone += not fits
+            self.running += 1
+            self.held += hold
+            self.peak = max(self.peak, self.running)
+            fut.set_result(None)
+
+    def _later(self) -> None:
+        """Decide after the current step: a task that just finished a call queues its next one first."""
+        if not self._soon:
+            self._soon = True
+            asyncio.get_running_loop().call_soon(self._admit)
+
+    def _release(self, hold: float) -> None:
+        self.running -= 1
+        self.held = self.held - hold if self.running else 0.0
+        self._later()
+
+    @contextlib.asynccontextmanager
+    async def slot(self, key: tuple, hold: float) -> AsyncIterator[None]:
+        fut = asyncio.get_running_loop().create_future()
+        bisect.insort(self.queue, (key, hold, fut), key=lambda e: e[0])
+        self._later()
+        try:
+            await fut
+        except asyncio.CancelledError:
+            if fut.done() and not fut.cancelled():
+                self._release(hold)  # let in, then cancelled before it ran
+            else:
+                self.queue = [e for e in self.queue if e[2] is not fut]
+            raise
+        try:
+            yield
+        finally:
+            self._release(hold)
+
+
 @dataclass
 class _Ahead:
     """A window's first reading, started beside the coverage re-read of the window before it."""
@@ -272,6 +422,52 @@ class _Ahead:
     window: tuple[int, int]
     user: str
     task: asyncio.Task
+
+
+# Longest wait for cancelled windows to clean up (each cancelled call releases its reservation, writes its call-log
+# entry and closes its client) before an error or the caller's cancel is raised. A healthy cleanup takes
+# milliseconds; 5 s leaves room for a slow database sink while a stuck one cannot hold the run (as the sample-tuning
+# gate does). A window still cleaning up after that is left cancelled.
+CLEANUP_S = 5.0
+
+
+def _cancel_once(task: asyncio.Future) -> None:
+    """Cancel `task` unless it is done or already being cancelled: a second cancel would cut short the cleanup the
+    first one started (a call's client close and its call-log entry)."""
+    if not task.done() and not task.cancelling():  # type: ignore[union-attr]
+        task.cancel()
+
+
+async def _settle(tasks: list[asyncio.Future], limit: float) -> None:
+    """Wait for cancelled tasks to finish their cleanup, at most `limit` seconds (`asyncio.wait` never cancels what it
+    waits for). A further cancel of the caller while waiting cancels the tasks left once more and is raised at once."""
+    pending = [t for t in tasks if not t.done()]
+    try:
+        if pending:
+            await asyncio.wait(pending, timeout=limit)
+    except asyncio.CancelledError:
+        for t in pending:
+            if not t.done():
+                t.cancel()  # the caller insists: cut the cleanup short
+        raise
+    finally:
+        for t in tasks:  # retrieve every exception, so none is logged as never retrieved
+            if t.done() and not t.cancelled():
+                t.exception()
+
+
+@dataclass
+class _Parallel:
+    """What `_check_coverage` needs from a window's task when the windows are read at the same time: the window's
+    number and step name, its own list of coverage notes (joined to `usage.coverage_retries` in window order at the
+    end), the cost still to come, the progress so far, and the gated read."""
+
+    number: int
+    name: str
+    notes: list[dict]
+    need: Callable[[], float]
+    done: Callable[[], float]
+    read: Callable[..., Awaitable[list[TextSection]]]
 
 
 async def _drop(ahead: _Ahead | None) -> None:
@@ -307,6 +503,16 @@ class LlmTextStrategy(Strategy):
     # and while the cap could not pay for both calls at their full output limit.
     overlap = True
 
+    # Private switch, not a setting and off by default (a paid test decides whether it ships). True: every window
+    # at the same time, each window's PREVIOUS SECTIONS taken from Free's sections before it (first design; failed
+    # its paid test on level agreement, kept reachable for comparison). "first": window 1 read alone, as without the
+    # switch, then windows 2 to n at the same time, each with PREVIOUS SECTIONS chosen from window 1's accepted
+    # sections to show the model's level scheme (`_scheme_previous`; second design). Both: at most
+    # `_windows_in_flight` calls at once (`_run_parallel`). Local and browser models, documents of one window (and,
+    # with "first", of two) are read as without the switch.
+    _parallel_windows: bool | str = False
+    _windows_in_flight = 8
+
     async def run(self, ext: Extraction, ctx: Context) -> list[RawSection]:
         rows = _tagged(ext)
         # Local models (Ollama, or the user's own via a browser bridge) have small context windows:
@@ -314,11 +520,16 @@ class LlmTextStrategy(Strategy):
         small = ctx.model.startswith((BROWSER_PREFIX, LOCAL_PREFIX))
         windows = _windows(ext, rows, 30_000 if small else self.window_chars)
         sig = _signals(ext) if (ctx.settings or Settings()).coverage_retry else None
+        first = self._parallel_windows == "first"
+        if self._parallel_windows and not small and len(windows) > (2 if first else 1):
+            return await self._run_parallel(ext, ctx, rows, windows, sig, first=first)
         found: list[RawSection] = []
+        given: dict[tuple[int, int], list[RawSection]] = {}  # the PREVIOUS SECTIONS of each window's last prompt
         ahead: _Ahead | None = None
         k = 0
 
         def user_for(a: int, b: int, prev: list[RawSection]) -> str:
+            given[(a, b)] = prev[-8:]
             return (
                 f"PREVIOUS SECTIONS (most recent last):\n{_prev_block(prev)}\n\n"
                 f"DOCUMENT SLICE (lines {a}–{b - 1} of {len(rows)}):\n" + "\n".join(rows[a:b])
@@ -379,10 +590,185 @@ class LlmTextStrategy(Strategy):
                         windows[k:k + 1] = halves
                         continue
                     secs = secs if checked is None else checked
+                ctx.usage.window_previous.append(_previous_record(k + 1, a, b, "model", given.get((a, b), [])))
                 found += _proposals(ext, secs)
                 k += 1
         finally:
             await _drop(ahead)
+        ctx.progress(1.0, f"{len(found)} sections proposed")
+        return found
+
+    async def _run_parallel(self, ext: Extraction, ctx: Context, rows: list[str], windows: list[tuple[int, int]],
+                            sig: _Signals | None, *, first: bool = False) -> list[RawSection]:
+        """Every window read at the same time, one task per window, at most `_windows_in_flight` calls at once
+        within the cost cap (`_Gate`). A window's PREVIOUS SECTIONS are the last 8 of Free's sections that start
+        before it (`_free_previous`; Free is computed here, once, and keep_strong reuses it through `ctx.free`).
+        With `first`, window 1 is read alone first, with the prompts the serial path sends it (its halves, if it is
+        cut off, get the sections accepted before them, as in series), and only once its answer is accepted are
+        windows 2 to n started, each with PREVIOUS SECTIONS chosen from window 1's accepted sections
+        (`_scheme_previous`); Free is not computed here (keep_strong computes it after the windows, as in series).
+        Each task makes the window's first reading, its coverage check and re-read, and the cut-off path (retried
+        once at the same limit inside `structured`, then the window read as two halves, each half with Free's
+        sections before it) as the serial path does. Answers are joined in window order, so the result does not
+        depend on which call finishes first; coverage notes, window splits and `cost_by_step` are put in window
+        order too. If a window fails, the windows after it are stopped at once (their calls cancelled; their
+        cleanup is waited for at most `CLEANUP_S` seconds), the windows before it are waited for, and the error of
+        the first window that failed in window order is raised, the error the serial path would raise when the same
+        windows fail; unlike the serial path, windows after it may already have spent. A cancel of the caller
+        cancels every window and waits for their cleanup in the same bounded way; a further cancel is raised at
+        once."""
+        n = len(windows)
+        given: list[RawSection] = []
+        if not first:
+            if ctx.free is not None:
+                free = await ctx.free()
+            else:  # the strategy run on its own, outside `pipeline.run`
+                from section_anything.pipeline import free_sections  # the pipeline imports this module
+
+                free = await free_sections(ext, ctx.settings, internal=True)
+            given = _free_previous(ext, free, windows)
+        scheme: list[RawSection] = []  # with `first`: the PREVIOUS SECTIONS of windows 2 to n, from window 1
+        system = _system(TEXT_SYSTEM, ctx.settings)
+        gate = _Gate(max(1, self._windows_in_flight), ctx.usage, ctx.cost_cap_usd)
+        left: dict[int, list[tuple[int, int]]] = {k: [w] for k, w in enumerate(windows)}  # parts not yet kept
+        finished = [0]
+        per: list[dict] = [{"parts": [], "notes": [], "splits": [], "steps": []} for _ in windows]
+        steps_before = set(ctx.usage.by_step)
+
+        def user_for(k: int, a: int, b: int) -> tuple[str, list[RawSection]]:
+            if not first:
+                prev = [p for p in given if p.start_line < a]
+            elif k == 0:  # window 1 (or its later half): the sections accepted before it, as in series
+                prev = [p for part in per[0]["parts"] for p in part[3]]
+            else:
+                prev = scheme
+            return (
+                f"PREVIOUS SECTIONS (most recent last):\n{_prev_block(prev)}\n\n"
+                f"DOCUMENT SLICE (lines {a}–{b - 1} of {len(rows)}):\n" + "\n".join(rows[a:b])
+            ), prev[-8:]
+
+        def need() -> float:
+            """Up-front cost of every window part not yet kept (the coverage re-read's cost test)."""
+            return sum(self._window_usd(ctx, rows, a, b) for parts in left.values() for a, b in parts)
+
+        async def window(k: int) -> None:
+            mine = per[k]
+            todo = [windows[k]]
+            calls = 0
+
+            async def read(c: Context, user: str, a: int, b: int, step: str) -> list[TextSection]:
+                nonlocal calls
+                calls += 1
+                mine["steps"].append(step)
+                async with gate.slot((k, calls), _call_hold(c, f"{system}\n\n{user}")):
+                    return await self._read(c, user, a, b, step)
+
+            j = 0
+            while j < len(todo):
+                a, b = todo[j]
+                name = f"{k + 1}/{n}" if len(todo) == 1 else f"{k + 1}.{j + 1}/{n}"
+                user, prev = user_for(k, a, b)
+                ctx.progress(finished[0] / n, f"Reading lines {a}–{b - 1} ({name})")
+                try:
+                    secs = await read(ctx, user, a, b, f"read window {name}")
+                except LlmCallFailed as exc:
+                    halves = _halves(ext, a, b) if _cut_off(exc) else None
+                    if halves is None:
+                        raise
+                    mine["splits"].append({"lines": [a, b - 1], "halves": [[x, y - 1] for x, y in halves]})
+                    todo[j:j + 1] = halves
+                    left[k] = todo[j:]
+                    continue
+                if sig is not None:
+                    par = _Parallel(k + 1, name, mine["notes"], need, lambda: finished[0] / n, read)
+                    checked = await self._check_coverage(ctx, sig, rows, todo, j, user, secs, parallel=par)
+                    halves = _halves(ext, a, b) if checked is None else None
+                    if halves is not None:
+                        mine["notes"][-1]["kept"] = "halves"
+                        mine["splits"].append({"lines": [a, b - 1], "halves": [[x, y - 1] for x, y in halves]})
+                        todo[j:j + 1] = halves
+                        left[k] = todo[j:]
+                        continue
+                    secs = secs if checked is None else checked
+                mine["parts"].append((a, b, prev, _proposals(ext, secs)))
+                j += 1
+                left[k] = todo[j:]
+            finished[0] += 1
+
+        tasks: list[asyncio.Future] = []
+
+        def stop_after(k: int) -> Callable[[asyncio.Future], None]:
+            def done(t: asyncio.Future) -> None:
+                # Retrieves every task's exception (none is logged as never retrieved), and on a failure stops the
+                # windows after it: the serial path would never have read them.
+                if not t.cancelled() and t.exception() is not None:
+                    for later in tasks[k + 1:]:
+                        _cancel_once(later)
+            return done
+
+        def start(ks: range) -> None:
+            for k in ks:  # tasks[k] is window k
+                t = asyncio.ensure_future(window(k))
+                t.add_done_callback(stop_after(k))
+                tasks.append(t)
+
+        loop = asyncio.get_running_loop()
+        until: float | None = None  # when the wait for cancelled windows' cleanup ends (one deadline for all of it)
+
+        def cleanup_left() -> float:
+            nonlocal until
+            if until is None:
+                until = loop.time() + CLEANUP_S
+            return max(0.0, until - loop.time())
+
+        def first_failed() -> int | None:
+            return next((k for k, t in enumerate(tasks) if t.done() and not t.cancelled() and t.exception()), None)
+
+        async def drain() -> None:
+            # `asyncio.wait` never cancels what it waits for, so the caller's cancel reaches the handler below at
+            # once instead of first cancelling (and waiting on) one window.
+            while pending := [t for t in tasks if not t.done()]:
+                bad = first_failed()
+                if bad is not None and all(t.done() for t in tasks[:bad]):
+                    # Only the windows after the failed one are left, cancelled: wait for their cleanup, bounded.
+                    await asyncio.wait(pending, timeout=cleanup_left())
+                    return
+                await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+
+        try:
+            try:
+                if first:
+                    start(range(1))  # window 1 alone; the others start only once its answer is accepted
+                    await drain()
+                    if first_failed() is None:
+                        scheme[:] = _scheme_previous([p for part in per[0]["parts"] for p in part[3]])
+                        start(range(1, n))
+                        await drain()
+                else:
+                    start(range(n))
+                    await drain()
+            except BaseException:  # the caller was cancelled: stop every window and let each clean up, bounded
+                for t in tasks:
+                    _cancel_once(t)
+                await _settle(tasks, cleanup_left())
+                raise
+            bad = first_failed()
+            if bad is not None:
+                raise tasks[bad].exception()  # the first window that failed, in window order
+        finally:
+            for k in range(n):
+                ctx.usage.coverage_retries += per[k]["notes"]
+                ctx.usage.window_splits += per[k]["splits"]
+            ours = [s for s in dict.fromkeys(s for k in range(n) for s in per[k]["steps"])
+                    if s in ctx.usage.by_step and s not in steps_before]
+            ctx.usage.by_step.update({s: ctx.usage.by_step.pop(s) for s in ours})  # in window order
+        found: list[RawSection] = []
+        for k in range(n):
+            for a, b, prev, proposals in per[k]["parts"]:
+                ctx.usage.window_previous.append(_previous_record(
+                    k + 1, a, b, "free" if not first else "model" if k == 0 else "window 1", prev,
+                    model_previous=found, in_flight_peak=gate.peak, alone=gate.alone))
+                found += proposals
         ctx.progress(1.0, f"{len(found)} sections proposed")
         return found
 
@@ -402,30 +788,37 @@ class LlmTextStrategy(Strategy):
 
     async def _check_coverage(self, ctx: Context, sig: _Signals, rows: list[str], windows: list[tuple[int, int]],
                               k: int, user: str, secs: list[TextSection],
-                              beside: Callable[[str, list[TextSection]], None] | None = None) -> list[TextSection] | None:
+                              beside: Callable[[str, list[TextSection]], None] | None = None, *,
+                              parallel: _Parallel | None = None) -> list[TextSection] | None:
         """Read window `k` once more if its answer leaves many heading-like lines unlisted, and keep
         the answer that lists more of them; None if the re-read was cut off at the output limit. Each
         check is recorded in `usage.coverage_retries`. `beside(re-read prompt, first answer)` is called
-        as the re-read starts, to start other work alongside it."""
+        as the re-read starts, to start other work alongside it. `parallel`: called from a window's task when
+        the windows are read at the same time (its name, notes, cost test and gated read)."""
         a, b = windows[k]
         starts = [s.start_line for s in secs]
         unlisted, pool = _unlisted(sig, a, b, starts, _styles(sig, starts))
         if not _too_few(unlisted, pool):
             return secs
-        note: dict = {"window": k + 1, "lines": [a, b - 1], "heading_like": len(pool), "unlisted": len(unlisted),
-                      "kept": "first"}
-        ctx.usage.coverage_retries.append(note)
+        note: dict = {"window": k + 1 if parallel is None else parallel.number, "lines": [a, b - 1],
+                      "heading_like": len(pool), "unlisted": len(unlisted), "kept": "first"}
+        (ctx.usage.coverage_retries if parallel is None else parallel.notes).append(note)
         # This window again, and the windows still to read, must fit in what is left of the cap.
-        need = sum(self._window_usd(ctx, rows, wa, wb) for wa, wb in windows[k:])
+        need = (sum(self._window_usd(ctx, rows, wa, wb) for wa, wb in windows[k:]) if parallel is None
+                else parallel.need())
         if ctx.usage.priced and ctx.usage.cost_usd + need > ctx.cost_cap_usd:
             note["skipped"] = "cost cap"
             return secs
-        ctx.progress(k / len(windows), f"Reading lines {a}–{b - 1} again: many headings were not listed")
-        step = f"re-read window {k + 1}/{len(windows)} (coverage)"
+        if parallel is None:
+            ctx.progress(k / len(windows), f"Reading lines {a}–{b - 1} again: many headings were not listed")
+            step = f"re-read window {k + 1}/{len(windows)} (coverage)"
+        else:
+            ctx.progress(parallel.done(), f"Reading lines {a}–{b - 1} again: many headings were not listed")
+            step = f"re-read window {parallel.name} (coverage)"
         again_user = user + COVERAGE_NOTE.format(a=a, b=b - 1)
         # Its own calls' cost: another call may be counted while it runs.
         before = ctx.usage.by_step.get(step, 0.0)
-        reread = self._read(ctx, again_user, a, b, step)
+        reread = (self._read if parallel is None else parallel.read)(ctx, again_user, a, b, step)
         if beside is not None:
             # Started as a task, so it runs once the re-read is waiting on the model (the re-read takes
             # its call-log number and step first).
