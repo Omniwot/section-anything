@@ -176,7 +176,8 @@ def section_many(
     own budget, cap and options, as it would alone, so its requests, sections and cost are the same
     as one at a time AS LONG AS NONE OF ITS CALLS COMES NEAR ITS TIME LIMIT (`llm_timeout_seconds`,
     300 s by default). The documents share one event loop, and a document's rule work (Free's pass,
-    resolving the sections) runs on it without pause, for seconds on a long PDF; meanwhile no other
+    resolving the sections) runs on it without pause, for seconds on a long PDF (up to tens of seconds
+    at the size limit, and the rule work of several documents can follow one another); meanwhile no other
     document's answer is read, but that call's time limit keeps counting. A call that would have
     finished close to its limit can then be cut and sent again: an extra attempt, which the provider
     may bill and which is not in `cost_usd`, and with a short `llm_timeout_seconds` (or a call cut
@@ -190,9 +191,12 @@ def section_many(
     one that had already started are cancelled (calls already sent may be billed) and the earlier ones
     are returned first. Stopping the loop (``break``, closing the iterator, Ctrl-C) cancels the
     documents in flight and waits at most `CLEANUP_S` seconds for them to close their clients; their
-    work is lost. Progress messages of several documents interleave, the fraction counts documents
-    done plus the share of those in flight, and the callback may be called from another thread
-    (never two calls at once).
+    work is lost (a document that is closing its client at that moment can have the close cut: the
+    client is then closed by the garbage collector; nothing is billed or held for it). Progress
+    messages of several documents interleave, the fraction counts documents done plus the share of
+    those in flight, and the callback may be called from another thread (never two calls at once).
+    The caller's context variables reach every document as they were when the first result was
+    asked for (one at a time, each document gets them as they are when it starts).
 
     Only the waiting overlaps. Extraction (the step that takes memory: a worker process per PDF) runs
     for at most `extract_workers` documents at a time (default 1, at most `EXTRACT_WORKERS_MAX`, 4;
