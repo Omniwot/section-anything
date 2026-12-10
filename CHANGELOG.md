@@ -36,6 +36,22 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   rate-limit headers.
 - `write_guidance(parallel_reads=True)` reads two samples at a time (off by default; it needs up to twice the
   memory).
+- **Experimental: `separate_footnotes` (`--separate-footnotes`), off by default, for a Docling document as the
+  input.** With `separate_footnotes=True` on `section`, `asection` and `section_many`, the items Docling labels as
+  footnotes are taken out of the text that chunks, Markdown bodies and the exports use, so a sentence that runs
+  over a page break is no longer cut by the notes printed between its two halves. Each note is kept once: in the
+  `footnotes` list of the section whose text refers to it, and on the one chunk that holds that text
+  (`Chunk.footnotes`; each note has `text`, `page`, `marker` and `found_by`). A note goes to the place where its
+  marker is found on its page; when no single place is found, it stays where Docling put it. Sections, `tree.text`
+  and character offsets do not change, and with the option off nothing changes except that `Chunk` has an empty
+  `footnotes` list and the JSON schema lists the optional `footnotes` key. Limits:
+  - It goes by Docling's labels alone. A note that Docling did not label as a footnote stays in the text, and text
+    that Docling wrongly labels as a footnote is moved out of the text and listed as a note.
+  - It works for a Docling document as the input. With a PDF as the input (with or without `docling=`) it changes
+    nothing and adds a line to `warnings`.
+  - Markdown output does not print the notes, and the Unstructured and Docling exports leave them out. The notes
+    are in `to_dict()` / `to_json()` and on the chunks.
+  - It was checked on documents converted by one Docling version; other versions may label notes differently.
 
 ### Changed
 

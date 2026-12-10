@@ -278,6 +278,38 @@ section-anything scanned.json                        # the Docling document itse
 - `docling=` belongs to one PDF: `section_many` and folder mode refuse it. The MCP server does not
   take Docling output yet.
 
+### Notes set apart (`separate_footnotes`, experimental)
+
+Off by default, and only for a Docling document as the input. In long documents a note printed at
+the foot of a page otherwise lands in the middle of a sentence that runs onto the next page.
+
+```python
+tree = section_anything.section(doc, separate_footnotes=True)
+tree.sections[3]["footnotes"]   # [{"text": "12 See the field notes.", "page": 7, "marker": "12", "found_by": "marker"}]
+for chunk in tree.chunks():
+    chunk.text, chunk.footnotes  # the text without the notes; the notes this chunk's text refers to
+```
+
+```bash
+section-anything report.json --separate-footnotes --format json
+```
+
+- The items Docling labels as footnotes are taken out of the text that chunks, Markdown bodies and
+  the exports use, so the sentence reads whole. Sections, `tree.text` and character offsets do not
+  change.
+- Each note is kept once: in the `footnotes` of the section whose text refers to it, and on the
+  chunk that holds that text. A note goes to the place where its marker ("12", "( 3 )", "*")
+  appears on its page; when no single place is found, it stays where Docling put it (`found_by` is
+  `"marker"` or `"position"`).
+- It goes by Docling's labels alone: a note that Docling did not label as a footnote stays in the
+  text, and text that Docling wrongly labels as a footnote is moved out and listed as a note.
+- With a PDF as the input (with or without `docling=`) the option changes nothing and adds a line
+  to `tree.warnings`.
+- Markdown output does not print the notes, and `to_unstructured_elements()` and
+  `to_docling_document()` leave them out; they are in `to_dict()` / `to_json()` and on the chunks.
+- Experimental: checked on documents converted by one Docling version. The option, the field names
+  and where a note is placed may change.
+
 ## Output
 
 `tree.sections` is a list of dicts in reading order:
