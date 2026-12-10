@@ -50,6 +50,13 @@ MB = 1024 * 1024
 HEADER_WINDOW = 1024
 # Environment variables the worker may inherit: enough to start Python, nothing else.
 _ENV_KEEP = ("PATH", "SYSTEMROOT", "WINDIR", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL", "LC_CTYPE", "HOME")
+# With a `stop` event (a batch that is being cancelled), how often the wait for the worker looks at it.
+STOP_POLL_SECONDS = 0.1
+
+
+class ExtractionStopped(Exception):
+    """The extraction was stopped through its `stop` event, and its worker process killed. Only a cancelled
+    `section_many` batch sets that event, and it never hands this error to its caller."""
 
 
 class Readable(Protocol):
@@ -158,26 +165,43 @@ def extract_pdf(
     *,
     settings: Settings | None = None,
     on_page: Callable[[int, int], None] | None = None,
+    stop: threading.Event | None = None,
 ) -> Extraction:
     """Check the caps, then extract the PDF (in a worker process unless `isolate_extraction` is
     off). `path` is a path, or the PDF itself as bytes, a bytearray, a memoryview or a binary
     file-like object (read to the end once and left open). Raises PdfError / PdfTooLarge /
-    ExtractionTimeout / ExtractionFailed, and TypeError for any other kind of `path`."""
+    ExtractionTimeout / ExtractionFailed, and TypeError for any other kind of `path`.
+    `stop` (private; `section_many` with `workers`): once set, the worker process is killed within
+    STOP_POLL_SECONDS (in-process extraction stops at the next page) and ExtractionStopped is raised."""
     s = settings or Settings()
     if isinstance(path, (str, os.PathLike)):
         src = Path(path).resolve()
         check_pdf(src, s)
-        return _extract(src, s, on_page)
+        return _extract(src, s, on_page) if stop is None else _extract(src, s, on_page, stop)
     data = _pdf_bytes(path, s)  # size and header first: a refused PDF never reaches the disk
     with _private_copy(data) as src:
         _check_pages(src, s)
-        return _extract(src, s, on_page)
+        return _extract(src, s, on_page) if stop is None else _extract(src, s, on_page, stop)
 
 
-def _extract(src: Path, s: Settings, on_page: Callable[[int, int], None] | None) -> Extraction:
+def _extract(src: Path, s: Settings, on_page: Callable[[int, int], None] | None,
+             stop: threading.Event | None = None) -> Extraction:
     if not s.isolate_extraction:
+        if stop is not None:
+            on_page = _stoppable(on_page, stop)
         return extract(src, on_page, max_pages=s.max_pages, max_chars=s.max_chars)
-    return _extract_in_worker(src, s, on_page)
+    return _extract_in_worker(src, s, on_page, stop)
+
+
+def _stoppable(on_page: Callable[[int, int], None] | None, stop: threading.Event) -> Callable[[int, int], None]:
+    """`on_page` for an in-process extraction that ends at the next page once `stop` is set."""
+    def page(n: int, total: int) -> None:
+        if stop.is_set():
+            raise ExtractionStopped("the extraction was stopped")
+        if on_page:
+            on_page(n, total)
+
+    return page
 
 
 def _worker_argv() -> list[str]:
@@ -192,7 +216,8 @@ def _worker_env() -> dict[str, str]:
     return env
 
 
-def _extract_in_worker(src: Path, s: Settings, on_page: Callable[[int, int], None] | None) -> Extraction:
+def _extract_in_worker(src: Path, s: Settings, on_page: Callable[[int, int], None] | None,
+                       stop: threading.Event | None = None) -> Extraction:
     if not sys.executable:
         raise ExtractionFailed("no Python executable to run the extraction worker; set isolate_extraction=False")
     with tempfile.TemporaryDirectory(prefix="section-anything-") as tmp:
@@ -216,6 +241,8 @@ def _extract_in_worker(src: Path, s: Settings, on_page: Callable[[int, int], Non
         reached = (0, 0)  # the last page the worker reported, and the page count
         try:
             while True:
+                if stop is not None and stop.is_set():
+                    raise ExtractionStopped("the extraction was stopped")  # the worker is killed below
                 left = deadline - time.monotonic()
                 if left <= 0:
                     need = _timeout_needed(s.extract_timeout_seconds, *reached)
@@ -225,7 +252,7 @@ def _extract_in_worker(src: Path, s: Settings, on_page: Callable[[int, int], Non
                                      python=f"extract_timeout={need}")
                     )
                 try:
-                    line = messages.get(timeout=left)
+                    line = messages.get(timeout=left if stop is None else min(left, STOP_POLL_SECONDS))
                 except queue.Empty:
                     continue
                 if line is None:

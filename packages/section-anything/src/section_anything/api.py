@@ -30,7 +30,7 @@ import logging
 import math
 import os
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NotRequired
 
@@ -516,8 +516,12 @@ async def asection(
     progress: Progress | None = None,
     docling: DoclingDocument | Mapping[str, Any] | str | os.PathLike[str] | None = None,
     _usage: Usage | None = None,
+    _extract: Callable[..., Awaitable[Any]] | None = None,
 ) -> SectionTree:
-    """Async form of `section`."""
+    """Async form of `section`.
+
+    `_extract` (private, `section_many` with `workers`): runs the extraction step, ``await _extract(fn, *args,
+    **kwargs)``, in place of ``asyncio.to_thread``, so that a batch can bound how many run at once."""
     from section_anything import docling_input, pipeline
 
     s = _settings_for(settings, api_key=api_key, base_url=base_url, provider=provider, max_usd_per_doc=max_usd,
@@ -529,10 +533,11 @@ async def asection(
     report = progress or (lambda _f, _m: None)
 
     t0 = time.monotonic()
+    off_loop = asyncio.to_thread if _extract is None else _extract
     if docling_input.is_docling_document(pdf_path):
         if docling is not None:
             raise ConfigError("docling= gives hints for a PDF's own lines; the input is already a Docling document")
-        ext = await asyncio.to_thread(docling_input.extraction_from_docling, pdf_path)
+        ext = await off_loop(docling_input.extraction_from_docling, pdf_path)
         if len(ext.pages) > s.max_pages:
             raise too_many_pages(len(ext.pages), s.max_pages, later=("chars",))
         if len(ext.text) > s.max_chars:
@@ -540,14 +545,14 @@ async def asection(
         if not ext.text.strip():
             raise PdfError("the Docling document has no text")
     else:
-        ext = await asyncio.to_thread(
+        ext = await off_loop(
             extract_pdf, pdf_path, settings=s,
             on_page=lambda n, total: report(0.5 * n / total, f"Reading page {n} of {total}"),
         )
         if not ext.text.strip():
             raise PdfError("no text layer: the PDF needs OCR first (or pass Docling's output of it)")
         if docling is not None:
-            await asyncio.to_thread(docling_input.attach_hints, ext, docling)
+            await off_loop(docling_input.attach_hints, ext, docling)
 
     warnings = _extraction_warnings(ext)
     for warning in warnings:
