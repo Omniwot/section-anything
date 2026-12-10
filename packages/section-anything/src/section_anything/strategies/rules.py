@@ -771,6 +771,237 @@ def _plain_numbered(ext: Extraction) -> set[int]:
     return ext.derived("plain_numbered", make)
 
 
+# A single section label at a line's start, for `_typed_runs`: a roman number or a capital letter with its dot ("II.",
+# "A."), or an arabic number of one or two digits with or without one ("3.", "3").
+RUN_LABEL = re.compile(r"(?P<num>[IVXLC]{1,7}|[A-Z]|\d{1,2})(?P<dot>\.?)\s+(?=\S)")
+RUN_SMALL = 0.7  # pt under the body size: small type (small capitals are read as a smaller size)
+RUN_WORDS = 12
+RUN_APART = 3  # lines from one heading of a run to the next, at least
+RUN_STEP = 2  # a run's next number is one or two on (one heading of the run may be missed)
+RUN_SPREAD = 0.1  # share of the document's pages a run's headings span, at least
+RUN_SET_OFF = 1.4  # body sizes from the baseline of the line above, at least, unless the line opens a column or page
+RUN_AFTER_BODY = 0.6  # pt: the line after the title is set at the body size, within this
+RUN_WORDS_ONLY = re.compile(r"[^\W_]+")
+RUN_LETTER = re.compile(r"[^\W\d_]")
+# A running head's place (`_in_head_place`): lines of its type stand at its height at the top of this many other pages,
+# and of this share of the document's pages, at least. A book's running heads fill most of its pages in one place; a
+# paper opens three or four of its sections at the top of a page.
+RUN_HEAD_PAGES = 5
+RUN_HEAD_SHARE = 0.2
+
+
+def _run_key(text: str) -> str:
+    """A line's number and words, case and punctuation aside ("3. HINDSIGHT CRITICS" -> "3 hindsight critics")."""
+    return " ".join(RUN_WORDS_ONLY.findall(text.lower()))
+
+
+def _roman_value(num: str) -> int | None:
+    """The value of a roman number from I to XXXIX in its usual form ("IV", not "IIII"); None for any other text."""
+    m = re.fullmatch(r"(X{0,3})(IX|IV|V?I{0,3})", num)
+    if not num or m is None:
+        return None
+    ones = ("", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX").index(m.group(2))
+    return 10 * len(m.group(1)) + ones
+
+
+def _same_type(a: Line, b: Line) -> bool:
+    return abs(a.size - b.size) <= 0.3 and a.bold == b.bold and a.italic == b.italic
+
+
+def _stands_alone(ext: Extraction, ln: Line, skip: set[int], body: float) -> Line | None:
+    """The line after `ln`'s title when `ln` stands alone as a heading over body text (`_typed_runs`), else None: it
+    has its row to itself; its title runs on over at most two more lines in its type and does not end like a sentence;
+    the line after the title is on its page, set below it, in another type and at the body size (a footnote's or a
+    reference's next line is small type like it, a table's rows are, and a footnote at a column's foot is followed by
+    the top of the next column); and it is set off from the line above by more than a line of body text, unless it
+    opens a column or a page (a list item sits at the line pitch)."""
+    lines = ext.lines
+    for o in lines[max(0, ln.i - 8): ln.i + 9]:
+        if o is ln or o.page != ln.page or o.i in skip:
+            continue
+        if (min(o.y1, ln.y1) - max(o.y0, ln.y0) > 0.5 * min(o.y1 - o.y0, ln.y1 - ln.y0)
+                and max(o.x0 - ln.x1, ln.x0 - o.x1) < ln.size):
+            return None  # shares its row
+    block, after = [ln], None
+    for j in range(ln.i + 1, len(lines)):  # no slice: a long document can hold many such lines
+        nx = lines[j]
+        if nx.i in skip:
+            continue
+        if (nx.page == ln.page and _same_type(nx, ln) and 0 < block[-1].y0 - nx.y0 <= 1.6 * max(ln.size, 1.0)
+                and not RUN_LABEL.match(nx.text.strip())):
+            block.append(nx)
+            if len(block) > WRAPPED_MAX:
+                return None  # a paragraph in its type
+            continue
+        after = nx
+        break
+    last = block[-1]
+    if (re.search(r"[.,;:]$", last.text.rstrip()) or after is None or after.page != ln.page or _same_type(after, ln)
+            or after.y1 > last.y0 + 0.5 * last.size or abs(after.size - body) > RUN_AFTER_BODY):
+        return None
+    above = next((lines[k] for k in range(ln.i - 1, max(-1, ln.i - 6), -1) if k not in skip), None)
+    if above is None or above.page != ln.page or above.y0 - ln.y0 <= 0 or above.y0 - ln.y0 >= RUN_SET_OFF * body:
+        return after
+    return None
+
+
+def _ends_sentence(text: str) -> bool:
+    """`text` ends a sentence: its last mark, footnote marks and closing quotes or brackets aside, is ".", "!" or "?"."""
+    t = re.sub(r"[\d*†‡¹²³⁴⁵⁶⁷⁸⁹⁰]+$", "", text.rstrip()).rstrip(" \"'”’)]}»")
+    return t.endswith((".", "!", "?"))
+
+
+def _sentence_spans(ext: Extraction, ln: Line, after: Line, body: float) -> bool:
+    """A sentence runs on across `ln` from the page before (`_typed_runs`): the line after its title starts in lower
+    case, and the last line of running text before it (body size, regular weight, two words or more, not on its row:
+    footnotes, captions and page numbers aside) is on an earlier page and ends mid-sentence. A running head at the top
+    of a page stands there when the page breaks inside a sentence ("the importance of ..." under it); a heading never
+    does. Inside a page a heading stands in a sentence's way only where the reading order of columns, figures or
+    formulas puts it there, so the test asks for the page break."""
+    m = RUN_LETTER.search(after.text)
+    if m is None or m.start() > 3 or not m.group(0).islower():
+        return False
+    for k in range(ln.i - 1, max(-1, ln.i - 120), -1):
+        o = ext.lines[k]
+        if o.page < ln.page - 1:
+            return False
+        t = o.text.strip()
+        if abs(o.size - body) > 0.6 or o.bold or not RUN_LETTER.search(t) or len(t.split()) < 2:
+            continue
+        if o.page == ln.page and min(o.y1, ln.y1) - max(o.y0, ln.y0) > 0:
+            continue  # on its row
+        return o.page < ln.page and not _ends_sentence(o.text)
+    return False
+
+
+def _page_heads(ext: Extraction) -> dict[int, list[Line]]:
+    """Per page, the lines at its top: as high as its highest line with a letter or digit, within half their own size.
+    Every line counts: the furniture marks are not read (they also mark repeated body text)."""
+
+    def make(ext: Extraction) -> dict[int, list[Line]]:
+        pages = {p.n: p for p in ext.pages}
+        top: dict[int, float] = {}
+        for o in ext.lines:
+            if o.page in pages and re.search(r"[^\W_]", o.text):
+                y = o.y0 - pages[o.page].origin_y
+                top[o.page] = max(top.get(o.page, y), y)
+        out: dict[int, list[Line]] = defaultdict(list)
+        for o in ext.lines:
+            if o.page in pages:
+                y = o.y0 - pages[o.page].origin_y
+                if y >= top.get(o.page, y) - 0.5 * o.size:
+                    out[o.page].append(o)
+        return dict(out)
+
+    return ext.derived("page_heads", make)
+
+
+def _in_head_place(ext: Extraction, ln: Line) -> bool:
+    """`ln` stands where a running head stands (`_typed_runs`): at the top of its page (`_page_heads`), with lines of
+    its type (size within 0.3 pt, weight, slant) at its height (within 1 pt) at the top of `RUN_HEAD_PAGES` other pages
+    or more, and of a `RUN_HEAD_SHARE` of the document's pages at least."""
+    heads = _page_heads(ext)
+    if not any(o is ln for o in heads.get(ln.page, ())):
+        return False
+    origin = {p.n: p.origin_y for p in ext.pages}
+    y = ln.y0 - origin[ln.page]
+    others = {n for n, row in heads.items()
+              if n != ln.page and any(_same_type(o, ln) and abs(o.y0 - origin[n] - y) <= 1.0 for o in row)}
+    return len(others) >= RUN_HEAD_PAGES and len(others) >= RUN_HEAD_SHARE * len(ext.pages)
+
+
+def _typed_runs(ext: Extraction) -> set[int]:
+    """Numbered headings set in a type other than the body's, which the strict test for numbered lines leaves out
+    (research finding F293): a short line (at most 12 words, not ending like a sentence) that opens with a single
+    section label ("II.", "A.", "3." or "3") and a capitalised title, set small (0.7 pt or more under the body size:
+    small capitals), in italics, or bold under the body size; that stands alone over body text (`_stands_alone`); and
+    that continues a numbering run spread through the text. A run is a series of such lines with one label form (roman,
+    letter, arabic with or without its dot) and one type, in reading order, each number one or two on from the one
+    before and three lines or more after it. Runs of two or more count when their form and type hold three such lines
+    at least, spread over a tenth of the document's pages or more. Letters start again under each section ("A.", "B."),
+    so one form and type can hold several runs.
+
+    Numbered list items and steps run on, sit at the line pitch, or keep their run to one place; footnotes and
+    references are followed by more small type, or by the top of the next column; a run kept to a few pages of a long
+    document (an annex's own numbering, a list) is not the document's numbering; and a line whose number and title
+    another line prints 1 pt larger or more (`RUNNING_HEAD_SMALLER`) is a running head copying that heading.
+
+    A book's running head prints a section's label and title on one line in small or italic type at the top of a
+    page, and copies no larger line when the heading itself is split ("B." beside "Second Topic") or longer (research
+    finding F302). Three more checks keep such lines out, none of them reading the furniture marks: a line across
+    which a sentence runs on from the page before (`_sentence_spans`) is no heading; a line whose number and title are
+    printed on two pages or more repeats like a running head and joins no run; and neither does a line that stands
+    where a running head stands (`_in_head_place`)."""
+
+    def make(ext: Extraction) -> set[int]:
+        body = ext.body_size()
+        skip = furniture_of(ext) | toc_of(ext).lines
+        found: list[tuple[Line, str, int]] = []  # (line, label form, number)
+        for ln in ext.lines:
+            text = ln.text.strip()
+            m = RUN_LABEL.match(text)
+            if m is None or ln.i in skip or ln.size >= body + 0.8:
+                continue
+            if not (ln.size <= body - RUN_SMALL or ln.italic or (ln.bold and ln.size < body - 0.3)):
+                continue
+            title = text[m.end():]
+            if (not (title[:1].isupper() or title[:1].isdigit()) or len(text.split()) > RUN_WORDS
+                    or re.search(r"[.,;:]$", text)):
+                continue
+            num, dot = m.group("num"), m.group("dot")
+            forms = []
+            if num.isdigit():
+                forms.append(("arabic" + dot, int(num)))
+            elif dot:
+                if (value := _roman_value(num)) is not None:
+                    forms.append(("roman", value))
+                if len(num) == 1:
+                    forms.append(("letter", ord(num) - ord("A") + 1))
+            after = _stands_alone(ext, ln, skip, body) if forms else None
+            if after is None or _sentence_spans(ext, ln, after, body):
+                continue
+            found += [(ln, form, value) for form, value in forms]
+        if not found:
+            return set()
+        # A line whose number and title (case and punctuation aside) another line prints 1 pt larger or more is a copy
+        # of that heading: a running head ("3. HINDSIGHT CRITICS" in small capitals over the pages of "3 Hindsight
+        # Critics"). A line whose number and title are printed on two pages or more (any line, any type) repeats like
+        # a running head.
+        keys = {ln.i: _run_key(ln.text) for ln, _, _ in found}
+        wanted = set(keys.values())
+        largest: dict[str, float] = {}
+        printed_on: dict[str, set[int]] = defaultdict(set)
+        for o in ext.lines:
+            if (k := _run_key(o.text)) in wanted:
+                printed_on[k].add(o.page)
+                if o.i not in skip:
+                    largest[k] = max(largest.get(k, 0.0), o.size)
+        head_place = {ln.i: _in_head_place(ext, ln) for ln, _, _ in found}
+        groups: dict[tuple[str, float, bool, bool], list[tuple[int, int]]] = defaultdict(list)
+        for ln, form, value in found:
+            k = keys[ln.i]
+            if largest.get(k, 0.0) < ln.size + RUNNING_HEAD_SMALLER and len(printed_on[k]) < 2 and not head_place[ln.i]:
+                groups[(form, round(ln.size * 2) / 2, ln.bold, ln.italic)].append((ln.i, value))
+        out: set[int] = set()
+        for members in groups.values():
+            members.sort()
+            runs, cur = [], [members[0]]
+            for i, value in members[1:]:
+                if 1 <= value - cur[-1][1] <= RUN_STEP and i - cur[-1][0] >= RUN_APART:
+                    cur.append((i, value))
+                else:
+                    runs.append(cur)
+                    cur = [(i, value)]
+            runs.append(cur)
+            kept = [i for run in runs if len(run) >= 2 for i, _ in run]
+            pages = [ext.lines[i].page for i in kept]
+            if len(kept) >= 3 and max(pages) - min(pages) + 1 >= RUN_SPREAD * len(ext.pages):
+                out |= set(kept)
+        return out
+
+    return ext.derived("typed_runs", make)
+
+
 def _number_key(text: str) -> str:
     """The multi-level section number that opens `text` ("4.12", "4.12.", "§ 4.12 Calibration ..."), without the
     section sign and the closing dot, or "" when there is none."""
@@ -785,8 +1016,11 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
 
     Strict mode also drops what our test corpus showed to be noise: numbered
     lines in body type ("1. Describe…", "a. E6 activates p53") unless the
-    number is multi-level or keyword-led ("2.3", "Chapter 4"); repeated
-    callout labels; and bold terms that run on into a paragraph.
+    number is multi-level or keyword-led ("2.3", "Chapter 4"), or the line is
+    one of a run of numbered headings in small, italic or under-size bold type
+    ("II. RELATED WORK" in small capitals, "A. Datasets" in italics;
+    `_typed_runs`); repeated callout labels; and bold terms that run on into a
+    paragraph.
 
     With Docling hints (`docling_input`), lines Docling labels as headings are candidates whatever
     their style, and strict mode drops lines it labels as body text, list items, captions or code,
@@ -813,7 +1047,9 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
     furniture = furniture_of(ext)
     toc = toc_of(ext).lines
     labels = set() if loose else _labels(ext, body)
-    plain = set() if loose else _plain_numbered(ext)  # a plain-type document's top-level numbered headings
+    # Numbered lines taken for their number although it is a single one: a plain-type document's top-level headings, and
+    # runs of headings set in small, italic or under-size bold type (`_typed_runs`).
+    plain = set() if loose else _plain_numbered(ext) | _typed_runs(ext)
     plain_doc = not loose and _plain_type(ext)
     hints = hints_of(ext)
     bump = 0.4 if loose else 0.8

@@ -3,6 +3,21 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Changed
+
+- `free` mode: a numbered heading set in small capitals, in italics or in bold under the body size ("II. RELATED
+  WORK" at 8 pt under a 10 pt body, "A. Datasets" in italics) is now a section when it stands alone over body text
+  and continues a numbering run spread through the text (`rules._typed_runs`). A line that a book's running head can
+  be is left out: a copy of a larger heading, a line whose number and title are printed on two pages or more, a line
+  at the top of a page where lines of its type stand at its height on many pages, and a line across which a sentence
+  runs on from the page before. General signals only (type size, slant, weight, numbering, position, repetition); the
+  extraction's furniture marks are not read. On the development sets (research findings F293 and F302): arXiv papers
+  n 1,555 heading-tree TEDS 71.602 -> 72.911 (+1.309, 95% interval +1.016 to +1.618; 109 papers higher, 2 lower);
+  READoc arXiv n 905 73.083 -> 73.748; the multi-genre test split and READoc READMEs unchanged. Of the long PDFs, one
+  changes: a survey paper in set B, run without its bookmarks, gains 28 real section headings.
+
 ## 0.1.18 (2026-12-06)
 
 `free` mode (no model) only. Two changes: many more PDFs' bookmarks can be used, and the author and date lines
