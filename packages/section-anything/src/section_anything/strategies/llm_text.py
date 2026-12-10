@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 
 from pydantic import BaseModel, Field, field_validator
 
-from section_anything.config import BROWSER_PREFIX, LOCAL_PREFIX, Settings
+from section_anything.config import ANTHROPIC_BASE_URL, BROWSER_PREFIX, LOCAL_PREFIX, OPENAI_BASE_URL, Settings
 from section_anything.errors import CostCapExceeded, LlmCallFailed
 from section_anything.extract import Extraction, Line
 from section_anything.llm import (
@@ -282,29 +282,15 @@ def _previous_record(window: int, a: int, b: int, source: str, prev: list[RawSec
             **{k: shown(v) if isinstance(v, list) else v for k, v in extra.items()}}
 
 
-# ── Windows read at the same time (private switch `LlmTextStrategy._parallel_windows`) ──────────────
+# ── Windows 2 to n read at the same time (`parallel_windows`, off by default) ───────────────────────
 
 # A call may make this many paid attempts (`structured`'s default `attempts`; a request turned away with 429, 503
 # or 529 is not billed and does not count).
 CALL_ATTEMPTS = 2
 
 
-def _free_previous(ext: Extraction, free: list[dict], windows: list[tuple[int, int]]) -> list[RawSection]:
-    """Free's sections as PREVIOUS SECTIONS entries, in document order: Free's start lines and levels, with number
-    and title read from the line exactly as a model's section is read (`_proposals`, one call per window as the
-    model's answers are), so that where Free and the model list the same starts at the same levels, the block is
-    the one the windows read in series would get. The front matter is not a section start."""
-    starts = sorted({s["first_line"]: max(1, min(8, s["level"])) for s in free
-                     if "front_matter" not in s["flags"] and s.get("first_line") is not None}.items())
-    out: list[RawSection] = []
-    for a, b in windows:
-        out += _proposals(ext, [TextSection(start_line=i, level=lv, title_from_text=True, title="")
-                                for i, lv in starts if a <= i < b])
-    return out
-
-
 def _scheme_previous(found: list[RawSection], limit: int = 8) -> list[RawSection]:
-    """PREVIOUS SECTIONS for windows read after window 1 (second design): from window 1's accepted sections, the latest
+    """PREVIOUS SECTIONS for windows 2 to n read at the same time: from window 1's accepted sections, the latest
     section at each level used, then the most recent others, up to `limit`, in document order. So every level of the
     model's own scheme in window 1 is shown with an example of the heading it gave that level."""
     latest = {s.level: i for i, s in enumerate(found)}
@@ -333,6 +319,13 @@ def _gate_chars(text: str, cpt: float) -> float:
     characters, that is as a whole token."""
     wide = len(text) - len(text.encode("ascii", "ignore"))
     return len(text) + wide * (cpt - 1)
+
+
+def _custom_endpoint(ctx: Context) -> bool:
+    """Whether the run's model is reached through a `base_url` other than OpenAI's or Anthropic's own API (a gateway
+    or a self-hosted server, which often answers one request at a time: windows sent together would queue there and
+    use up their own deadlines). As the sample-tuning and batch checks decide it."""
+    return (ctx.settings or Settings()).base_url_for(ctx.model).rstrip("/") not in (OPENAI_BASE_URL, ANTHROPIC_BASE_URL)
 
 
 def _call_hold(ctx: Context, prompt: str) -> float:
@@ -503,14 +496,11 @@ class LlmTextStrategy(Strategy):
     # and while the cap could not pay for both calls at their full output limit.
     overlap = True
 
-    # Private switch, not a setting and off by default (a paid test decides whether it ships). True: every window
-    # at the same time, each window's PREVIOUS SECTIONS taken from Free's sections before it (first design; failed
-    # its paid test on level agreement, kept reachable for comparison). "first": window 1 read alone, as without the
-    # switch, then windows 2 to n at the same time, each with PREVIOUS SECTIONS chosen from window 1's accepted
-    # sections to show the model's level scheme (`_scheme_previous`; second design). Both: at most
-    # `_windows_in_flight` calls at once (`_run_parallel`). Local and browser models, documents of one window (and,
-    # with "first", of two) are read as without the switch.
-    _parallel_windows: bool | str = False
+    # With `ctx.parallel_windows` (`section(parallel_windows=True)`, off by default): window 1 read alone, as in
+    # series, then windows 2 to n at the same time, each with PREVIOUS SECTIONS chosen from window 1's accepted
+    # sections to show the model's level scheme (`_scheme_previous`), at most `_windows_in_flight` calls at once
+    # (`_run_parallel`). Read in series anyway: local and browser models, a custom `base_url`, documents of one or
+    # two windows (`run`).
     _windows_in_flight = 8
 
     async def run(self, ext: Extraction, ctx: Context) -> list[RawSection]:
@@ -520,9 +510,8 @@ class LlmTextStrategy(Strategy):
         small = ctx.model.startswith((BROWSER_PREFIX, LOCAL_PREFIX))
         windows = _windows(ext, rows, 30_000 if small else self.window_chars)
         sig = _signals(ext) if (ctx.settings or Settings()).coverage_retry else None
-        first = self._parallel_windows == "first"
-        if self._parallel_windows and not small and len(windows) > (2 if first else 1):
-            return await self._run_parallel(ext, ctx, rows, windows, sig, first=first)
+        if ctx.parallel_windows and not small and not _custom_endpoint(ctx) and len(windows) > 2:
+            return await self._run_parallel(ext, ctx, rows, windows, sig)
         found: list[RawSection] = []
         given: dict[tuple[int, int], list[RawSection]] = {}  # the PREVIOUS SECTIONS of each window's last prompt
         ahead: _Ahead | None = None
@@ -599,17 +588,18 @@ class LlmTextStrategy(Strategy):
         return found
 
     async def _run_parallel(self, ext: Extraction, ctx: Context, rows: list[str], windows: list[tuple[int, int]],
-                            sig: _Signals | None, *, first: bool = False) -> list[RawSection]:
-        """Every window read at the same time, one task per window, at most `_windows_in_flight` calls at once
-        within the cost cap (`_Gate`). A window's PREVIOUS SECTIONS are the last 8 of Free's sections that start
-        before it (`_free_previous`; Free is computed here, once, and keep_strong reuses it through `ctx.free`).
-        With `first`, window 1 is read alone first, with the prompts the serial path sends it (its halves, if it is
-        cut off, get the sections accepted before them, as in series), and only once its answer is accepted are
-        windows 2 to n started, each with PREVIOUS SECTIONS chosen from window 1's accepted sections
-        (`_scheme_previous`); Free is not computed here (keep_strong computes it after the windows, as in series).
+                            sig: _Signals | None) -> list[RawSection]:
+        """Window 1 read alone, then windows 2 to n at the same time, one task per window, at most
+        `_windows_in_flight` calls at once within the cost cap (`_Gate`). Window 1 gets the prompts the serial path
+        sends it, with one exception: its coverage re-read is not joined by window 2's first reading (the serial
+        path's read-ahead), so when window 1 is cut off into halves and its first half's re-read answer is kept, the
+        second half's PREVIOUS SECTIONS come from that kept answer, where the serial path, when it reads the second
+        half beside the re-read, takes them from the first half's first answer. Only once window 1's answer is accepted
+        are windows 2 to n started, each with the same PREVIOUS SECTIONS, chosen from window 1's accepted sections
+        (`_scheme_previous`). Free is not computed here (keep_strong computes it after the windows, as in series).
         Each task makes the window's first reading, its coverage check and re-read, and the cut-off path (retried
-        once at the same limit inside `structured`, then the window read as two halves, each half with Free's
-        sections before it) as the serial path does. Answers are joined in window order, so the result does not
+        once at the same limit inside `structured`, then the window read as two halves, each half with window 1's
+        sections as above) as the serial path does. Answers are joined in window order, so the result does not
         depend on which call finishes first; coverage notes, window splits and `cost_by_step` are put in window
         order too. If a window fails, the windows after it are stopped at once (their calls cancelled; their
         cleanup is waited for at most `CLEANUP_S` seconds), the windows before it are waited for, and the error of
@@ -618,16 +608,7 @@ class LlmTextStrategy(Strategy):
         cancels every window and waits for their cleanup in the same bounded way; a further cancel is raised at
         once."""
         n = len(windows)
-        given: list[RawSection] = []
-        if not first:
-            if ctx.free is not None:
-                free = await ctx.free()
-            else:  # the strategy run on its own, outside `pipeline.run`
-                from section_anything.pipeline import free_sections  # the pipeline imports this module
-
-                free = await free_sections(ext, ctx.settings, internal=True)
-            given = _free_previous(ext, free, windows)
-        scheme: list[RawSection] = []  # with `first`: the PREVIOUS SECTIONS of windows 2 to n, from window 1
+        scheme: list[RawSection] = []  # the PREVIOUS SECTIONS of windows 2 to n, from window 1
         system = _system(TEXT_SYSTEM, ctx.settings)
         gate = _Gate(max(1, self._windows_in_flight), ctx.usage, ctx.cost_cap_usd)
         left: dict[int, list[tuple[int, int]]] = {k: [w] for k, w in enumerate(windows)}  # parts not yet kept
@@ -636,9 +617,7 @@ class LlmTextStrategy(Strategy):
         steps_before = set(ctx.usage.by_step)
 
         def user_for(k: int, a: int, b: int) -> tuple[str, list[RawSection]]:
-            if not first:
-                prev = [p for p in given if p.start_line < a]
-            elif k == 0:  # window 1 (or its later half): the sections accepted before it, as in series
+            if k == 0:  # window 1 (or its later half): the sections accepted before it, as in series
                 prev = [p for part in per[0]["parts"] for p in part[3]]
             else:
                 prev = scheme
@@ -737,15 +716,11 @@ class LlmTextStrategy(Strategy):
 
         try:
             try:
-                if first:
-                    start(range(1))  # window 1 alone; the others start only once its answer is accepted
-                    await drain()
-                    if first_failed() is None:
-                        scheme[:] = _scheme_previous([p for part in per[0]["parts"] for p in part[3]])
-                        start(range(1, n))
-                        await drain()
-                else:
-                    start(range(n))
+                start(range(1))  # window 1 alone; the others start only once its answer is accepted
+                await drain()
+                if first_failed() is None:
+                    scheme[:] = _scheme_previous([p for part in per[0]["parts"] for p in part[3]])
+                    start(range(1, n))
                     await drain()
             except BaseException:  # the caller was cancelled: stop every window and let each clean up, bounded
                 for t in tasks:
@@ -766,7 +741,7 @@ class LlmTextStrategy(Strategy):
         for k in range(n):
             for a, b, prev, proposals in per[k]["parts"]:
                 ctx.usage.window_previous.append(_previous_record(
-                    k + 1, a, b, "free" if not first else "model" if k == 0 else "window 1", prev,
+                    k + 1, a, b, "model" if k == 0 else "window 1", prev,
                     model_previous=found, in_flight_peak=gate.peak, alone=gate.alone))
                 found += proposals
         ctx.progress(1.0, f"{len(found)} sections proposed")

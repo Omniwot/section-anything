@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from section_anything.config import Settings
@@ -33,10 +33,9 @@ class Context:
     cost_cap_usd: float
     progress: Callable[[float, str], None] = field(default=lambda _f, _m: None)
     settings: Settings | None = None  # None: Settings() from the environment
-    # Free's sections of the document in their internal form (`pipeline.free_sections(..., internal=True)`),
-    # computed at most once per run: Standard's windows read at the same time take PREVIOUS SECTIONS from them,
-    # and keep_strong reuses the same list. None outside `pipeline.run`.
-    free: Callable[[], Awaitable[list[dict]]] | None = None
+    # Standard only: read windows 2 to n at the same time once window 1 is read (`section(parallel_windows=True)`;
+    # `LlmTextStrategy.run` says when it reads in series anyway). Off by default.
+    parallel_windows: bool = False
 
 
 @dataclass

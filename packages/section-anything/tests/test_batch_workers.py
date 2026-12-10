@@ -680,6 +680,49 @@ def test_ignored_workers_are_reported_once_as_a_warning(docs, quick_extract, mon
     assert "max_usd_total is set" in said[0][1] and "custom base_url" in said[1][1]
 
 
+def test_parallel_windows_with_workers_reads_each_document_s_windows_in_series(docs, quick_extract, monkeypatch,
+                                                                              caplog):
+    """Documents and windows read at the same time have not been measured together: with `workers` above 1 every
+    document runs with `parallel_windows` off, and one warning says so; with `workers` 1 the option reaches each
+    document as given."""
+    from section_anything import pipeline
+
+    install(monkeypatch, Tracking())
+    seen: list[bool] = []
+    real = pipeline.run
+
+    async def spy(*a, **k):
+        seen.append(k.get("parallel_windows", False))
+        return await real(*a, **k)
+
+    monkeypatch.setattr(pipeline, "run", spy)
+
+    def said() -> list[tuple[str, str]]:
+        return [(r.levelname, r.getMessage()) for r in caplog.records
+                if r.name == "section_anything.batch" and "parallel_windows" in r.getMessage()]
+
+    list(section_many(docs, "standard", api_key="sk-test", workers=4, parallel_windows=True))
+    assert seen == [False] * len(docs)
+    assert said() == [("WARNING", "parallel_windows: each document's windows are read one after another, because "
+                                  "workers=4 reads several documents at once")]
+
+    async def collect():
+        return [r async for r in asection_many(docs, "standard", api_key="sk-test", workers=2, parallel_windows=True)]
+
+    seen.clear()
+    caplog.clear()
+    asyncio.run(collect())
+    assert seen == [False] * len(docs) and len(said()) == 1
+    for kw in ({}, {"workers": 1}):
+        seen.clear()
+        caplog.clear()
+        list(section_many(docs, "standard", api_key="sk-test", parallel_windows=True, **kw))
+        assert seen == [True] * len(docs) and said() == []
+    seen.clear()
+    list(section_many(docs, "standard", api_key="sk-test", workers=4))  # option not given: nothing to say
+    assert seen == [False] * len(docs) and said() == []
+
+
 def _outcome_in_a_thread(fn, wait_s: float = 5.0):
     box: dict = {}
 

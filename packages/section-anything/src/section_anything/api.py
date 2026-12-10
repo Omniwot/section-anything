@@ -515,6 +515,7 @@ async def asection(
     extract_timeout: float | None = None,
     progress: Progress | None = None,
     docling: DoclingDocument | Mapping[str, Any] | str | os.PathLike[str] | None = None,
+    parallel_windows: bool = False,
     _usage: Usage | None = None,
     _extract: Callable[..., Awaitable[Any]] | None = None,
 ) -> SectionTree:
@@ -524,6 +525,8 @@ async def asection(
     **kwargs)``, in place of ``asyncio.to_thread``, so that a batch can bound how many run at once."""
     from section_anything import docling_input, pipeline
 
+    if not isinstance(parallel_windows, bool):
+        raise ConfigError(f"parallel_windows must be True or False, not {parallel_windows!r}")
     s = _settings_for(settings, api_key=api_key, base_url=base_url, provider=provider, max_usd_per_doc=max_usd,
                       prices=prices, over_budget=over_budget, max_pages=max_pages, max_mb=max_mb,
                       max_chars=max_chars, extract_timeout_seconds=extract_timeout)
@@ -594,8 +597,10 @@ async def asection(
             report(0.5 + 0.5 * f, msg)
 
         try:
+            # Passed only when on, so that without it the call is exactly as before.
+            on = {"parallel_windows": True} if parallel_windows else {}
             _raw, resolved, metrics = await pipeline.run(
-                ext, strategy.id, model or "", cap, stage, usage=usage, settings=s)
+                ext, strategy.id, model or "", cap, stage, usage=usage, settings=s, **on)
         except CostCapExceeded as exc:
             if s.over_budget == "fail" or DOWNGRADE[mode] is None:
                 raise
@@ -678,6 +683,20 @@ def section(
     `max_pages`, `max_chars` (characters of text) and `extract_timeout` (seconds), which are checked
     in that order and whose refusals say how to raise them, `progress` (callback(fraction, message))
     and `settings` (a `Settings` object).
+
+    `parallel_windows` (default False: off) applies to `standard`, which reads a long document in
+    windows of about 120,000 characters, one after another, each with the sections found before
+    it. With True, window 1 is read alone first, then windows 2 to the last are read at the same
+    time, each told the sections of window 1 (one per heading level, then the most recent), so a
+    long document takes less time. It applies only to documents of three or more windows read by
+    a hosted model; the windows are read in series anyway with a local or browser model, a custom
+    `base_url`, and in `section_many` with `workers` above 1. While the windows are read together
+    they share the per-document cap: a window waits while the cap could not pay for it at its full
+    output beside the ones already running, so under a tight cap the windows go one at a time.
+    The answers are joined in document order. If a window fails, the windows after it are stopped,
+    and calls already sent may be billed. It has been measured on one model only (Claude Haiku
+    5.5, on long documents): faster, with no change detected in the sections found; other models
+    may differ.
     """
     coro = asection(pdf_path, mode, **opts)
     try:

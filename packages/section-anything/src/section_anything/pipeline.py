@@ -233,22 +233,16 @@ async def run(
     progress: Callable[[float, str], None] | None = None,
     usage: Usage | None = None,
     settings: Settings | None = None,
+    parallel_windows: bool = False,
 ) -> tuple[list[RawSection], list[dict], dict]:
     """Returns the strategy's raw proposals (kept for replay), the resolved
-    sections and the run metrics. `cost_cap_usd` bounds this run's model spend."""
+    sections and the run metrics. `cost_cap_usd` bounds this run's model spend. `parallel_windows`: see
+    `section` (Standard only)."""
     strategy = BY_ID[strategy_id]
     usage = usage or Usage()
     t0 = time.monotonic()
-    free_once: list[list[dict]] = []
-
-    async def free() -> list[dict]:
-        """Free's sections, computed on first use (by Standard's windows read at the same time, or by keep_strong)."""
-        if not free_once:
-            free_once.append(await free_sections(ext, settings, internal=True))
-        return free_once[0]
-
     ctx = Context(model=model, usage=usage, cost_cap_usd=cost_cap_usd,
-                  progress=progress or (lambda _f, _m: None), settings=settings, free=free)
+                  progress=progress or (lambda _f, _m: None), settings=settings, parallel_windows=parallel_windows)
     raw = await strategy.run(ext, ctx)
     s = settings or Settings()
     loc, contents = Locator(ext.text), strategy.contents(ext)
@@ -265,7 +259,7 @@ async def run(
     how = s.keep_strong
     if strategy.uses_llm and how != "off":
         # Strong Free headings the model left out are put back, or asked about once (`keep`).
-        added = await keep.put_back(await free(), sections, ext, ctx, how, strategy.effort)
+        added = await keep.put_back(await free_sections(ext, settings, internal=True), sections, ext, ctx, how, strategy.effort)
         if added:
             raw = raw + added
             checked = {k: extra[k] for k in ("contents_check",) if k in extra}

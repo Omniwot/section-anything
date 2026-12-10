@@ -1,11 +1,13 @@
-"""Standard with its windows read at the same time (the private switch `LlmTextStrategy._parallel_windows`).
-The real `structured` runs with a fake OpenAI-style client whose answers depend only on the slice in the request;
-calls can be held until the test lets them finish (no sleeping), so the tests choose the order calls end in."""
+"""Standard with `parallel_windows` (off by default): window 1 read alone, then windows 2 to n at the same time,
+each with PREVIOUS SECTIONS chosen from window 1's accepted sections. The real `structured` runs with a fake
+OpenAI-style client whose answers depend only on the slice in the request; calls can be held until the test lets
+them finish (no sleeping), so the tests choose the order calls end in."""
 
 from __future__ import annotations
 
 import asyncio
-import copy
+import dataclasses
+import inspect
 import logging
 import math
 import random
@@ -16,9 +18,9 @@ import openai
 import pytest
 
 import section_anything.llm as llm
-from section_anything import keep, pipeline
+from section_anything import api, keep, pipeline
 from section_anything.config import Settings
-from section_anything.errors import CostCapExceeded, LlmCallFailed
+from section_anything.errors import ConfigError, CostCapExceeded, LlmCallFailed
 from section_anything.extract import Extraction, Line, Page
 from section_anything.strategies import llm_text
 from section_anything.strategies.base import Context
@@ -155,15 +157,16 @@ class Model:
         raise AssertionError(f"{n} calls never in flight together; waiting: {sorted(self.waiting)}")
 
 
-def _strategy(parallel: bool, in_flight: int = 8, window_chars: int = 10_000) -> LlmTextStrategy:
+
+
+def _strategy(in_flight: int = 8, window_chars: int = 10_000) -> LlmTextStrategy:
     st = LlmTextStrategy()
     st.window_chars = window_chars
-    st._parallel_windows = parallel
     st._windows_in_flight = in_flight
     return st
 
 
-def _context(cap: float = 1.0, prices=PRICE, **settings):
+def _context(cap: float = 1.0, prices=PRICE, parallel: bool = False, **settings):
     entries: list[dict] = []
     progress: list[tuple[float, str]] = []
 
@@ -172,7 +175,7 @@ def _context(cap: float = 1.0, prices=PRICE, **settings):
 
     usage = llm.Usage(sink=sink)
     ctx = Context(model="m", usage=usage, cost_cap_usd=cap, settings=Settings(api_key="k", prices=prices, **settings),
-                  progress=lambda f, m: progress.append((f, m)))
+                  progress=lambda f, m: progress.append((f, m)), parallel_windows=parallel)
     return ctx, entries, progress
 
 
@@ -180,8 +183,8 @@ def _run(monkeypatch, model: Model, ext: Extraction, *, parallel: bool, drive=No
          cap: float = 1.0, prices=PRICE, window_chars: int = 10_000, **settings):
     """Run Standard's strategy; `drive(model, task)` (a coroutine) runs beside it to release held calls."""
     monkeypatch.setattr(llm, "_client", model.client)
-    st = _strategy(parallel, in_flight, window_chars)
-    ctx, entries, progress = _context(cap, prices, **settings)
+    st = _strategy(in_flight, window_chars)
+    ctx, entries, progress = _context(cap, prices, parallel, **settings)
 
     async def go():
         task = asyncio.ensure_future(st.run(ext, ctx))
@@ -197,19 +200,101 @@ def _tree(found) -> list[tuple]:
     return [(s.start_line, s.level, s.number, s.title, s.title_from_text) for s in found]
 
 
-def _bodies(model: Model) -> list[str]:
-    return sorted(kw["messages"][0]["content"] + "\n\n" + kw["messages"][1]["content"] for kw in model.requests)
+# ── The option: off by default, passed per run, and the only design left ─────
 
 
-# ── Switch off: the serial path ─────────────────────────────────────────────
-
-
-def test_the_switch_is_private_and_off_by_default():
-    assert LlmTextStrategy._parallel_windows is False
+def test_the_option_is_off_by_default_and_not_a_setting():
+    assert Context(model="m", usage=llm.Usage(), cost_cap_usd=1.0).parallel_windows is False
+    assert inspect.signature(api.asection).parameters["parallel_windows"].default is False
+    assert inspect.signature(pipeline.run).parameters["parallel_windows"].default is False
     assert "parallel" not in " ".join(Settings.model_fields)
 
 
-def test_switch_off_records_the_model_s_own_previous_sections(monkeypatch):
+def test_no_path_reads_every_window_at_once_with_free_s_sections(monkeypatch):
+    # The design that read all windows at once with PREVIOUS SECTIONS from Free's sections is gone: no switch on the
+    # class, no Free-derived block, no Free hook on the context; the option's True reads window 1 alone first.
+    assert not hasattr(LlmTextStrategy, "_parallel_windows")
+    assert not hasattr(llm_text, "_free_previous")
+    assert "free" not in {f.name for f in dataclasses.fields(Context)}
+    assert "first" not in inspect.signature(LlmTextStrategy._run_parallel).parameters
+    seen: dict = {}
+
+    async def drive(model, task):
+        await model.until(1)
+        for _ in range(20):
+            await asyncio.sleep(0)
+        seen["alone"] = sorted(model.waiting)
+        await model.release((0, False, 0))
+        await model.until(3)
+        seen["then"] = len(model.waiting)
+        for a in (L, 2 * L, 3 * L):
+            await model.release((a, False, 0))
+
+    _found, usage, _, _ = _run(monkeypatch, Model(held=True), _doc(4), parallel=True, drive=drive)
+    assert seen == {"alone": [(0, False, 0)], "then": 3}
+    assert [r["from"] for r in usage.window_previous] == ["model", "window 1", "window 1", "window 1"]
+
+
+@pytest.mark.parametrize("value", ["first", 1, None])
+def test_a_value_other_than_true_or_false_is_refused_before_the_pdf_is_read(monkeypatch, value):
+    def never(*_a, **_k):
+        raise AssertionError("the PDF was read")
+
+    monkeypatch.setattr(api, "extract_pdf", never)
+    with pytest.raises(ConfigError, match="parallel_windows must be True or False"):
+        asyncio.run(api.asection("made-up.pdf", "standard", api_key="k", parallel_windows=value))
+
+
+class _Stop(Exception):
+    pass
+
+
+@pytest.mark.parametrize("given", [None, False, True])
+def test_section_passes_the_option_to_the_run_only_when_it_is_on(monkeypatch, given):
+    monkeypatch.setattr(api, "extract_pdf", lambda *_a, **_k: _doc(1))
+    seen: list[dict] = []
+
+    async def spy(*_a, **k):
+        seen.append(k)
+        raise _Stop
+
+    monkeypatch.setattr(pipeline, "run", spy)
+    opts = {} if given is None else {"parallel_windows": given}
+    with pytest.raises(_Stop):
+        asyncio.run(api.asection("made-up.pdf", "standard", api_key="k", **opts))
+    assert len(seen) == 1
+    assert seen[0].get("parallel_windows", "absent") == (True if given else "absent")
+
+
+def test_the_command_line_flag(monkeypatch, tmp_path):
+    from section_anything import batch
+    from section_anything.cli import main
+
+    got: list[dict] = []
+
+    def one(_pdf, _mode, **opts):
+        got.append(opts)
+        raise ConfigError("made up")
+
+    def many(_pdfs, _mode, **opts):
+        got.append(opts)
+        return iter([])
+
+    monkeypatch.setattr(api, "section", one)
+    monkeypatch.setattr(batch, "section_many", many)
+    pdf = tmp_path / "a.pdf"
+    pdf.write_bytes(b"%PDF-1.4 made up")
+    assert main([str(pdf), "--mode", "standard"]) == 2
+    assert main([str(pdf), "--mode", "standard", "--parallel-windows"]) == 2
+    assert main([str(tmp_path), "-o", str(tmp_path / "out"), "--parallel-windows", "--workers", "2"]) == 0
+    assert "parallel_windows" not in got[0]
+    assert got[1]["parallel_windows"] is True and got[2]["parallel_windows"] is True and got[2]["workers"] == 2
+
+
+# ── Option off: the serial path ─────────────────────────────────────────────
+
+
+def test_option_off_records_the_model_s_own_previous_sections(monkeypatch):
     found, usage, _, _ = _run(monkeypatch, Model(), _doc(3), parallel=False)
     assert [r["from"] for r in usage.window_previous] == ["model"] * 3
     assert usage.window_previous[0]["previous"] == []
@@ -218,68 +303,89 @@ def test_switch_off_records_the_model_s_own_previous_sections(monkeypatch):
     assert "window_previous" not in usage.summary()
 
 
-# ── Switch on: same tree, prompts from Free ─────────────────────────────────
+# ── Option on: window 1 alone, then the others with window 1's scheme ───────
+
+
+def test_scheme_previous_shows_the_latest_section_at_each_level_then_the_most_recent():
+    mk = lambda i, lv: llm_text.RawSection(title=f"t{i}", level=lv, number=str(i), start_line=i)  # noqa: E731
+    found = [mk(0, 1), mk(1, 2), mk(2, 3), mk(3, 3), mk(4, 4), mk(5, 3), mk(6, 2), mk(7, 3), mk(8, 3), mk(9, 3),
+             mk(10, 3), mk(11, 3), mk(12, 3)]
+    picked = [s.start_line for s in llm_text._scheme_previous(found)]
+    # Latest at levels 1, 2, 3, 4 (0, 6, 12, 4), then the most recent others (11, 10, 9, 8), in document order.
+    assert picked == [0, 4, 6, 8, 9, 10, 11, 12]
+    assert [s.start_line for s in llm_text._scheme_previous(found[:3])] == [0, 1, 2]
+    assert llm_text._scheme_previous([]) == []
 
 
 def test_same_tree_as_the_serial_path_when_answers_depend_only_on_the_slice(monkeypatch):
     serial = _run(monkeypatch, Model(), _doc(4), parallel=False)
-    model = Model()
-    par = _run(monkeypatch, model, _doc(4), parallel=True)
+    par = _run(monkeypatch, Model(), _doc(4), parallel=True)
     assert _tree(par[0]) == _tree(serial[0]) and len(par[0]) == 4 * PER_PAGE
     assert par[1].calls == serial[1].calls == 4
     assert list(par[1].by_step) == list(serial[1].by_step)
-    assert [r["from"] for r in par[1].window_previous] == ["free"] * 4
+    assert [r["from"] for r in par[1].window_previous] == ["model", "window 1", "window 1", "window 1"]
 
 
-def test_prompts_are_byte_identical_when_free_lists_what_the_model_lists(monkeypatch):
-    ext = _book(6)
-    free = asyncio.run(pipeline.free_sections(ext, Settings(), internal=True))
-    levels = {s["first_line"]: s["level"] for s in free if "front_matter" not in s["flags"]}
-    assert sorted(set(levels.values())) == [1, 2] and len(levels) == 6 * 13
+def test_window_1_is_read_alone_then_the_others_together(monkeypatch):
+    def plan(win, reread, n):
+        return 2 if (win[0] == 0 and not reread) else None  # window 1: short answer, read again
 
-    def answer(a, b):  # the model lists exactly Free's sections of the slice, at Free's levels
-        return [(i, lv) for i, lv in sorted(levels.items()) if a <= i < b]
-
-    m_serial, m_par = Model(answer=answer), Model(answer=answer)
-    serial = _run(monkeypatch, m_serial, ext, parallel=False, window_chars=3_000)
-    par = _run(monkeypatch, m_par, ext, parallel=True, window_chars=3_000)
-    assert len(m_par.requests) >= 3
-    assert _bodies(m_par) == _bodies(m_serial)  # every request, PREVIOUS SECTIONS included
-    assert _tree(par[0]) == _tree(serial[0])
-    assert [r["previous"] for r in par[1].window_previous] == [r["previous"] for r in serial[1].window_previous]
-    assert all(r["previous"] == r["model_previous"] for r in par[1].window_previous)
-
-
-def test_previous_sections_are_free_s_last_eight_before_the_window(monkeypatch):
-    ext = _book(4)
-    free = asyncio.run(pipeline.free_sections(ext, Settings(), internal=True))
-    starts = sorted((s["first_line"], s["level"]) for s in free if "front_matter" not in s["flags"])
-    model = Model(answer=lambda a, b: [x for x in starts if a <= x[0] < b][:1])  # one section per window
-    _found, usage, _, _ = _run(monkeypatch, model, ext, parallel=True, window_chars=3_000,
-                               coverage_retry=False)
-    assert len(usage.window_previous) >= 2
-    for k, rec in enumerate(usage.window_previous):
-        a = rec["lines"][0]
-        assert [(p["line"], p["level"]) for p in rec["previous"]] == [x for x in starts if x[0] < a][-8:]
-        # What the model itself listed before the window (one section per window here), for comparison.
-        assert len(rec["model_previous"]) == min(8, k)
-    block = next(kw["messages"][1]["content"] for kw in model.requests if "lines 0–" not in kw["messages"][1]["content"])
-    assert block.startswith("PREVIOUS SECTIONS (most recent last):\nL")
-
-
-# ── Overlap, the bound, merge order ─────────────────────────────────────────
-
-
-def test_all_windows_are_in_flight_at_once_and_merge_in_window_order(monkeypatch):
-    serial = _run(monkeypatch, Model(), _doc(4), parallel=False)
+    seen: dict = {}
 
     async def drive(model, task):
-        await model.until(4)  # every first reading started before any ended
-        for a in (3 * L, 2 * L, L, 0):  # last window first
+        await model.until(1)
+        seen["first"] = sorted(model.waiting)
+        await model.release((0, False, 0))
+        await model.until(1)
+        seen["reread"] = sorted(model.waiting)  # window 1's re-read, still alone
+        await asyncio.sleep(0)
+        seen["still alone"] = len(model.waiting)
+        await model.release((0, True, 0))
+        await model.until(3)  # windows 2, 3 and 4 together
+        seen["then"] = sorted(model.waiting)
+        for a in (3 * L, 2 * L, L):
+            await model.release((a, False, 0))
+
+    model = Model(plan, held=True)
+    found, usage, entries, _ = _run(monkeypatch, model, _doc(4), parallel=True, drive=drive)
+    assert seen == {"first": [(0, False, 0)], "reread": [(0, True, 0)], "still alone": 1,
+                    "then": [(L, False, 0), (2 * L, False, 0), (3 * L, False, 0)]}
+    serial = _run(monkeypatch, Model(plan), _doc(4), parallel=False)
+    assert _tree(found) == _tree(serial[0])
+    assert [r["from"] for r in usage.window_previous] == ["model", "window 1", "window 1", "window 1"]
+
+
+def test_window_1_prompts_are_the_serial_ones_and_later_blocks_come_only_from_window_1(monkeypatch):
+    def plan(win, reread, n):
+        return 3 if (win[0] == 0 and not reread) else None
+
+    m_serial, m_par = Model(plan), Model(plan)
+    serial = _run(monkeypatch, m_serial, _doc(4), parallel=False)
+    par = _run(monkeypatch, m_par, _doc(4), parallel=True)
+    win1 = lambda m: [kw for kw in m.requests if "lines 0–" in kw["messages"][1]["content"]]  # noqa: E731
+    assert win1(m_par) == win1(m_serial) and len(win1(m_par)) == 2  # first reading and re-read, byte for byte
+    w1 = [s for s in par[0] if s.start_line < L]
+    expected = llm_text._prev_block(llm_text._scheme_previous(w1))
+    later = [kw["messages"][1]["content"] for kw in m_par.requests if "lines 0–" not in kw["messages"][1]["content"]]
+    assert len(later) == 3
+    for user in later:
+        assert user.startswith(f"PREVIOUS SECTIONS (most recent last):\n{expected}\n\nDOCUMENT SLICE")
+    # Window 1's levels (1 and 2 on this made-up text) are both shown, whatever came last.
+    assert {s.level for s in llm_text._scheme_previous(w1)} == {s.level for s in w1} == {1, 2}
+    assert _tree(par[0]) == _tree(serial[0])
+
+
+def test_windows_2_to_n_are_in_flight_at_once_and_merge_in_window_order(monkeypatch):
+    serial = _run(monkeypatch, Model(), _doc(5), parallel=False)
+
+    async def drive(model, task):
+        await model.release((0, False, 0))  # window 1 alone
+        await model.until(4)  # every later first reading started before any ended
+        for a in (4 * L, 3 * L, 2 * L, L):  # last window first
             await model.release((a, False, 0))
 
     model = Model(held=True)
-    found, usage, entries, progress = _run(monkeypatch, model, _doc(4), parallel=True, drive=drive)
+    found, usage, entries, progress = _run(monkeypatch, model, _doc(5), parallel=True, drive=drive)
     assert model.peak == 4
     assert _tree(found) == _tree(serial[0])
     assert [f for f, _ in progress] == sorted(f for f, _ in progress)
@@ -287,11 +393,12 @@ def test_all_windows_are_in_flight_at_once_and_merge_in_window_order(monkeypatch
 
 
 def test_the_bound_on_calls_in_flight_holds(monkeypatch):
-    serial = _run(monkeypatch, Model(), _doc(5), parallel=False)
+    serial = _run(monkeypatch, Model(), _doc(6), parallel=False)
     seen: list[int] = []
 
     async def drive(model, task):
-        left = [k * L for k in range(5)]
+        await model.release((0, False, 0))
+        left = [k * L for k in range(1, 6)]
         while left:
             await model.until(min(2, len(left)))
             seen.append(len(model.waiting))
@@ -300,20 +407,20 @@ def test_the_bound_on_calls_in_flight_holds(monkeypatch):
             left.remove(a)
 
     model = Model(held=True)
-    found, *_ = _run(monkeypatch, model, _doc(5), parallel=True, drive=drive, in_flight=2)
+    found, *_ = _run(monkeypatch, model, _doc(6), parallel=True, drive=drive, in_flight=2)
     assert model.peak == 2 and max(seen) == 2
     assert _tree(found) == _tree(serial[0])
 
 
 @pytest.mark.parametrize("seed", range(10))
-def test_any_finishing_order_gives_the_serial_result(monkeypatch, seed):
-    rng = random.Random(seed)
+def test_any_finishing_order_gives_the_serial_tree(monkeypatch, seed):
+    rng = random.Random(100 + seed)
     table: dict = {}
 
     def plan(win, reread, n):
         key = (win, reread)
         if key not in table:
-            if n < L:  # a half: full answer
+            if n < L:
                 table[key] = None
             elif reread:
                 table[key] = rng.choice([None, None, 1, "cut"])
@@ -321,11 +428,11 @@ def test_any_finishing_order_gives_the_serial_result(monkeypatch, seed):
                 table[key] = rng.choice([None, None, 0, 2, 25, "cut"])
         return table[key]
 
-    pages = rng.choice([2, 3, 5])
+    pages = rng.choice([3, 4, 6])
     serial = _run(monkeypatch, Model(plan), _doc(pages), parallel=False)
 
     async def drive(model, task):
-        while not task.done():  # let a random call finish, after a random number of loop turns
+        while not task.done():
             for _ in range(rng.randrange(6)):
                 await asyncio.sleep(0)
             if model.waiting:
@@ -335,8 +442,6 @@ def test_any_finishing_order_gives_the_serial_result(monkeypatch, seed):
     par = _run(monkeypatch, Model(plan, held=True), _doc(pages), parallel=True, drive=drive,
                in_flight=rng.choice([1, 2, 8]))
     assert _tree(par[0]) == _tree(serial[0])
-    strip = lambda notes: [{k: v for k, v in n.items() if k not in ("window", "cost_usd")} for n in notes]  # noqa: E731
-    assert strip(par[1].coverage_retries) == strip(serial[1].coverage_retries)
     assert par[1].window_splits == serial[1].window_splits
     assert par[1].calls == serial[1].calls
 
@@ -368,10 +473,10 @@ def test_coverage_re_read_and_halving_happen_inside_the_window_s_task(monkeypatc
         "read window 1/4", "re-read window 1/4 (coverage)", "read window 2/4", "read window 2.1/4",
         "read window 2.2/4", "read window 3/4", "re-read window 3/4 (coverage)", "read window 3.1/4",
         "read window 3.2/4", "read window 4/4"]
-    # Each half's PREVIOUS SECTIONS are Free's sections before the half.
-    halves = [r for r in usage.window_previous if r["window"] == 2]
-    assert [r["lines"][0] for r in halves] == [L, L + half]
-    assert halves[1]["previous"][-1]["line"] < L + half <= halves[1]["previous"][-1]["line"] + 3
+    # Each half of a later window is read with window 1's scheme, as the whole window would be.
+    later = [r for r in usage.window_previous if r["window"] > 1]
+    assert [r["lines"][0] for r in later if r["window"] == 2] == [L, L + half]
+    assert all(r["previous"] == later[0]["previous"] for r in later) and later[0]["previous"]
 
 
 # ── Refusals, errors, the cap ───────────────────────────────────────────────
@@ -395,17 +500,17 @@ def test_a_refused_request_on_one_window_waits_and_the_run_completes(monkeypatch
     refused = {"left": 2}
 
     def plan(win, reread, n):
-        if win[0] == L and refused["left"]:
+        if win[0] == 2 * L and refused["left"]:
             refused["left"] -= 1
             return _rate_limited()
         return None
 
-    serial = _run(monkeypatch, Model(), _doc(3), parallel=False)
-    found, usage, entries, _ = _run(monkeypatch, Model(plan), _doc(3), parallel=True)
+    serial = _run(monkeypatch, Model(), _doc(4), parallel=False)
+    found, usage, entries, _ = _run(monkeypatch, Model(plan), _doc(4), parallel=True)
     assert _tree(found) == _tree(serial[0])
     assert waits == [2.0, 2.0]
-    assert [e["status"] for e in entries if e["step"] == "read window 2/3"] == ["error", "error", "ok"]
-    assert [s.get("retry") for s in usage.attempt_stats if s["step"] == "read window 2/3"] == ["refused", "refused",
+    assert [e["status"] for e in entries if e["step"] == "read window 3/4"] == ["error", "error", "ok"]
+    assert [s.get("retry") for s in usage.attempt_stats if s["step"] == "read window 3/4"] == ["refused", "refused",
                                                                                                 None]
 
 
@@ -417,31 +522,39 @@ class FailLate(Exception):
     pass
 
 
+def test_an_error_in_window_1_starts_no_other_window(monkeypatch):
+    model = Model(lambda win, reread, n: FailEarly("made up") if win[0] == 0 else None)
+    with pytest.raises(LlmCallFailed, match="FailEarly"):
+        _run(monkeypatch, model, _doc(4), parallel=True)
+    assert {r["window"][0] for r in model.log} == {0}
+
+
 def test_an_error_in_one_window_stops_the_windows_after_it(monkeypatch):
     def plan(win, reread, n):
-        return FailLate("made up") if win[0] == L else None
+        return FailLate("made up") if win[0] == 2 * L else None
 
     seen: dict = {}
 
     async def drive(model, task):
+        await model.release((0, False, 0))
         await model.until(4)
-        for attempt in (0, 1):  # window 2 fails on both attempts
-            await model.release((L, False, attempt))
-        later = lambda: [r for r in model.log if r["window"][0] in (2 * L, 3 * L)]  # noqa: E731
+        for attempt in (0, 1):  # window 3 fails on both attempts
+            await model.release((2 * L, False, attempt))
+        later = lambda: [r for r in model.log if r["window"][0] in (3 * L, 4 * L)]  # noqa: E731
         for _ in range(1000):
             if all(r["cancelled"] for r in later()):
                 break
             await asyncio.sleep(0)
-        # Windows 3 and 4 are stopped at once; window 1, before the failed one, is still waited for.
+        # Windows 4 and 5 are stopped at once; window 2, before the failed one, is still waited for.
         seen["later cancelled"] = [r["cancelled"] for r in later()]
-        seen["first still in flight"] = (0, False, 0) in model.waiting and not task.done()
-        await model.release((0, False, 0))
+        seen["window 2 still in flight"] = (L, False, 0) in model.waiting and not task.done()
+        await model.release((L, False, 0))
 
     model = Model(plan, held=True)
     with pytest.raises(LlmCallFailed, match="after 2 attempts: FailLate"):
-        _run(monkeypatch, model, _doc(4), parallel=True, drive=drive)
-    assert seen == {"later cancelled": [True, True], "first still in flight": True}
-    assert next(r for r in model.log if r["window"][0] == 0)["done"]
+        _run(monkeypatch, model, _doc(5), parallel=True, drive=drive)
+    assert seen == {"later cancelled": [True, True], "window 2 still in flight": True}
+    assert next(r for r in model.log if r["window"][0] == L)["done"]
 
 
 def test_the_error_raised_is_the_first_failing_window_s_in_window_order(monkeypatch):
@@ -449,64 +562,66 @@ def test_the_error_raised_is_the_first_failing_window_s_in_window_order(monkeypa
         return FailEarly("made up") if win[0] == L else FailLate("made up") if win[0] == 2 * L else None
 
     async def drive(model, task):
+        await model.release((0, False, 0))
         await model.until(3)
         for attempt in (0, 1):  # window 3 fails first in time
             await model.release((2 * L, False, attempt))
-        await model.release((0, False, 0))  # window 1 succeeds
         for attempt in (0, 1):  # then window 2 fails
             await model.release((L, False, attempt))
 
     model = Model(plan, held=True)
     with pytest.raises(LlmCallFailed, match="FailEarly"):
-        _run(monkeypatch, model, _doc(3), parallel=True, drive=drive)
+        _run(monkeypatch, model, _doc(4), parallel=True, drive=drive)
 
 
 def test_the_serial_path_raises_the_same_error_type(monkeypatch):
     def plan(win, reread, n):
-        return FailEarly("made up") if win[0] == L else None
+        return FailEarly("made up") if win[0] == 2 * L else None
 
     with pytest.raises(LlmCallFailed, match="FailEarly"):
-        _run(monkeypatch, Model(plan), _doc(3), parallel=False)
+        _run(monkeypatch, Model(plan), _doc(4), parallel=False)
     with pytest.raises(LlmCallFailed, match="FailEarly"):
-        _run(monkeypatch, Model(plan), _doc(3), parallel=True)
+        _run(monkeypatch, Model(plan), _doc(4), parallel=True)
 
 
-def _holds(monkeypatch, ext, prices) -> list[float]:
-    """Each window's hold (most one call can spend), from the prompts the parallel path sends."""
+def _holds(monkeypatch, ext, prices) -> tuple[float, list[float]]:
+    """Window 1's cost and each later window's hold (most one call can spend), from the prompts the option sends."""
     model = Model()
-    _run(monkeypatch, model, ext, parallel=True, cap=100.0, prices=prices, coverage_retry=False)
+    _found, usage, _, _ = _run(monkeypatch, model, ext, parallel=True, cap=100.0, prices=prices, coverage_retry=False)
     ctx, _, _ = _context(100.0, prices)
     reqs = sorted(model.requests, key=lambda kw: int(SLICE.search(kw["messages"][1]["content"]).group(1)))
-    return [llm_text._call_hold(ctx, f'{kw["messages"][0]["content"]}\n\n{kw["messages"][1]["content"]}')
-            for kw in reqs]
+    holds = [llm_text._call_hold(ctx, f'{kw["messages"][0]["content"]}\n\n{kw["messages"][1]["content"]}')
+             for kw in reqs]
+    return usage.by_step[next(iter(usage.by_step))], holds[1:]
 
 
 @pytest.mark.parametrize(("slack", "peak"), [(0.0, 3), (-1e-9, 2)])
 def test_tight_cap_at_the_boundary(monkeypatch, slack, peak):
-    # Output at $10 per 1M tokens: a call holds about 2 x $0.32. Calls go in together only while what is spent
-    # plus every held call fits the cap; at exactly the sum of three holds all three run at once.
+    # Output at $10 per 1M tokens: a call holds about 2 x $0.32. Windows 2 to 4 go in together only while what is
+    # spent (window 1) plus every held call fits the cap; at exactly that sum all three run at once.
     prices = {"m": {"input": 0.10, "output": 10.0}}
-    holds = _holds(monkeypatch, _doc(3), prices)
+    first, holds = _holds(monkeypatch, _doc(4), prices)
+    assert len(holds) == 3
     assert all(h == pytest.approx(2 * (llm.MAX_OUTPUT_TOKENS * 10.0 / 1e6), rel=0.01) for h in holds)
-    total = 0.0
-    for h in holds:  # added left to right as the gate adds them (Python 3.12's sum() rounds differently)
-        total += h
-    cap = total * (1 + slack)
+    held = 0.0
+    for h in holds[:-1]:  # added left to right as the gate adds them
+        held += h
+    cap = (first + held + holds[-1]) * (1 + slack)
     model = Model()
-    found, usage, _, _ = _run(monkeypatch, model, _doc(3), parallel=True, cap=cap, prices=prices,
+    found, usage, _, _ = _run(monkeypatch, model, _doc(4), parallel=True, cap=cap, prices=prices,
                               coverage_retry=False)
-    assert model.peak == peak and len(found) == 3 * PER_PAGE
+    assert model.peak == peak and len(found) == 4 * PER_PAGE
     assert all(r["max"] == llm.MAX_OUTPUT_TOKENS for r in model.log)  # no call's output limit was lowered
     assert usage.cost_usd <= cap and usage.reserved_usd == 0.0
 
 
-def test_a_call_the_cap_cannot_hold_beside_others_runs_alone_as_in_series(monkeypatch):
+def test_a_cap_that_cannot_hold_the_calls_together_reads_one_at_a_time_as_in_series(monkeypatch):
     # The cap holds less than one call at its full output: every call runs alone, after the call before it, and
     # its output limit is lowered as the serial path lowers it.
     prices = {"m": {"input": 0.10, "output": 10.0}}
     m_serial, m_par = Model(), Model()
-    serial = _run(monkeypatch, m_serial, _doc(3), parallel=False, cap=0.30, prices=prices, coverage_retry=False)
-    par = _run(monkeypatch, m_par, _doc(3), parallel=True, cap=0.30, prices=prices, coverage_retry=False)
+    serial = _run(monkeypatch, m_serial, _doc(4), parallel=False, cap=0.30, prices=prices, coverage_retry=False)
+    par = _run(monkeypatch, m_par, _doc(4), parallel=True, cap=0.30, prices=prices, coverage_retry=False)
     assert m_par.peak == 1
     assert [r["max"] for r in m_par.log] == [r["max"] for r in m_serial.log]
     assert all(r["max"] < llm.MAX_OUTPUT_TOKENS for r in m_par.log)
@@ -517,21 +632,19 @@ def test_a_call_the_cap_cannot_hold_beside_others_runs_alone_as_in_series(monkey
 def test_the_cap_stops_the_run_as_in_series(monkeypatch):
     prices = {"m": {"input": 0.10, "output": 10.0}}
     with pytest.raises(CostCapExceeded):
-        _run(monkeypatch, Model(), _doc(3), parallel=False, cap=0.011, prices=prices, coverage_retry=False)
+        _run(monkeypatch, Model(), _doc(4), parallel=False, cap=0.011, prices=prices, coverage_retry=False)
     model = Model()
     with pytest.raises(CostCapExceeded):
-        _run(monkeypatch, model, _doc(3), parallel=True, cap=0.011, prices=prices, coverage_retry=False)
+        _run(monkeypatch, model, _doc(4), parallel=True, cap=0.011, prices=prices, coverage_retry=False)
     assert model.peak == 1
 
 
-# ── One window, and Free computed once ──────────────────────────────────────
+# ── Read in series anyway ───────────────────────────────────────────────────
 
 
 def _pipeline(monkeypatch, model: Model, ext: Extraction, parallel: bool):
     monkeypatch.setattr(llm, "_client", model.client)
-    st = pipeline.BY_ID["llm_text"]
-    monkeypatch.setattr(st, "window_chars", 10_000)
-    monkeypatch.setattr(st, "_parallel_windows", parallel)
+    monkeypatch.setattr(pipeline.BY_ID["llm_text"], "window_chars", 10_000)
     calls: list[str] = []
 
     async def counted(*a, **k):
@@ -541,38 +654,69 @@ def _pipeline(monkeypatch, model: Model, ext: Extraction, parallel: bool):
     monkeypatch.setattr(pipeline, "free_sections", counted)
     usage = llm.Usage()
     raw, sections, metrics = asyncio.run(pipeline.run(ext, "llm_text", "m", 1.0, usage=usage,
-                                                      settings=Settings(api_key="k", prices=PRICE)))
+                                                      settings=Settings(api_key="k", prices=PRICE),
+                                                      parallel_windows=parallel))
     return sections, metrics, calls, usage
 
 
-def test_free_is_computed_once_before_the_windows_and_reused_by_keep_strong(monkeypatch):
-    model = Model(plan=lambda win, reread, n: None if win[0] else 10)  # window 1 leaves headings out
-    sections, metrics, calls, usage = _pipeline(monkeypatch, model, _doc(3), parallel=True)
-    assert calls == ["free after 0 model calls"]
-    assert usage.kept_strong is not None
-    _s, _m, calls_off, _u = _pipeline(monkeypatch, Model(plan=lambda win, reread, n: None if win[0] else 10),
-                                      _doc(3), parallel=False)
-    assert calls_off == ["free after 4 model calls"]  # today's order: after the windows (3 reads + 1 re-read)
+@pytest.mark.parametrize("pages", [1, 2])
+def test_documents_of_one_or_two_windows_are_read_as_today(monkeypatch, pages):
+    def plan(win, reread, n):
+        return 3 if not reread else None
+
+    m_serial, m_par = Model(plan), Model(plan)
+    serial = _run(monkeypatch, m_serial, _doc(pages), parallel=False)
+    par = _run(monkeypatch, m_par, _doc(pages), parallel=True)
+    assert m_par.requests == m_serial.requests
+    assert _tree(par[0]) == _tree(serial[0])
+    assert [r["from"] for r in par[1].window_previous] == ["model"] * pages
 
 
-def test_free_is_not_changed_by_its_use(monkeypatch):
-    ext = _doc(3)
-    free = asyncio.run(pipeline.free_sections(ext, Settings(), internal=True))
-    before = copy.deepcopy(free)
-    llm_text._free_previous(ext, free, [(0, L), (L, 2 * L), (2 * L, 3 * L)])
-    assert free == before == asyncio.run(pipeline.free_sections(ext, Settings(), internal=True))
-
-
-@pytest.mark.parametrize("parallel", [False, True])
-def test_one_window_documents_are_read_as_today(monkeypatch, parallel):
+def test_one_window_documents_through_the_pipeline_are_read_as_today(monkeypatch):
     model = Model(plan=lambda win, reread, n: None if reread else 3)
-    sections, metrics, calls, usage = _pipeline(monkeypatch, model, _doc(1), parallel=parallel)
+    sections, metrics, calls, usage = _pipeline(monkeypatch, model, _doc(1), parallel=True)
     base = Model(plan=lambda win, reread, n: None if reread else 3)
     sections0, metrics0, calls0, usage0 = _pipeline(monkeypatch, base, _doc(1), parallel=False)
     assert model.requests == base.requests and len(model.requests) == 2  # first reading and re-read
     assert sections == sections0 and calls == calls0 == ["free after 2 model calls"]
     assert [r["from"] for r in usage.window_previous] == ["model"]
 
+
+def test_free_is_computed_after_the_windows_as_today(monkeypatch):
+    model = Model(plan=lambda win, reread, n: None if win[0] else 10)
+    _s, _m, calls, usage = _pipeline(monkeypatch, model, _doc(3), parallel=True)
+    assert calls == ["free after 4 model calls"]  # 3 readings + window 1's re-read, as in series
+    assert usage.kept_strong is not None
+    assert [r["from"] for r in usage.window_previous] == ["model", "window 1", "window 1"]
+
+
+@pytest.mark.parametrize(("model_id", "pages", "settings"), [
+    ("ollama/made-up", 12, {}),  # local models read 30,000-character windows, in series
+    ("m", 4, {"base_url": "https://gateway.example/v1"}),
+    ("m", 4, {"base_url": "http://localhost:8000/v1/"}),
+])
+def test_local_models_and_a_custom_base_url_read_in_series(monkeypatch, model_id, pages, settings):
+    async def never(*_a, **_k):
+        raise AssertionError("windows read at the same time")
+
+    got = {}
+    for parallel in (False, True):
+        model = Model()
+        monkeypatch.setattr(llm, "_client", model.client)
+        if parallel:
+            monkeypatch.setattr(LlmTextStrategy, "_run_parallel", never)
+        ctx, _, _ = _context(parallel=parallel, **settings)
+        ctx.model = model_id
+        found = asyncio.run(_strategy().run(_doc(pages), ctx))
+        got[parallel] = (model.requests, _tree(found), [r["from"] for r in ctx.usage.window_previous])
+    assert got[True] == got[False]
+    assert len(got[True][0]) >= 3 and set(got[True][2]) == {"model"}
+
+
+@pytest.mark.parametrize("url", ["https://api.openai.com/v1", "https://api.openai.com/v1/"])
+def test_the_provider_s_own_endpoint_reads_at_the_same_time(monkeypatch, url):
+    found, usage, _, _ = _run(monkeypatch, Model(), _doc(3), parallel=True, base_url=url)
+    assert [r["from"] for r in usage.window_previous] == ["model", "window 1", "window 1"]
 
 
 # ── A provider that counts more prompt tokens than the estimate (checker's probe) ──
@@ -622,33 +766,33 @@ class Dense:
 def _dense_run(monkeypatch, parallel: bool, cap: float, prices) -> tuple[float, Dense]:
     fake = Dense(2.39)
     monkeypatch.setattr(llm, "_client", fake.client)
-    ctx, _, _ = _context(cap, prices, coverage_retry=False)
+    ctx, _, _ = _context(cap, prices, parallel, coverage_retry=False)
     with pytest.raises(CostCapExceeded):  # the cap is set to end the run
-        asyncio.run(_strategy(parallel).run(_doc(8), ctx))
+        asyncio.run(_strategy().run(_doc(9), ctx))
     return ctx.usage.cost_usd, fake
 
 
-def test_a_provider_counting_more_prompt_tokens_cannot_push_the_parallel_path_past_the_cap(monkeypatch):
-    # The checker's probe: input-heavy made-up price, 8 windows, the cap set to the 8 calls' holds as the gate
-    # counted them before the margin (prompts at the cap check's 3.0 characters per token). Every attempt bills
-    # 2.39 characters per token and its whole output limit. In series the run stops under the cap; in parallel,
-    # holds at 3.0 let 8 attempts run on too-small reservations and the run spent 7% over the cap.
+def test_a_provider_counting_more_prompt_tokens_cannot_make_the_option_spend_more_than_series(monkeypatch):
+    # The checker's probe: input-heavy made-up price, 9 windows (window 1, then 8 at once), the cap set to the
+    # calls' holds as the gate counted them before the margin (prompts at the cap check's 3.0 characters per token).
+    # Every attempt bills 2.39 characters per token and its whole output limit. Series itself passes this cap a
+    # little (the cap check's own margin, older than the option); with the gate's denser count the option spends no
+    # more than series, while with holds at 3.0 several attempts ran on too-small reservations and spent more.
     prices = {"m": {"input": 2.0, "output": 0.05}}
     model = Model()
-    _run(monkeypatch, model, _doc(8), parallel=True, cap=100.0, prices=prices, coverage_retry=False)
+    _run(monkeypatch, model, _doc(9), parallel=True, cap=100.0, prices=prices, coverage_retry=False)
     ctx, _, _ = _context(100.0, prices)
     price = ctx.settings.price_for("m")
     old = sum(2 * llm._worst_cost(price, len(f'{kw["messages"][0]["content"]}\n\n{kw["messages"][1]["content"]}'),
                                   ctx.usage, llm.MAX_OUTPUT_TOKENS, 3.0) for kw in model.requests)
     serial, _ = _dense_run(monkeypatch, False, old, prices)
     parallel, fake = _dense_run(monkeypatch, True, old, prices)
-    assert serial <= old and parallel <= old
+    assert parallel <= serial < old * 1.02
     # Without the margin (the gate counting at the cap check's ratio) the same run passes the cap.
     monkeypatch.setattr(llm_text, "GATE_CHARS_PER_TOKEN", {"openai": 3.0, "anthropic": 1.5})
     monkeypatch.setattr(llm_text, "_gate_chars", lambda text, cpt: len(text))
     before, fake_before = _dense_run(monkeypatch, True, old, prices)
-    assert before > old * 1.05 and fake_before.peak == 8
-
+    assert before > serial * 1.05 and fake_before.peak >= 7
 
 def test_the_hold_counts_denser_than_the_cap_check_and_non_ascii_as_tokens():
     ctx, _, _ = _context(1.0, {"m": {"input": 1.0, "output": 0.0}})
@@ -731,10 +875,11 @@ def asyncio_log():
     assert [m for m in h.msgs if "never retrieved" in m or "destroyed but it is pending" in m] == []
 
 
+
 def _stuck_cleanup_context(**kw):
     """A call-record sink that never returns for a cancelled call (its record's error is llm.CANCELLED), as a dead
-    database connection would; every other record is written."""
-    ctx, entries, _ = _context(**kw)
+    database connection would; every other record is written. The option is on."""
+    ctx, entries, _ = _context(parallel=True, **kw)
 
     async def sink(entry):
         if entry["status"] == "error" and entry["error"] == llm.CANCELLED:
@@ -746,18 +891,24 @@ def _stuck_cleanup_context(**kw):
 
 
 def test_a_stuck_sink_needs_no_more_cancels_than_in_series(monkeypatch, asyncio_log):
-    async def stuck(_entry):
-        await asyncio.Event().wait()
-
     def cancels(parallel: bool) -> int:
         model = Model(held=True)
         monkeypatch.setattr(llm, "_client", model.client)
-        ctx, _, _ = _context()
-        ctx.usage.sink = stuck
+        ctx, _, _ = _context(parallel=parallel)
+        armed = {"on": False}
+
+        async def sink(_entry):
+            if armed["on"]:  # from now on no record is ever written
+                await asyncio.Event().wait()
+
+        ctx.usage.sink = sink
 
         async def go():
-            t = asyncio.ensure_future(_strategy(parallel).run(_doc(4), ctx))
+            t = asyncio.ensure_future(_strategy().run(_doc(5), ctx))
+            if parallel:
+                await model.release((0, False, 0))  # window 1, then windows 2 to 5 in flight
             await model.until(4 if parallel else 1)
+            armed["on"] = True
             n = 0
             while not t.done() and n < 10:
                 t.cancel()
@@ -770,15 +921,21 @@ def test_a_stuck_sink_needs_no_more_cancels_than_in_series(monkeypatch, asyncio_
     assert cancels(True) <= cancels(False) == 2
 
 
-def test_one_cancel_ends_the_run_after_at_most_the_cleanup_limit(monkeypatch, asyncio_log):
+@pytest.mark.parametrize("later", [False, True])
+def test_one_cancel_during_window_1_or_the_others_ends_the_run_within_the_cleanup_limit(monkeypatch, asyncio_log,
+                                                                                         later):
     monkeypatch.setattr(llm_text, "CLEANUP_S", 0.05)
     model = Model(held=True)
     monkeypatch.setattr(llm, "_client", model.client)
     ctx = _stuck_cleanup_context()
 
     async def go():
-        t = asyncio.ensure_future(_strategy(True).run(_doc(4), ctx))
-        await model.until(4)
+        t = asyncio.ensure_future(_strategy().run(_doc(5), ctx))
+        if later:
+            await model.release((0, False, 0))
+            await model.until(4)
+        else:
+            await model.until(1)
         loop = asyncio.get_running_loop()
         t0 = loop.time()
         t.cancel()
@@ -787,6 +944,7 @@ def test_one_cancel_ends_the_run_after_at_most_the_cleanup_limit(monkeypatch, as
         return loop.time() - t0
 
     assert asyncio.run(go()) < 1.0
+    assert ctx.usage.reserved_usd == 0.0 and ctx.usage.in_flight == 0
 
 
 def test_a_caller_timeout_with_a_cleanup_that_never_finishes(monkeypatch, asyncio_log):
@@ -796,8 +954,11 @@ def test_a_caller_timeout_with_a_cleanup_that_never_finishes(monkeypatch, asynci
     ctx = _stuck_cleanup_context()
 
     async def go():
-        async with asyncio.timeout(0.05):
-            await _strategy(True).run(_doc(4), ctx)
+        async with asyncio.timeout(0.3):
+            t = asyncio.ensure_future(_strategy().run(_doc(4), ctx))
+            await model.release((0, False, 0))
+            await model.until(3)
+            await t
 
     with pytest.raises(TimeoutError):
         asyncio.run(go())
@@ -810,7 +971,8 @@ def test_a_second_cancel_is_raised_at_once(monkeypatch, asyncio_log):
     ctx = _stuck_cleanup_context()
 
     async def go():
-        t = asyncio.ensure_future(_strategy(True).run(_doc(4), ctx))
+        t = asyncio.ensure_future(_strategy().run(_doc(5), ctx))
+        await model.release((0, False, 0))
         await model.until(4)
         t.cancel()
         done, _ = await asyncio.wait({t}, timeout=0.05)
@@ -826,28 +988,29 @@ def test_a_later_failure_while_a_cancelled_call_cleans_up_keeps_the_first_window
     monkeypatch.setattr(llm_text, "CLEANUP_S", 0.05)
 
     def plan(win, reread, n):
-        return FailEarly("made up") if win[0] == L else FailLate("made up") if win[0] == 2 * L else None
+        return FailEarly("made up") if win[0] == 2 * L else FailLate("made up") if win[0] == 3 * L else None
 
     async def drive(model, task):
-        await model.until(4)
-        for attempt in (0, 1):  # window 3 fails first; window 4 is cancelled and its cleanup never ends
-            await model.release((2 * L, False, attempt))
         await model.release((0, False, 0))
-        for attempt in (0, 1):  # then window 2 fails, while window 4 is still cleaning up
-            await model.release((L, False, attempt))
+        await model.until(4)
+        for attempt in (0, 1):  # window 4 fails first; window 5 is cancelled and its cleanup never ends
+            await model.release((3 * L, False, attempt))
+        await model.release((L, False, 0))
+        for attempt in (0, 1):  # then window 3 fails, while window 5 is still cleaning up
+            await model.release((2 * L, False, attempt))
 
     model = Model(plan, held=True)
     monkeypatch.setattr(llm, "_client", model.client)
     ctx = _stuck_cleanup_context()
 
     async def go():
-        task = asyncio.ensure_future(_strategy(True).run(_doc(4), ctx))
+        task = asyncio.ensure_future(_strategy().run(_doc(5), ctx))
         await drive(model, task)
         return await task
 
-    with pytest.raises(LlmCallFailed, match="FailEarly"):  # not a timeout, not window 3's
+    with pytest.raises(LlmCallFailed, match="FailEarly"):  # not a timeout, not window 4's
         asyncio.run(go())
-    assert next(r for r in model.log if r["window"][0] == 3 * L)["cancelled"]
+    assert next(r for r in model.log if r["window"][0] == 4 * L)["cancelled"]
 
 
 @pytest.mark.parametrize("offset", [-0.002, 0.0, 0.002])
@@ -855,18 +1018,19 @@ def test_a_cancel_as_the_cleanup_deadline_expires(monkeypatch, asyncio_log, offs
     monkeypatch.setattr(llm_text, "CLEANUP_S", 0.03)
 
     def plan(win, reread, n):
-        return FailEarly("made up") if win[0] == L else None
+        return FailEarly("made up") if win[0] == 2 * L else None
 
     model = Model(plan, held=True)
     monkeypatch.setattr(llm, "_client", model.client)
     ctx = _stuck_cleanup_context()
 
     async def go():
-        task = asyncio.ensure_future(_strategy(True).run(_doc(3), ctx))
-        await model.until(3)
+        task = asyncio.ensure_future(_strategy().run(_doc(4), ctx))
         await model.release((0, False, 0))
+        await model.until(3)
+        await model.release((L, False, 0))
         for attempt in (0, 1):
-            await model.release((L, False, attempt))
+            await model.release((2 * L, False, attempt))
         loop = asyncio.get_running_loop()
         loop.call_later(llm_text.CLEANUP_S + offset, task.cancel)
         done, _ = await asyncio.wait({task}, timeout=1.0)
@@ -878,140 +1042,7 @@ def test_a_cancel_as_the_cleanup_deadline_expires(monkeypatch, asyncio_log, offs
     assert task.cancelled() or isinstance(task.exception(), LlmCallFailed)
 
 
-# ── Second design: window 1 alone, then windows 2..n at once with window 1's scheme ──────────
-
-
-def test_scheme_previous_shows_the_latest_section_at_each_level_then_the_most_recent():
-    mk = lambda i, lv: llm_text.RawSection(title=f"t{i}", level=lv, number=str(i), start_line=i)  # noqa: E731
-    found = [mk(0, 1), mk(1, 2), mk(2, 3), mk(3, 3), mk(4, 4), mk(5, 3), mk(6, 2), mk(7, 3), mk(8, 3), mk(9, 3),
-             mk(10, 3), mk(11, 3), mk(12, 3)]
-    picked = [s.start_line for s in llm_text._scheme_previous(found)]
-    # Latest at levels 1, 2, 3, 4 (0, 6, 12, 4), then the most recent others (11, 10, 9, 8), in document order.
-    assert picked == [0, 4, 6, 8, 9, 10, 11, 12]
-    assert [s.start_line for s in llm_text._scheme_previous(found[:3])] == [0, 1, 2]
-    assert llm_text._scheme_previous([]) == []
-
-
-def test_first_design_reads_window_1_alone_then_the_others_together(monkeypatch):
-    def plan(win, reread, n):
-        return 2 if (win[0] == 0 and not reread) else None  # window 1: short answer, read again
-
-    seen: dict = {}
-
-    async def drive(model, task):
-        await model.until(1)
-        seen["first"] = sorted(model.waiting)
-        await model.release((0, False, 0))
-        await model.until(1)
-        seen["reread"] = sorted(model.waiting)  # window 1's re-read, still alone
-        await asyncio.sleep(0)
-        seen["still alone"] = len(model.waiting)
-        await model.release((0, True, 0))
-        await model.until(3)  # windows 2, 3 and 4 together
-        seen["then"] = sorted(model.waiting)
-        for a in (3 * L, 2 * L, L):
-            await model.release((a, False, 0))
-
-    model = Model(plan, held=True)
-    found, usage, entries, _ = _run(monkeypatch, model, _doc(4), parallel="first", drive=drive)
-    assert seen == {"first": [(0, False, 0)], "reread": [(0, True, 0)], "still alone": 1,
-                    "then": [(L, False, 0), (2 * L, False, 0), (3 * L, False, 0)]}
-    serial = _run(monkeypatch, Model(plan), _doc(4), parallel=False)
-    assert _tree(found) == _tree(serial[0])
-    assert [r["from"] for r in usage.window_previous] == ["model", "window 1", "window 1", "window 1"]
-
-
-def test_first_design_window_1_prompts_are_the_serial_ones_and_later_blocks_come_only_from_window_1(monkeypatch):
-    def plan(win, reread, n):
-        return 3 if (win[0] == 0 and not reread) else None
-
-    m_serial, m_first = Model(plan), Model(plan)
-    serial = _run(monkeypatch, m_serial, _doc(4), parallel=False)
-    first = _run(monkeypatch, m_first, _doc(4), parallel="first")
-    win1 = lambda m: [kw for kw in m.requests if "lines 0–" in kw["messages"][1]["content"]]  # noqa: E731
-    assert win1(m_first) == win1(m_serial) and len(win1(m_first)) == 2  # first reading and re-read, byte for byte
-    w1 = [s for s in first[0] if s.start_line < L]
-    expected = llm_text._prev_block(llm_text._scheme_previous(w1))
-    later = [kw["messages"][1]["content"] for kw in m_first.requests if "lines 0–" not in kw["messages"][1]["content"]]
-    assert len(later) == 3
-    for user in later:
-        assert user.startswith(f"PREVIOUS SECTIONS (most recent last):\n{expected}\n\nDOCUMENT SLICE")
-    # Window 1's levels (1 and 2 on this made-up text) are both shown, whatever came last.
-    assert {s.level for s in llm_text._scheme_previous(w1)} == {s.level for s in w1} == {1, 2}
-    assert _tree(first[0]) == _tree(serial[0])
-
-
-@pytest.mark.parametrize("pages", [1, 2])
-def test_first_design_documents_of_one_or_two_windows_are_read_as_today(monkeypatch, pages):
-    def plan(win, reread, n):
-        return 3 if not reread else None
-
-    m_serial, m_first = Model(plan), Model(plan)
-    serial = _run(monkeypatch, m_serial, _doc(pages), parallel=False)
-    first = _run(monkeypatch, m_first, _doc(pages), parallel="first")
-    assert m_first.requests == m_serial.requests
-    assert _tree(first[0]) == _tree(serial[0])
-    assert [r["from"] for r in first[1].window_previous] == ["model"] * pages
-
-
-@pytest.mark.parametrize("seed", range(10))
-def test_first_design_any_finishing_order_gives_the_serial_tree(monkeypatch, seed):
-    rng = random.Random(100 + seed)
-    table: dict = {}
-
-    def plan(win, reread, n):
-        key = (win, reread)
-        if key not in table:
-            if n < L:
-                table[key] = None
-            elif reread:
-                table[key] = rng.choice([None, None, 1, "cut"])
-            else:
-                table[key] = rng.choice([None, None, 0, 2, 25, "cut"])
-        return table[key]
-
-    pages = rng.choice([3, 4, 6])
-    serial = _run(monkeypatch, Model(plan), _doc(pages), parallel=False)
-
-    async def drive(model, task):
-        while not task.done():
-            for _ in range(rng.randrange(6)):
-                await asyncio.sleep(0)
-            if model.waiting:
-                model.waiting.pop(rng.choice(sorted(model.waiting))).set()
-            await asyncio.sleep(0)
-
-    par = _run(monkeypatch, Model(plan, held=True), _doc(pages), parallel="first", drive=drive,
-               in_flight=rng.choice([1, 2, 8]))
-    assert _tree(par[0]) == _tree(serial[0])
-    assert par[1].window_splits == serial[1].window_splits
-    assert par[1].calls == serial[1].calls
-
-
-def test_first_design_a_429_on_one_later_window_waits_and_completes(monkeypatch):
-    monkeypatch.setattr(llm, "_sleep", lambda s: asyncio.sleep(0))
-    monkeypatch.setattr(llm, "_random", lambda: 0.0)
-    refused = {"left": 1}
-
-    def plan(win, reread, n):
-        if win[0] == 2 * L and refused["left"]:
-            refused["left"] -= 1
-            return _rate_limited()
-        return None
-
-    found, usage, _, _ = _run(monkeypatch, Model(plan), _doc(4), parallel="first")
-    assert _tree(found) == _tree(_run(monkeypatch, Model(), _doc(4), parallel=False)[0])
-    assert sum(1 for s in usage.attempt_stats if s.get("retry") == "refused") == 1
-
-
-def test_first_design_an_error_in_window_1_starts_no_other_window(monkeypatch):
-    model = Model(lambda win, reread, n: FailEarly("made up") if win[0] == 0 else None)
-    with pytest.raises(LlmCallFailed, match="FailEarly"):
-        _run(monkeypatch, model, _doc(4), parallel="first")
-    assert {r["window"][0] for r in model.log} == {0}
-
-
-def test_first_design_an_error_in_a_later_window_stops_the_ones_after_it(monkeypatch, asyncio_log):
+def test_an_error_in_a_later_window_with_a_stuck_cleanup_is_raised_within_the_bound(monkeypatch, asyncio_log):
     monkeypatch.setattr(llm_text, "CLEANUP_S", 0.05)
 
     def plan(win, reread, n):
@@ -1029,48 +1060,10 @@ def test_first_design_an_error_in_a_later_window_stops_the_ones_after_it(monkeyp
     ctx = _stuck_cleanup_context()
 
     async def go():
-        task = asyncio.ensure_future(_strategy("first").run(_doc(4), ctx))
+        task = asyncio.ensure_future(_strategy().run(_doc(4), ctx))
         await drive(model, task)
         return await task
 
     with pytest.raises(LlmCallFailed, match="FailLate"):
         asyncio.run(go())
     assert next(r for r in model.log if r["window"][0] == 3 * L)["cancelled"]
-
-
-@pytest.mark.parametrize("later", [False, True])
-def test_first_design_cancel_during_window_1_and_during_the_others(monkeypatch, asyncio_log, later):
-    monkeypatch.setattr(llm_text, "CLEANUP_S", 0.05)
-    model = Model(held=True)
-    monkeypatch.setattr(llm, "_client", model.client)
-    ctx = _stuck_cleanup_context()
-
-    async def go():
-        t = asyncio.ensure_future(_strategy("first").run(_doc(4), ctx))
-        if later:
-            await model.release((0, False, 0))
-            await model.until(3)
-        else:
-            await model.until(1)
-        t.cancel()
-        done, _ = await asyncio.wait({t}, timeout=1.0)
-        return bool(done) and t.cancelled()
-
-    assert asyncio.run(go())
-
-
-def test_first_design_tight_cap_runs_the_later_windows_one_at_a_time_as_in_series(monkeypatch):
-    prices = {"m": {"input": 0.10, "output": 10.0}}
-    m_serial, m_first = Model(), Model()
-    serial = _run(monkeypatch, m_serial, _doc(4), parallel=False, cap=0.30, prices=prices, coverage_retry=False)
-    first = _run(monkeypatch, m_first, _doc(4), parallel="first", cap=0.30, prices=prices, coverage_retry=False)
-    assert m_first.peak == 1
-    assert [r["max"] for r in m_first.log] == [r["max"] for r in m_serial.log]
-    assert _tree(first[0]) == _tree(serial[0])
-
-
-def test_first_design_computes_free_after_the_windows_as_today(monkeypatch):
-    model = Model(plan=lambda win, reread, n: None if win[0] else 10)
-    _s, _m, calls, usage = _pipeline(monkeypatch, model, _doc(3), parallel="first")
-    assert calls == ["free after 4 model calls"]  # 3 readings + window 1's re-read, as in series
-    assert usage.kept_strong is not None

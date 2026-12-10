@@ -63,6 +63,13 @@ def build_parser() -> argparse.ArgumentParser:
                    help="API for --model (default: anthropic for claude-* models, otherwise openai)")
     p.add_argument("--base-url", default=None,
                    help="endpoint for the provider (default OpenAI's; Anthropic's for Claude models)")
+    p.add_argument("--parallel-windows", action="store_true",
+                   help="standard only, off by default: read window 1 of a long document alone, then the other "
+                        "windows (about 120,000 characters each) at the same time, each told window 1's sections; "
+                        "faster on documents of three or more windows read by a hosted model. Windows are read "
+                        "one after another anyway with local models, a custom --base-url, or --workers above 1. "
+                        "A window waits while the cap could not pay for it beside the others, so under a tight "
+                        "--max-usd they go one at a time. Measured on one model only (Claude Haiku 5.5)")
     p.add_argument("--docling", type=Path, default=None, metavar="JSON",
                    help="Docling's output of the same PDF (saved as JSON) as hints: its section headers, page "
                         "headers and footers (one PDF only)")
@@ -160,9 +167,12 @@ def guidance_main(argv: list[str]) -> int:
 
 
 def _options(args: argparse.Namespace) -> dict:
-    return {"model": args.model, "provider": args.provider, "base_url": args.base_url, "max_usd": args.max_usd,
+    opts = {"model": args.model, "provider": args.provider, "base_url": args.base_url, "max_usd": args.max_usd,
             "over_budget": args.over_budget, "max_mb": args.max_mb, "max_pages": args.max_pages,
             "max_chars": args.max_chars, "extract_timeout": args.timeout}
+    if args.parallel_windows:  # passed only when given, so that without it the call is exactly as before
+        opts["parallel_windows"] = True
+    return opts
 
 
 def _render(tree, args: argparse.Namespace) -> str:
