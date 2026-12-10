@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from section_anything.errors import ConfigError
-from section_anything.export import Paragraph, heading_text, line_box, section_parts
+from section_anything.export import Paragraph, heading_text, line_box
 
 if TYPE_CHECKING:
     from docling_core.types.doc import DoclingDocument
@@ -41,7 +41,7 @@ def _parts(tree: SectionTree) -> list[tuple[list[Any], list[Paragraph]]]:
     ext = tree.extraction
     if ext is None or len(tree.resolved) != len(tree.sections):
         return [([], []) for _ in tree.sections]
-    return section_parts(ext, tree.resolved, tree._text_furniture())
+    return tree._section_parts()  # the one source of section text, with the heading lines
 
 
 def _box(lines: list[Any], pages: dict[int, Any]) -> tuple[float, float, float, float] | None:

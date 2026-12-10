@@ -36,6 +36,10 @@ class SectionAnythingLoader(BaseLoader):
         **opts: passed to `section_anything.section`: api_key, base_url, model, max_usd,
             prices, over_budget, max_pages, extract_timeout, progress, settings. Anything not
             given falls back to the SECTIONANY_* environment variables.
+            With separate_footnotes=True (experimental; the path is a Docling document saved
+            as JSON, and the section-anything release must have the option), the notes are
+            not in the section or chunk text; the metadata does not carry them (they are
+            only in the tree's own `footnotes`).
 
     Metadata per Document: source, section_index, title, number, level, heading_path (list,
     outermost first, ending with this section), page_start, page_end, heading_bbox (where the

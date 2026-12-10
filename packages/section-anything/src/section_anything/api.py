@@ -46,7 +46,7 @@ from section_anything.errors import (
     too_many_pages,
     too_much_text,
 )
-from section_anything.export import heading_boxes, heading_text, markdown_hashes, section_bodies, section_parts
+from section_anything.export import heading_boxes, heading_text, markdown_hashes, section_parts
 from section_anything.extract import Extraction
 from section_anything.footnotes import Footnote
 from section_anything.isolate import PdfInput, extract_pdf
@@ -280,22 +280,32 @@ class SectionTree:
 
         if self._separated is None:
             if self.separate_footnotes and self._has_lines():
-                from section_anything.structure import furniture_of
+                from section_anything.structure import furniture_of, text_furniture_of
 
                 assert self.extraction is not None
-                self._separated = separate(self.extraction, self.resolved, furniture_of(self.extraction))
+                ext = self.extraction
+                self._separated = separate(ext, self.resolved, furniture_of(ext), text_furniture_of(ext))
             else:
                 self._separated = Separated(notes=[[] for _ in self.sections], offsets=[[] for _ in self.sections])
         return self._separated
 
     def _text_furniture(self) -> set[int]:
-        """The lines left out of the section bodies: running headers and footers, and with
-        `separate_footnotes` every note line."""
-        from section_anything.structure import furniture_of
+        """The lines left out of the section bodies: the running headers and footers as the text
+        exports see them (`structure.text_furniture_of`), and with `separate_footnotes` every note
+        line."""
+        from section_anything.structure import text_furniture_of
 
         assert self.extraction is not None
-        furniture = furniture_of(self.extraction)
+        furniture = text_furniture_of(self.extraction)
         return furniture | self._notes().skip if self.separate_footnotes else furniture
+
+    def _section_parts(self) -> list[tuple[list[Any], list[Any]]]:
+        """Each section's heading lines and body paragraphs with their lines (`export.section_parts`):
+        what `section_bodies()` gives, for the callers that also need the lines (the chunks' own pages,
+        the exports' boxes). The one place where the lines of the section text are chosen."""
+        if self.extraction is None or not self.resolved:
+            return []
+        return section_parts(self.extraction, self.resolved, self._text_furniture())
 
     def _heading_boxes(self) -> list[HeadingBox | None]:
         """Each heading's printed box from the extraction; all None for a tree built by hand."""
@@ -333,6 +343,15 @@ class SectionTree:
             out["auto"] = dict(self.auto)
         return out
 
+    def section_bodies(self) -> list[list[str]]:
+        """Each section's body as paragraphs, in the order of `sections`: the text that
+        `to_markdown(body=True)`, `chunks()`, the exports, the MCP server and the integrations give,
+        reflowed into paragraphs, with the heading lines and the running headers and footers left out
+        (`text_furniture_of`). For a tree made with ``separate_footnotes=True`` the notes are left
+        out too (they are in each section's `footnotes`). Empty for a tree with no extraction (one
+        built by hand)."""
+        return [[para.text for para in paras] for _head, paras in self._section_parts()]
+
     def to_markdown(self, body: bool = False) -> str:
         """Headings as Markdown: the document title (flag ``doc_title``) as '#', other headings
         as '#' x (level + 1), capped at six. With `body`, each heading is followed by its section's
@@ -341,7 +360,7 @@ class SectionTree:
         `footnotes` (`to_dict()`, `to_json()`)."""
         out: list[str] = []
         if body and self.extraction is not None and self.resolved:
-            bodies = section_bodies(self.extraction, self.resolved, self._text_furniture())
+            bodies = self.section_bodies()
             for sec, paras in zip(self.resolved, bodies, strict=True):
                 if "front_matter" not in sec["flags"]:
                     out.append(f"{markdown_hashes(sec)} {heading_text(sec)}")
@@ -488,7 +507,7 @@ class SectionTree:
         sources: list[_TextSource | None] | None = None  # where each section's text is printed, for the chunks' own pages
         notes = None
         if self.extraction is not None and self.resolved:
-            parts = section_parts(self.extraction, self.resolved, self._text_furniture())
+            parts = self._section_parts()
             secs, sources, bodies = [], [], []
             for sec, (head_lines, paras) in zip(self.sections, parts, strict=True):
                 head = "" if "front_matter" in sec["flags"] else heading_text(sec)

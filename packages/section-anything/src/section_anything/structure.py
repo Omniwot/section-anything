@@ -451,13 +451,35 @@ def _zone_heads(ext: Extraction, body: float, heights: dict[int, tuple[float, fl
 _DIGITS = re.compile(r"\d+")
 _PAGE_NUMBER_ONLY = re.compile(r"[#\s\-–—|.]*(page\s*#)?[#\s]*")  # a line of masked digits: a page number
 
+EDGE_BAND = 0.06  # the top and bottom bands of a page, as shares of its height, where a plain line is furniture
+# A page number in Roman numerals ("xvii", "- IV -"), which the digit masks in `_furniture` below do not catch.
+ROMAN_FOLIO = re.compile(r"(?i)[\s\-–—|.]*(?=[ivx])x{0,3}(?:ix|iv|v?i{0,3})[\s\-–—|.]*")
 
-def _furniture(ext: Extraction) -> set[int]:
+
+def _in_edge_band(ln: Line, oy: float, h: float, whole: bool) -> bool:
+    """The line's box reaches into the top or bottom `EDGE_BAND` of its page, or with `whole`, lies wholly inside it."""
+    if whole:
+        return (ln.y0 - oy) > h * (1 - EDGE_BAND) or (ln.y1 - oy) < h * EDGE_BAND
+    return (ln.y1 - oy) > h * (1 - EDGE_BAND) or (ln.y0 - oy) < h * EDGE_BAND
+
+
+def _furniture(ext: Extraction, whole_boxes: bool = False) -> set[int]:
     """Running headers/footers and page numbers: text that repeats (digits
     masked) at about the same height on many pages, or the same text at the
     same height on three pages in a row (a header that changes with each part,
     a table's repeated header row), or a running head in the margin zone that
-    names the current part or section (`_zone_heads`)."""
+    names the current part or section (`_zone_heads`).
+
+    A line of body size or smaller whose box reaches into the top or bottom band
+    of a page (`EDGE_BAND`) is furniture too. With `whole_boxes`, and only when
+    the lines are a Docling document's (`extraction_from_docling`), such a line is
+    furniture only when its whole box lies inside the band, or when it reaches
+    into the band and holds nothing but a page number in Roman numerals; a line
+    Docling labels a heading keeps the plain test. `furniture_of` never sets
+    `whole_boxes`; `text_furniture_of` does, for the text the exports give."""
+    hints = ext._derived.get("docling")  # Docling's page headers and footers (docling_input)
+    whole_boxes = whole_boxes and hints is not None and hints.lines_from_docling
+    headings = hints.headers if hints is not None else set()
     seen: dict[tuple[str, int], set[int]] = {}
     exact: dict[tuple[str, int], set[int]] = {}
     keys: list[tuple[str, str, int]] = []  # per line: digits masked, stripped, height band (worked out once)
@@ -478,7 +500,9 @@ def _furniture(ext: Extraction) -> set[int]:
         oy, h = heights[ln.page]
         # Running headers whose wording changes per section ("10.1 • Cell
         # Division") don't repeat, but they sit in the margin in small type.
-        in_margin = (ln.y1 - oy) > h * 0.94 or (ln.y0 - oy) < h * 0.06
+        in_margin = _in_edge_band(ln, oy, h, whole=False)
+        if whole_boxes and ln.i not in headings:
+            in_margin = _in_edge_band(ln, oy, h, whole=True) or (in_margin and bool(ROMAN_FOLIO.fullmatch(ln.text)))
         if (
             (masked, band) in repeated
             or (stripped, band) in in_a_row
@@ -490,7 +514,6 @@ def _furniture(ext: Extraction) -> set[int]:
     # A heading's number split off its title looks like a page number; it is furniture only
     # when its title line is.
     out = {i for i in out if i + 1 in out or not split_number(ext, ext.lines[i])}
-    hints = ext._derived.get("docling")  # Docling's page headers and footers (docling_input)
     out = out | hints.furniture if hints is not None else out
     return out | _marked_furniture(ext, out)
 
@@ -982,7 +1005,33 @@ def _listings(ext: Extraction) -> tuple[set[int], list[tuple[int, int]]]:
 
 
 def furniture_of(ext: Extraction) -> set[int]:
+    """The lines left out when sections are found: running heads and footers, page numbers, and lines of body size
+    whose box reaches into the page's top or bottom band (`_furniture`). Headings, contents, levels, possible misses
+    and heading boxes all read the document without these lines, for every kind of input."""
     return _cached("furniture", ext, _furniture)
+
+
+def text_furniture_of(ext: Extraction) -> set[int]:
+    """The lines the text exports leave out (the bodies behind chunks, `to_markdown(body=True)` and the interop and
+    MCP exports). For a PDF's own lines, with or without Docling hints, the same set as `furniture_of`.
+
+    When the lines are a Docling document's, each line is a whole box: a paragraph, a list item, or a table row that
+    carries the whole table's box, so the band test of `furniture_of` drops a paragraph or table that merely reaches
+    into the band. Here such a line is left out only when its whole box lies inside the band, or when it is only a
+    page number in Roman numerals; lines Docling labels as headings stay out as before. The sections are still found
+    without those lines, as `furniture_of` says, so they come back in the text of the section they fall in and change
+    no heading; one that lies before the first section is in no section's text.
+
+    One kind of line does not come back: text that Docling places inside a picture (`DoclingHints.in_picture`).
+    When only the band test drops such a line it stays out, whole box in the band or not, because near the page's
+    edge it is most often a scrap read out of a logo or a decoration that repeats on many pages. Text inside a
+    picture elsewhere on the page is in the text as before. A picture's caption is not text inside the picture,
+    also when Docling stores it under the picture: it comes back like any paragraph."""
+    hints = ext._derived.get("docling")
+    if hints is None or not hints.lines_from_docling:
+        return furniture_of(ext)
+    # `furniture_of` minus the lines the whole-box test brings back, except those inside a picture.
+    return _cached("text_furniture", ext, lambda e: furniture_of(e) & (_furniture(e, whole_boxes=True) | hints.in_picture))
 
 
 def detect_toc(ext: Extraction) -> Toc:

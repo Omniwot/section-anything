@@ -324,3 +324,31 @@ def test_exports_leave_the_notes_out():
     pytest.importorskip("docling_core")
     doc = on.to_docling_document()
     assert not any("The gate faces" in t.text for t in doc.texts)
+
+
+def test_the_notes_leave_the_text_that_has_the_page_edge_paragraphs():
+    """`section_bodies()` is the one source of section text: it keeps a paragraph that only reaches into
+    the page's bottom band and, with the option on, leaves the note out; chunks and Markdown follow it."""
+    edge = "The tools are kept in the shed by the gate and are counted at the end of each week."
+    note = "1 The shed was built two years ago."
+    doc = docling_json([
+        item("section_header", "1 Planting", 740, 16, level=1),
+        item("text", OPENING, 700, 30),
+        item("text", "The committee keeps its tools in the shed1 and shares them between the beds.", 640, 30),
+        item("footnote", note, 200, 10),
+        item("text", edge, 80, 50),  # from 30 to 80 points on a page 792 high: reaches into the bottom band
+        item("text", "Work starts in May.", 740, 14, page=2),
+    ], pages=2)
+    off = section_anything.section(doc)
+    on = section_anything.section(doc, separate_footnotes=True)
+    for tree, noted in ((off, True), (on, False)):
+        bodies = "\n\n".join(p for paras in tree.section_bodies() for p in paras)
+        assert edge in bodies and (note in bodies) is noted
+        assert all(p in tree.to_markdown(body=True) for paras in tree.section_bodies() for p in paras)
+        texts = "\n".join(section_texts(tree))
+        assert edge in texts and (note in texts) is noted
+    assert [t for _k, t, _p in notes_of(on)] == [note]
+    assert [n["found_by"] for s in on.sections for n in s["footnotes"]] == ["marker"]
+    small = on.chunks(max_chars=120, min_chars=0)
+    holder = [c for c in small if c.footnotes]
+    assert len(holder) == 1 and "shed1" in holder[0].text  # on the chunk whose text carries the marker

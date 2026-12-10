@@ -55,6 +55,7 @@ class DoclingHints:
     furniture: set[int] = field(default_factory=set)
     body: set[int] = field(default_factory=set)  # any other labelled text: text, list items, captions, code
     item: dict[int, int] = field(default_factory=dict)  # heading line -> its Docling item, to keep items apart
+    in_picture: set[int] = field(default_factory=set)  # text read out of a picture, captions aside (Docling's lines only)
     lines_from_docling: bool = False  # the lines (and any outline) are Docling's own, not a PDF's
     # Lines from Docling items labelled ``footnote`` -> their item, numbered in reading order (a note that runs onto
     # the next page is one item with a line on each page). Only for Docling's own lines; read only by
@@ -118,6 +119,25 @@ def _items(d: dict) -> Iterator[dict]:
             item = _resolve(d, ref)
             yield item
             stack.extend(c["$ref"] for c in reversed(item.get("children", [])))
+
+
+def _in_picture(d: dict, item: dict) -> bool:
+    """Docling places the item inside a picture: its parent, or a parent further up towards the body, is a
+    picture. Such text was read out of the picture itself: a chart's words, a diagram's labels, or scraps of a
+    logo or a decoration. Docling also stores a picture's caption under the picture; the caller sets captions
+    apart by their label."""
+    seen: set[str] = set()
+    try:
+        while True:
+            ref = (item.get("parent") or {}).get("$ref", "")
+            if ref.startswith("#/pictures/"):
+                return True
+            if ref.count("/") != 2 or ref in seen:  # the body or the furniture tree, no parent, or a loop
+                return False
+            seen.add(ref)
+            item = _resolve(d, ref)
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):  # a parent that does not resolve
+        return False
 
 
 def _clean(text: str) -> str:
@@ -272,7 +292,16 @@ def extraction_from_docling(doc: Any, levels: str = "outline") -> Extraction:
     Docling gives no font sizes. A heading's size is read from the height of its box. When
     Docling's heading levels differ (its heading-hierarchy stage, or a format with marked-up
     levels), they are used as the document's outline (`levels="outline"`), as bookmarks would
-    be, or stand in for the size (`levels="size"`)."""
+    be, or stand in for the size (`levels="size"`).
+
+    Each line keeps its item's whole box, and a table's rows all keep the table's box. Sections are
+    found without the lines whose box reaches into the page's top or bottom band
+    (`structure.furniture_of`), but the text exports keep those whose box only reaches into it
+    (`structure.text_furniture_of`), so a paragraph or table near the page's edge stays in the text.
+    Text that Docling places inside a picture is the exception: near the page's edge it stays out of the
+    text, because there it is most often a scrap of a logo or a decoration that repeats from page to page.
+    A caption is not such text, though Docling stores it under its picture: it describes the picture and
+    was not read out of it, so it comes back like a paragraph."""
     d = as_dict(doc)
     pieces = _read(d)
     found = {it.get("level") for it, *_ in pieces if it.get("label") == "section_header"}
@@ -311,6 +340,8 @@ def extraction_from_docling(doc: Any, levels: str = "outline") -> Extraction:
         (hints.headers if label in HEADING else hints.furniture if label in FURNITURE else hints.body).add(i)
         if label == NOTE:
             hints.notes[i] = note_items[id(item)]
+        if label != "caption" and _in_picture(d, item):  # a caption describes the picture, it is not text in it
+            hints.in_picture.add(i)
     with_text = {ln.page for ln in lines}
     pages = [Page(n=n, width=float(s["width"]), height=float(s["height"]), origin_x=0.0, origin_y=0.0, rotation=0,
                   has_text=n in with_text) for n, s in sorted(pages_meta.items())]

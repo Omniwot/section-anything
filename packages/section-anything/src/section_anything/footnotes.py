@@ -162,15 +162,23 @@ class Separated:
     parts: list[tuple[list[Any], list[Paragraph]]] = field(default_factory=list)
 
 
-def separate(ext: Any, resolved: list[dict], furniture: set[int]) -> Separated:
-    """Set the Docling notes of `ext` apart from the text of the `resolved` sections (see the module)."""
+def separate(ext: Any, resolved: list[dict], furniture: set[int], text_furniture: set[int] | None = None) -> Separated:
+    """Set the Docling notes of `ext` apart from the text of the `resolved` sections (see the module).
+
+    `furniture` is the set the sections were found without (`structure.furniture_of`): it says which
+    notes the furniture rules drop, and a note's marker is looked for in the lines it keeps.
+    `text_furniture` is the set the text leaves out (`structure.text_furniture_of`, a part of
+    `furniture`; the same set when not given): the offsets are places in that text, the section
+    bodies without `text_furniture` and without the note lines."""
     from section_anything.docling_input import hints_of
 
     hints = hints_of(ext)
     note_item = dict(hints.notes) if hints is not None and hints.lines_from_docling else {}
     skip = set(note_item)
-    parts = section_parts(ext, resolved, furniture | skip)
-    out = Separated(skip=skip, notes=[[] for _ in resolved], offsets=[[] for _ in resolved], parts=parts)
+    parts = section_parts(ext, resolved, furniture | skip)  # the lines a note can be placed by
+    same = text_furniture is None or text_furniture == furniture
+    text_parts = parts if same else section_parts(ext, resolved, text_furniture | skip)  # the text itself
+    out = Separated(skip=skip, notes=[[] for _ in resolved], offsets=[[] for _ in resolved], parts=text_parts)
     if not note_item or not resolved:
         return out
     lines = ext.lines
@@ -179,14 +187,21 @@ def separate(ext: Any, resolved: list[dict], furniture: set[int]) -> Separated:
     def section_of(i: int) -> int:
         return max(bisect.bisect_right(starts, i) - 1, 0)
 
-    where: dict[int, tuple[int, int]] = {}  # kept line -> (section, offset of its text in the section's body)
+    def places(of: list[tuple[list[Any], list[Paragraph]]]) -> dict[int, tuple[int, int]]:
+        found: dict[int, tuple[int, int]] = {}  # kept line -> (section, offset of its text in the section's body)
+        for k, (_head, paras) in enumerate(of):
+            pos = 0
+            for para in paras:
+                for ln, off in zip(para.lines, para.offsets, strict=True):
+                    found.setdefault(ln.i, (k, pos + min(off, len(para.text))))
+                pos += len(para.text) + 2
+        return found
+
+    placing = places(parts)
+    in_text = placing if same else places(text_parts)
+    where = {i: in_text.get(i, place) for i, place in placing.items()}  # the placing lines, at their place in the text
     heads: dict[int, int] = {}  # heading line -> its section
-    for k, (head, paras) in enumerate(parts):
-        pos = 0
-        for para in paras:
-            for ln, off in zip(para.lines, para.offsets, strict=True):
-                where.setdefault(ln.i, (k, pos + min(off, len(para.text))))
-            pos += len(para.text) + 2
+    for k, (head, _paras) in enumerate(parts):
         for ln in head:
             heads.setdefault(ln.i, k)
     ends = {i: (k, off + len(lines[i].text.strip())) for i, (k, off) in where.items()}

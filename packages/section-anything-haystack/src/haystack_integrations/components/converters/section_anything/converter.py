@@ -86,6 +86,9 @@ class SectionAnythingConverter:
             Other options for `section_anything.section`: `model`, `base_url`, `provider`, `max_usd` (the
             per-document cost cap), `prices`, `over_budget`, `max_pages`, `extract_timeout`, `progress`,
             `settings`. Anything not given falls back to the `SECTIONANY_*` environment variables.
+            With `separate_footnotes=True` (experimental; the source is a Docling document saved as JSON, and
+            the section-anything release must have the option), the notes are not in the section or chunk
+            text; the documents' meta does not carry them (they are only in the tree's own `footnotes`).
         """
         self.mode = mode
         self.include_heading = include_heading

@@ -14,7 +14,10 @@ if TYPE_CHECKING:
 
 
 class SectionAnyParser(NativeParserBase):
-    """Mode from ``SECTIONANY_MODE`` (free | quick | standard | local:<model>)."""
+    """Mode from ``SECTIONANY_MODE`` (free | quick | standard | local:<model>).
+
+    PDFs only, and no `section` options are passed on, so `separate_footnotes` (a Docling document
+    as the input) does not apply here: notes stay in the blocks' text as the PDF prints them."""
 
     engine_name = "sectionany"
     empty_content_label = "Section Anything"
@@ -37,7 +40,7 @@ class SectionAnyParser(NativeParserBase):
 
     def extract(self, source: Path, *, parsed_dir: Path, asset_dir: Path, base_name: str,
                 runtime: NativeExtractRuntime | None = None) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
-        from section_anything.structure import furniture_of
+        from section_anything import structure
 
         from lightrag_section_anything import __version__
         from lightrag_section_anything.blocks import build_blocks
@@ -45,7 +48,9 @@ class SectionAnyParser(NativeParserBase):
 
         tree = section_pdf(source, self.mode)
         ext = tree.extraction
-        blocks, doc_title = build_blocks(ext, tree.resolved, furniture_of(ext),
+        # The lines the text exports leave out; releases before text_furniture_of left out furniture_of's.
+        hidden = getattr(structure, "text_furniture_of", structure.furniture_of)(ext)
+        blocks, doc_title = build_blocks(ext, tree.resolved, hidden,
                                          synthetic_titles=os.getenv("SECTIONANY_SYNTHETIC_TITLES") == "true")
         if not any(b["content"].strip() for b in blocks):
             raise ValueError("no text extracted; scanned PDFs need an OCR engine, e.g. name.[mineru-P].pdf")
