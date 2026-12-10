@@ -436,7 +436,7 @@ def _zone_heads(ext: Extraction, body: float, heights: dict[int, tuple[float, fl
 
 
 EDGE_BAND = 0.06  # the top and bottom bands of a page, as shares of its height, where a plain line is furniture
-# A page number in Roman numerals ("xvii", "- IV -"), which the digit masks above do not catch.
+# A page number in Roman numerals ("xvii", "- IV -"), which the digit masks in `_furniture` below do not catch.
 ROMAN_FOLIO = re.compile(r"(?i)[\s\-–—|.]*(?=[ivx])x{0,3}(?:ix|iv|v?i{0,3})[\s\-–—|.]*")
 
 
@@ -462,9 +462,9 @@ def _furniture(ext: Extraction) -> set[int]:
     furniture only when its whole box lies inside the band, or when it reaches
     into the band and holds nothing but a page number in Roman numerals; a
     paragraph or table that only reaches into the band is content. A line Docling
-    labels a heading keeps the plain test: its box holds one printed line, as a
-    PDF's line does, and one of body size at the page's edge can as well be a
-    running head or a table's title."""
+    labels a heading keeps the plain test, as before: only a heading of body size
+    or smaller is caught by it, and such a line at the page's edge can as well be
+    a running head or a table's title as the start of a section."""
     hints = ext._derived.get("docling")  # Docling's page headers and footers (docling_input)
     whole_boxes = hints is not None and hints.lines_from_docling
     headings = hints.headers if hints is not None else set()
