@@ -25,8 +25,12 @@
 - Cost cap: checked before every attempt. The prompt is counted at one token per UTF-8 byte plus an
   allowance for the answer format (`prompt_tokens`), and each call's output tokens are limited to what the
   remaining budget can pay for. A call in flight holds that amount (`Usage.reserved_usd`) until its
-  cost is counted, so calls made at the same time each hold their own. If the provider reports more
-  prompt tokens than were counted, a warning is logged once and `Usage.undercounted` counts the call.
+  cost is counted, so calls made at the same time each hold their own. For Claude models on Anthropic's own
+  API, when that count would cost something (it is over the model's price step, or it would lower the call's
+  output limit or refuse the call), Anthropic's free token-count endpoint is asked once for the prompt's real
+  size and that number plus a small margin is used instead (`ask_count`); if the endpoint cannot be reached
+  the byte count stays. If the provider reports more prompt tokens than were counted, a warning is logged
+  once and `Usage.undercounted` counts the call.
 - Errors kept in logs and call records name the error type, HTTP status and error code, never
   prompt or response text (the prompt is the document). Prompt text is stored in call records
   only with `store_prompts`.
@@ -52,7 +56,15 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from section_anything.config import ANTHROPIC_EXTRA, BROWSER_PREFIX, CLAUDE_PREFIX, LOCAL_PREFIX, Price, Settings
+from section_anything.config import (
+    ANTHROPIC_BASE_URL,
+    ANTHROPIC_EXTRA,
+    BROWSER_PREFIX,
+    CLAUDE_PREFIX,
+    LOCAL_PREFIX,
+    Price,
+    Settings,
+)
 from section_anything.errors import ConfigError, CostCapExceeded, LlmCallFailed, limit_hint
 
 __all__ = ["BROWSER_PREFIX", "LOCAL_PREFIX", "CallSink", "CostCapExceeded", "LlmCallFailed", "Usage", "price_of",
@@ -66,6 +78,10 @@ CallSink = Callable[[dict], Awaitable[None]]
 # tokens than bytes; ordinary text needs a half to a fifth of that), plus the bytes of the answer format's
 # JSON schema, plus this many tokens for the message framing. See `prompt_tokens`.
 COUNT_ALLOWANCE_TOKENS = 1_024
+# Claude models on Anthropic's own API: the token-count endpoint's answer is held with this margin on top (the
+# provider calls its count an estimate), and the request for it may take this long before the byte count stays.
+COUNT_MARGIN_SHARE, COUNT_MARGIN_TOKENS = 0.01, 64
+COUNT_SECONDS = 20.0
 # Claude's tokenizer counts many more tokens than OpenAI's on the line-numbered, tagged prompts: 1.86
 # characters per token on READoc arXiv 0905.3502 (70,700 characters, 38,019 tokens; gpt-6-luna counted
 # 29,612). Used by the up-front estimate only (`ESTIMATE_CHARS_PER_TOKEN`), not by the cap check.
@@ -160,6 +176,10 @@ class Usage:
     # Paid attempts for which the provider reported more prompt tokens than the cap check had counted
     # (`prompt_tokens`): 0 unless the check's count was too low, and then the cap may have been passed.
     undercounted: int = 0
+    # Claude prompts whose real size was asked of the token-count endpoint: the count to hold (the answer plus
+    # the margin), or None when the request failed, by `_count_key`. Asked at most once per prompt.
+    counts: dict[str, int | None] = field(default_factory=dict)
+    count_requests: int = 0  # requests sent to the token-count endpoint (kept out of `summary()`)
     # Standard: one entry per window answer kept, in window order: the PREVIOUS SECTIONS its prompt carried and
     # where they came from (`llm_text`). For analysis only; kept out of `summary()` and of the call records.
     window_previous: list[dict] = field(default_factory=list)
@@ -723,6 +743,86 @@ def prompt_tokens(model: str, prompt: str, schema: type[BaseModel] | None = None
     return len(prompt.encode("utf-8")) + extra + COUNT_ALLOWANCE_TOKENS
 
 
+def _count_key(model: str, prompt: str, schema: type[BaseModel] | None) -> str:
+    name = "" if schema is None else f"{schema.__module__}.{schema.__qualname__}"
+    return hashlib.sha256(f"{model}\0{name}\0{prompt}".encode()).hexdigest()
+
+
+def held_tokens(model: str, prompt: str, schema: type[BaseModel] | None, usage: Usage,
+                settings: Settings | None = None) -> int:
+    """The prompt tokens the cap check holds for a call: the token-count endpoint's answer with its margin when
+    this prompt was asked about (`ask_count`), else the byte count (`prompt_tokens`). Never above the byte count."""
+    worst = prompt_tokens(model, prompt, schema, settings)
+    exact = usage.counts.get(_count_key(model, prompt, schema))
+    return worst if exact is None else min(worst, exact)
+
+
+def can_ask_count(model: str, settings: Settings | None = None) -> bool:
+    """Whether `model` is a Claude model reached on Anthropic's own API, where the token-count endpoint exists."""
+    s = settings or Settings()
+    return _is_anthropic(model, s) and s.base_url_for(model).rstrip("/") == ANTHROPIC_BASE_URL
+
+
+def over_price_step(model: str, tokens: int, settings: Settings | None = None) -> bool:
+    """Whether a prompt of `tokens` tokens is priced at the model's long-prompt rate."""
+    price = (settings or Settings()).price_for(model)
+    return price is not None and price.for_prompt(tokens) is not price
+
+
+def _costs_something(price: Price | None, tokens: int, usage: Usage, cap: float, wanted: int) -> bool:
+    """Whether holding `tokens` prompt tokens costs this call something: the count is over the model's price
+    step, or it lowers the call's output limit, or it refuses the call. False when no cap applies, and when the
+    cap is already reached (the call is refused whatever its size)."""
+    if price is None or not usage.priced or _is_free(price) or _over_cap(usage, cap, price):
+        return False
+    if price.for_prompt(tokens) is not price:
+        return True
+    try:
+        return _affordable_output(price, tokens, usage, cap, wanted) < wanted
+    except CostCapExceeded:
+        return True
+
+
+async def ask_count(model: str, system: str, user: str, schema: type[BaseModel], usage: Usage,
+                    settings: Settings | None = None, *, effort: str | None = "low", client: Any = None) -> int:
+    """Ask Anthropic's token-count endpoint for the real size of this call's prompt (free: no model runs), keep
+    the answer plus the margin in `usage.counts`, and return the prompt tokens to hold (`held_tokens`). At most
+    one request per prompt: a prompt already asked about is not asked again, whatever the first answer was. For
+    any model but a Claude model on Anthropic's own API nothing is sent. If the request fails, times out
+    (`COUNT_SECONDS`) or returns nothing usable, the byte count stays."""
+    s = settings or Settings()
+    prompt = f"{system}\n\n{user}"
+    key = _count_key(model, prompt, schema)
+    if key in usage.counts or not can_ask_count(model, s):
+        return held_tokens(model, prompt, schema, usage, s)
+    usage.counts[key] = None  # asked: whatever happens next, not again
+    own = client is None
+    try:
+        from anthropic import transform_schema
+        output_config: dict[str, Any] = {"format": {"type": "json_schema", "schema": transform_schema(schema)}}
+        if claude_effort := _claude_effort(effort):
+            output_config["effort"] = claude_effort
+        if own:
+            client = _client(model, s)
+        usage.count_requests += 1
+        async with asyncio.timeout(COUNT_SECONDS):
+            answer = await client.messages.count_tokens(
+                model=model, system=system, messages=[{"role": "user", "content": user}], output_config=output_config)
+        tokens = getattr(answer, "input_tokens", None)
+        if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens > 0:
+            usage.counts[key] = math.ceil(tokens * (1 + COUNT_MARGIN_SHARE)) + COUNT_MARGIN_TOKENS
+    except Exception as exc:  # noqa: BLE001 - the byte count stays
+        # Type and status only: an error can echo the request, which holds document text.
+        logger.info("token count request failed, the byte count is used: %s", describe_error(exc))
+    finally:
+        if own and client is not None:
+            try:
+                await client.close()
+            except Exception:  # noqa: BLE001 - closing must never fail a run
+                pass
+    return held_tokens(model, prompt, schema, usage, s)
+
+
 def _affordable_output(price: Price | None, prompt_tokens: int, usage: Usage, cap: float, wanted: int) -> int:
     """Output tokens this call may use so that its worst case (`prompt_tokens` prompt tokens, priced at the
     price step that count falls in) stays within the cap."""
@@ -952,10 +1052,15 @@ async def _structured_anthropic(
     client = _client(model, settings)
     last: BaseException | None = None
     retries = _Retries(attempts, settings.llm_timeout_seconds)
-    count = prompt_tokens(model, prompt, schema, settings)
-    counted = _counted(price, usage, count)
+    count = held_tokens(model, prompt, schema, usage, settings)
+    asked = _count_key(model, prompt, schema) in usage.counts or images or not can_ask_count(model, settings)
     try:
         while True:
+            if not asked and _costs_something(price, count, usage, cost_cap_usd, max_output_tokens):
+                # The byte count costs this call something: ask for the prompt's real size, once.
+                asked = True
+                count = await ask_count(model, system, user, schema, usage, settings, effort=effort, client=client)
+            counted = _counted(price, usage, count)
             await _pause(retries, usage, cost_cap_usd, price, count, max_output_tokens)
             if _over_cap(usage, cost_cap_usd, price):  # re-checked before every paid attempt
                 raise _cap_reached(usage, cost_cap_usd)

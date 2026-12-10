@@ -801,7 +801,8 @@ differently. If you run one, results are welcome in an issue.
   `tree.downgraded`, or refused with `CostCapExceeded` when `over_budget="fail"`. A model you pass
   (`model=`, `--model`) stays with the run: Standard on it goes to Quick on it.
 - **The cap while running.** Before every model call the library counts the prompt at one token
-  per byte of text, far more than ordinary text needs, plus an allowance for the answer format,
+  per byte of text, far more than ordinary text needs, plus an allowance for the answer format
+  (for Claude models it may ask Anthropic's free token-count endpoint for the real size instead),
   and limits the length of the answer so that the call fits in what is left of the cap. A call
   that cannot fit is not made. A downgrade continues the same budget. The SDK's own retries are
   off; one retry on an unusable answer is counted. Costs are worked out from the token counts the

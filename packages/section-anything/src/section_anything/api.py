@@ -17,8 +17,9 @@ Costs: a cloud model with no known price is refused before anything is read. Bef
 runs, its estimated cost is checked against the per-document cap (`max_usd`); a run over the cap
 is downgraded (standard -> quick -> free; an explicit `model` stays with the run) or refused
 (``over_budget="fail"``). While it runs, the cap is checked before every call: the prompt is counted at
-one token per byte of text plus an allowance for the answer format, and the call's output is limited
-to what the remaining budget can pay for; a call that cannot fit is not made.
+one token per byte of text plus an allowance for the answer format (for Claude models on Anthropic's
+own API the library may ask Anthropic's free token-count endpoint for the real size instead), and the
+call's output is limited to what the remaining budget can pay for; a call that cannot fit is not made.
 """
 
 from __future__ import annotations
@@ -694,9 +695,6 @@ def section(
     `base_url`, and in `section_many` with `workers` above 1. While the windows are read together
     they share the per-document cap: a window waits while the cap could not pay for it at its full
     output beside the ones already running, so under a tight cap the windows go one at a time.
-    Each window in flight needs room in the cap for its largest possible cost (on Claude Haiku 5.5
-    about $0.30 for a full window), so at the default cap long documents are read one window at a
-    time on that model; raise `max_usd` to read more at once.
     The answers are joined in document order. If a window fails, the windows after it are stopped,
     and calls already sent may be billed. It has been measured on one model only (Claude Haiku
     5.5, on long documents): faster, with no change detected in the sections found; other models

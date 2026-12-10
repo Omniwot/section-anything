@@ -61,8 +61,12 @@ class Api:
         self.answers = list(answers)
         self.requests: list[httpx2.Request] = []
         self.client_kwargs: list[dict] = []
+        self.count_requests = 0
 
     def handler(self, request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.endswith("/count_tokens"):  # no token-count endpoint here: the byte count stays
+            self.count_requests += 1
+            return httpx2.Response(404, json={"type": "error", "error": {"type": "not_found_error", "message": "x"}})
         self.requests.append(request)
         body = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
         return httpx2.Response(200, headers={"content-type": "text/event-stream", "request-id": "req_test"},

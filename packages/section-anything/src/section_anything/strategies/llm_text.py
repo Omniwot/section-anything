@@ -30,8 +30,13 @@ from section_anything.extract import Extraction, Line
 from section_anything.llm import (
     MAX_OUTPUT_TOKENS,
     Usage,
+    _is_free,
     _worst_cost,
+    ask_count,
+    can_ask_count,
     fits_together,
+    held_tokens,
+    over_price_step,
     prompt_tokens,
     structured,
     token_profile,
@@ -309,13 +314,28 @@ def _custom_endpoint(ctx: Context) -> bool:
     return (ctx.settings or Settings()).base_url_for(ctx.model).rstrip("/") not in (OPENAI_BASE_URL, ANTHROPIC_BASE_URL)
 
 
+async def _real_size(ctx: Context, system: str, user: str, effort: str | None, waiting: bool) -> None:
+    """Claude models on Anthropic's own API: ask the token-count endpoint for this window prompt's real size
+    (`llm.ask_count`, at most once per prompt) when its byte count costs something: it is over the model's price
+    step, or (`waiting`) the cap could not hold the call beside the others at that count. Nothing is sent for any
+    other model, for a free or unpriced model, or when the byte count costs nothing."""
+    s = ctx.settings or Settings()
+    price = s.price_for(ctx.model)
+    if price is None or not ctx.usage.priced or not can_ask_count(ctx.model, s) or _is_free(price):
+        return
+    worst = prompt_tokens(ctx.model, f"{system}\n\n{user}", TextResult, s)
+    if waiting or over_price_step(ctx.model, worst, s):
+        await ask_count(ctx.model, system, user, TextResult, ctx.usage, s, effort=effort)
+
+
 def _call_hold(ctx: Context, prompt: str) -> float:
     """The most one window call can spend, as the gate counts it: `CALL_ATTEMPTS` attempts at the full output limit,
-    the prompt (`structured`'s `system + "\n\n" + user`) counted as the cap check counts it (`llm.prompt_tokens`:
-    one token per UTF-8 byte plus the allowance) and priced as `llm._worst_cost` prices an attempt (the long-prompt
-    price above its token limit); 0 for an unpriced or free model."""
+    the prompt (`structured`'s `system + "\n\n" + user`) counted as the cap check counts it (`llm.held_tokens`:
+    one token per UTF-8 byte plus the allowance, or the token-count endpoint's answer with its margin when this
+    prompt was asked about) and priced as `llm._worst_cost` prices an attempt (the long-prompt price above its
+    token limit); 0 for an unpriced or free model."""
     s = ctx.settings or Settings()
-    tokens = prompt_tokens(ctx.model, prompt, TextResult, s)
+    tokens = held_tokens(ctx.model, prompt, TextResult, ctx.usage, s)
     return CALL_ATTEMPTS * _worst_cost(s.price_for(ctx.model), tokens, ctx.usage, MAX_OUTPUT_TOKENS)
 
 
@@ -504,7 +524,7 @@ class LlmTextStrategy(Strategy):
                 f"DOCUMENT SLICE (lines {a}–{b - 1} of {len(rows)}):\n" + "\n".join(rows[a:b])
             )
 
-        def read_next_beside(again_user: str, secs: list[TextSection]) -> None:
+        async def read_next_beside(again_user: str, secs: list[TextSection]) -> None:
             """Start window k + 1's first reading now, beside window k's re-read (`again_user`)."""
             nonlocal ahead
             if ahead is not None or k + 1 >= len(windows):
@@ -512,9 +532,18 @@ class LlmTextStrategy(Strategy):
             na, nb = windows[k + 1]
             user = user_for(na, nb, found + _proposals(ext, secs))
             system = _system(TEXT_SYSTEM, ctx.settings)
-            counts = [prompt_tokens(ctx.model, f"{system}\n\n{u}", TextResult, ctx.settings)
-                      for u in (again_user, user)]
-            if not fits_together(ctx.usage, ctx.cost_cap_usd, ctx.model, counts, ctx.settings):
+
+            def counts() -> list[int]:
+                return [held_tokens(ctx.model, f"{system}\n\n{u}", TextResult, ctx.usage, ctx.settings)
+                        for u in (again_user, user)]
+
+            # Both prompts' real sizes are asked for here, before either call starts, when their byte counts cost
+            # something (over the price step, or the two would not fit together): the calls then find them and
+            # start in the same order as before.
+            apart = not fits_together(ctx.usage, ctx.cost_cap_usd, ctx.model, counts(), ctx.settings)
+            for u in (again_user, user):
+                await _real_size(ctx, system, u, self.effort, apart)
+            if not fits_together(ctx.usage, ctx.cost_cap_usd, ctx.model, counts(), ctx.settings):
                 return
             ctx.progress((k + 1) / len(windows), f"Reading lines {na}–{nb - 1} ({k + 2}/{len(windows)})")
             task = asyncio.ensure_future(self._read(ctx, user, na, nb, f"read window {k + 2}/{len(windows)}"))
@@ -620,6 +649,9 @@ class LlmTextStrategy(Strategy):
                 nonlocal calls
                 calls += 1
                 mine["steps"].append(step)
+                # A prompt not asked about yet (a re-read, a half): its real size, when its byte count costs something.
+                hold = _call_hold(c, f"{system}\n\n{user}")
+                await _real_size(c, system, user, self.effort, c.usage.cost_usd + gate.held + hold > gate.cap)
                 async with gate.slot((k, calls), _call_hold(c, f"{system}\n\n{user}")):
                     return await self._read(c, user, a, b, step)
 
@@ -666,6 +698,16 @@ class LlmTextStrategy(Strategy):
                         _cancel_once(later)
             return done
 
+        async def sizes() -> None:
+            """Claude on Anthropic's own API: the real sizes of windows 2 to n's first prompts, asked for together
+            before any of them starts, where the byte counts cost something (over the price step, or the cap
+            could not hold all of them at once). The gate then holds each at its real size, and the windows
+            queue in window order as before."""
+            users = [user_for(k, *windows[k])[0] for k in range(1, n)]
+            holds = [_call_hold(ctx, f"{system}\n\n{u}") for u in users]
+            waiting = ctx.usage.cost_usd + sum(holds[:gate.limit]) > gate.cap
+            await asyncio.gather(*(_real_size(ctx, system, u, self.effort, waiting) for u in users))
+
         def start(ks: range) -> None:
             for k in ks:  # tasks[k] is window k
                 t = asyncio.ensure_future(window(k))
@@ -701,6 +743,7 @@ class LlmTextStrategy(Strategy):
                 await drain()
                 if first_failed() is None:
                     scheme[:] = _scheme_previous([p for part in per[0]["parts"] for p in part[3]])
+                    await sizes()
                     start(range(1, n))
                     await drain()
             except BaseException:  # the caller was cancelled: stop every window and let each clean up, bounded
@@ -744,7 +787,7 @@ class LlmTextStrategy(Strategy):
 
     async def _check_coverage(self, ctx: Context, sig: _Signals, rows: list[str], windows: list[tuple[int, int]],
                               k: int, user: str, secs: list[TextSection],
-                              beside: Callable[[str, list[TextSection]], None] | None = None, *,
+                              beside: Callable[[str, list[TextSection]], Awaitable[None]] | None = None, *,
                               parallel: _Parallel | None = None) -> list[TextSection] | None:
         """Read window `k` once more if its answer leaves many heading-like lines unlisted, and keep
         the answer that lists more of them; None if the re-read was cut off at the output limit. Each
@@ -778,7 +821,7 @@ class LlmTextStrategy(Strategy):
         if beside is not None:
             # Started as a task, so it runs once the re-read is waiting on the model (the re-read takes
             # its call-log number and step first).
-            beside(again_user, secs)
+            await beside(again_user, secs)
         try:
             again = await reread
         except (CostCapExceeded, LlmCallFailed) as exc:
