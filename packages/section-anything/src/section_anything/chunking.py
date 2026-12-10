@@ -5,7 +5,9 @@ split on paragraph breaks, then on sentence ends, then cut, packing greedily up 
 sibling sections are merged up to `min_chars`; a heading with no body still gives one chunk (its
 heading), so a headings-only document yields chunks rather than nothing. Every chunk knows its
 heading path, its section and its pages, and a chunk that starts inside a list also knows the line
-that introduces the list (`Chunk.lead_in`, opt-in). Pure Python, deterministic, no model.
+that introduces the list (`Chunk.lead_in`, opt-in). Chunks from `SectionTree.chunks` also know the
+pages and the character span of their own text (`Chunk.text_page_start`, `text_page_end`, `start`,
+`end`). Pure Python, deterministic, no model.
 
     >>> for chunk in tree.chunks(max_chars=1500):
     ...     print(chunk.heading_path, len(chunk.text))
@@ -15,6 +17,7 @@ Lengths are measured by `length`, `len` by default; pass a token counter to cap 
 
 from __future__ import annotations
 
+import bisect
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -26,6 +29,7 @@ from section_anything.export import heading_text
 from section_anything.titles import fold
 
 if TYPE_CHECKING:
+    from section_anything.export import Paragraph
     from section_anything.references import Reference
 
 PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n+")
@@ -92,7 +96,19 @@ class Chunk:
     a marker that stands alone on the line before), whose introducing line is in an earlier chunk
     of the same section (not of a merged neighbour): then it holds that line (its last sentence, at
     most 300 characters), for example "Apply the following changes to Method 2:" for a chunk that
-    starts at "(ii) Record the result ...", so that the chunk's items can be read on their own."""
+    starts at "(ii) Record the result ...", so that the chunk's items can be read on their own.
+
+    `text_page_start` / `text_page_end` are the first and last page of the chunk's own text (its
+    `text` without the heading path that `prefix` adds, the repeated overlap and the lead-in), and
+    `start` / `end` its character span in `SectionTree.text`, from its first character to its last
+    (the span also holds the line breaks and the running headers and footers that the chunk's text
+    leaves out). A heading the chunk's text holds (a merged section's, or the heading of a section
+    with no body) counts as printed on its heading lines. They come from `SectionTree.chunks`; they are
+    None for chunks of sections passed to `chunk_sections` as plain dicts, whose text carries no
+    positions. A chunk none of whose text is on a line of its own (the heading of a section that
+    starts on the same line as the next one) gets its sections' pages and no span (`start` / `end`
+    None). `page_start` / `page_end` do not change: for a piece of a long section they can be several
+    pages wider than `text_page_start` / `text_page_end`."""
 
     text: str
     heading_path: list[str] = field(default_factory=list)
@@ -102,6 +118,10 @@ class Chunk:
     page_end: int | None = None
     referenced: list[ReferencedSection] = field(default_factory=list)
     lead_in: str = ""
+    text_page_start: int | None = None
+    text_page_end: int | None = None
+    start: int | None = None
+    end: int | None = None
 
     @property
     def prefixed_text(self) -> str:
@@ -119,7 +139,8 @@ class Chunk:
 def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min_chars: int = 200,
                    overlap_chars: int = 0, length: Length = len, prefix: bool = False,
                    expand_references: int = 0, reference_chars: int = 500,
-                   references: Sequence[Reference] | None = None, lead_in: bool = False) -> list[Chunk]:
+                   references: Sequence[Reference] | None = None, lead_in: bool = False,
+                   _sources: Sequence[_TextSource | None] | None = None) -> list[Chunk]:
     """Section-aware chunks with a size cap, in reading order.
 
     `sections` are section dicts (as in `SectionTree.sections` or `to_dict(text=True)`) with
@@ -157,6 +178,9 @@ def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min
     a repeated piece of the previous item. With the default `lead_in=False`, `lead_in` is "" on every
     chunk and `prefixed_text` is the heading path and the text alone.
 
+    The sections' `text` carries no positions, so `text_page_start`, `text_page_end`, `start` and
+    `end` are None on these chunks; `SectionTree.chunks` sets them from the PDF's lines.
+
     The result is the same for the same input and options."""
     if max_chars < 1:
         raise ValueError("max_chars must be at least 1")
@@ -166,12 +190,15 @@ def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min
         raise ValueError("overlap_chars must be smaller than max_chars")
     if expand_references < 0 or reference_chars < 1:
         raise ValueError("expand_references must be 0 or more and reference_chars at least 1")
+    if _sources is not None and len(_sources) != len(sections):
+        raise ValueError("_sources must give one entry per section")
     secs = [dict(s) for s in sections]
     if any("parent" not in s or "heading_path" not in s for s in secs):
         from section_anything.api import link_sections
 
         link_sections(secs)
-    bodies = [_body(s) for s in secs]
+    spans = [_body_span(s) for s in secs]
+    bodies = [str(s.get("text") or "")[a:b] for s, (a, b) in zip(secs, spans, strict=True)]
     links: Sequence[Reference] = ()
     if expand_references:
         if references is None:
@@ -179,27 +206,163 @@ def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min
 
             references = find_references(secs)
         links = references
+    placed = None if _sources is None else [_Placed(src, a) for src, (a, _b) in zip(_sources, spans, strict=True)]
     return _chunk(secs, bodies, max_chars=max_chars, min_chars=min_chars, overlap_chars=overlap_chars,
                   length=length, prefix=prefix, links=links, expand=expand_references, reference_chars=reference_chars,
-                  lead_in=lead_in)
+                  lead_in=lead_in, placed=placed)
 
 
 def _body(sec: dict[str, Any]) -> str:
     """The section's text without its heading line(s): a leading line (or two, for a wrapped
     heading) that prints the heading is dropped."""
-    text = str(sec.get("text") or "").strip()
+    a, b = _body_span(sec)
+    return str(sec.get("text") or "")[a:b]
+
+
+def _body_span(sec: dict[str, Any]) -> tuple[int, int]:
+    """Where `_body` lies in the section's `text`: the text stripped, without the leading line (or
+    two, for a wrapped heading) that prints the heading."""
+    raw = str(sec.get("text") or "")
+    lo, hi = _strip_span(raw, 0, len(raw))
     head = _key(heading_text(sec))
     if not head or "front_matter" in (sec.get("flags") or []):
-        return text
-    lines = text.split("\n")
+        return lo, hi
+    lines = raw[lo:hi].split("\n")
     acc = ""
     for n, line in enumerate(lines[:3], start=1):
         acc += _key(line)
         if acc.startswith(head):
-            return "\n".join(lines[n:]).strip() if len(acc) - len(head) <= 3 else "\n".join(lines[n - 1:]).strip()
+            cut = n if len(acc) - len(head) <= 3 else n - 1
+            at = sum(len(x) + 1 for x in lines[:cut])  # where line `cut` starts
+            return _strip_span(raw, min(lo + at, hi), hi)
         if not head.startswith(acc):
             break
-    return text
+    return lo, hi
+
+
+def _strip_span(text: str, a: int, b: int) -> tuple[int, int]:
+    """Where `text[a:b].strip()` lies in `text` (an empty span at `a` when nothing is left)."""
+    part = text[a:b]
+    lo, hi = a + len(part) - len(part.lstrip()), a + len(part.rstrip())
+    return (lo, hi) if lo < hi else (a, a)
+
+
+class _Run(NamedTuple):
+    """Characters `lo` to `hi` of a text, printed on `page`: from `start` in the document text, one
+    character for one, never past `stop`; or, when `whole`, standing for all of `start` to `stop` (a
+    heading written from its lines)."""
+
+    lo: int
+    hi: int
+    page: int
+    start: int
+    stop: int
+    whole: bool = False
+
+
+@dataclass
+class _TextSource:
+    """Where a section's `text` (as passed to `chunk_sections`) comes from in the document: `runs`, in
+    text order, for the characters printed in the PDF's lines, and `heading`, the lines that print
+    the section's heading (for the heading as the chunker writes it), or None. Built by
+    `_text_source`; `SectionTree.chunks` passes one per section."""
+
+    runs: list[_Run]
+    heading: _Run | None = None
+
+
+def _text_source(head: str, head_lines: Sequence[Any], paras: Sequence[Paragraph]) -> _TextSource:
+    """The `_TextSource` of a section text written as ``"\\n".join([head, "\\n\\n".join(paragraph texts)])``
+    (either part left out when empty), from the lines that print its heading and its paragraphs'
+    lines (`export.section_parts`)."""
+    heading = None
+    if head_lines:
+        first, last = head_lines[0], head_lines[-1]
+        heading = _Run(0, len(head), first.page, first.start, max(first.start, last.end), True)
+    runs: list[_Run] = []
+    pos = 0
+    if head:
+        if heading is not None:
+            runs.append(heading)
+        pos = len(head) + 1 if paras else len(head)
+    for n, para in enumerate(paras):
+        if n:
+            pos += 2  # paragraphs are joined by a blank line
+        for k, ln in enumerate(para.lines):
+            lo = para.offsets[k]
+            hi = para.offsets[k + 1] if k + 1 < len(para.lines) else len(para.text)
+            lead = len(ln.text) - len(ln.text.lstrip())  # `reflow` joins the lines' stripped text
+            runs.append(_Run(pos + lo, pos + hi, ln.page, ln.start + lead, ln.start + len(ln.text.rstrip())))
+        pos += len(para.text)
+    return _TextSource(runs, heading)
+
+
+class _Placed(NamedTuple):
+    """A section's `_TextSource` (or None), and where its `_body` starts in its text."""
+
+    source: _TextSource | None
+    body_at: int
+
+
+def _group_runs(secs: list[dict[str, Any]], bodies: list[str], group: list[int], placed: list[_Placed]) -> list[_Run]:
+    """The runs of a group's chunk text (`_chunk`): the body runs of each section, moved to where its
+    body stands in that text, and a whole run for each heading the text holds."""
+    out: list[_Run] = []
+
+    def body(i: int, at: int) -> None:
+        src = placed[i].source
+        if src is None:
+            return
+        shift, end = at - placed[i].body_at, at + len(bodies[i])
+        for r in src.runs:
+            lo, hi = max(r.lo + shift, at), min(r.hi + shift, end)
+            if lo < hi:
+                skip = lo - (r.lo + shift)  # characters cut off at the front
+                out.append(r._replace(lo=lo, hi=hi, start=r.start if r.whole else r.start + skip))
+
+    def head(i: int, at: int, size: int) -> None:
+        src = placed[i].source
+        if src is not None and src.heading is not None:
+            out.append(src.heading._replace(lo=at, hi=at + size))
+
+    if len(group) == 1:
+        k = group[0]
+        if bodies[k]:
+            body(k, 0)
+        else:
+            head(k, 0, len(_heading(secs[k])))
+        return out
+    pos = 0
+    for i in group:  # as `_merged_text` joins them
+        for part, is_head in ((heading_text(secs[i]), True), (bodies[i], False)):
+            if not part:
+                continue
+            if is_head:
+                head(i, pos, len(part))
+            else:
+                body(i, pos)
+            pos += len(part) + 2
+    return out
+
+
+def _place(runs: list[_Run], his: list[int], lo: int, hi: int) -> tuple[int | None, int | None, int | None, int | None]:
+    """First and last page and the character span in the document of characters `lo` to `hi` of a
+    chunk text whose runs are `runs` (`his`: their ends); all None when none of them is placed."""
+    pages: list[int] = []
+    first = last = None
+    for r in runs[bisect.bisect_right(his, lo):]:
+        if r.lo >= hi:
+            break
+        a, b = max(lo, r.lo), min(hi, r.hi)
+        if a >= b:
+            continue
+        s, e = (r.start, r.stop) if r.whole else (r.start + a - r.lo, min(r.start + b - r.lo, r.stop))
+        pages.append(r.page)
+        first = s if first is None else min(first, s)
+        last = e if last is None else max(last, e)
+    if not pages:
+        return None, None, None, None
+    return min(pages), max(pages), first, last
 
 
 def _key(text: str) -> str:
@@ -208,8 +371,9 @@ def _key(text: str) -> str:
 
 def _chunk(secs: list[dict[str, Any]], bodies: list[str], *, max_chars: int, min_chars: int,
            overlap_chars: int, length: Length, prefix: bool, links: Sequence[Reference] = (), expand: int = 0,
-           reference_chars: int = 500, lead_in: bool = False) -> list[Chunk]:
-    """Merge, then split: see `chunk_sections`."""
+           reference_chars: int = 500, lead_in: bool = False, placed: list[_Placed] | None = None) -> list[Chunk]:
+    """Merge, then split: see `chunk_sections`. With `placed` (each section's `_TextSource` and where
+    its body starts), each chunk also gets the pages and the span of its own text."""
     out: list[Chunk] = []
     for group in _groups(secs, bodies, max_chars, min_chars, length):
         k = group[0]
@@ -225,8 +389,15 @@ def _chunk(secs: list[dict[str, Any]], bodies: list[str], *, max_chars: int, min
         pieces = _pack(text, max_chars, overlap_chars, length)
         bounds = _merged_bounds(secs, bodies, group) if len(group) > 1 else [0]
         mine = [r for r in links if r["source"] in group] if expand else []
-        for n, (piece, at, shown) in enumerate(pieces):
+        runs = _group_runs(secs, bodies, group, placed) if placed is not None else []
+        his = [r.hi for r in runs]
+        for n, (piece, at, shown, stop) in enumerate(pieces):
             chunk = Chunk(piece, path, k, n, page_start, page_end)
+            if placed is not None:
+                first, last, chunk.start, chunk.end = _place(runs, his, at, stop)
+                if first is None:  # none of its text is on a line (a heading whose section has no line of its own)
+                    first, last = page_start, page_end
+                chunk.text_page_start, chunk.text_page_end = first, last
             if lead_in and n:
                 chunk.lead_in = _lead_in(text, at, max(b for b in bounds if b <= at), piece[:shown])
             if mine:
@@ -314,16 +485,16 @@ def _merged_bounds(secs: list[dict[str, Any]], bodies: list[str], group: list[in
     return bounds or [0]
 
 
-def _pack(text: str, max_chars: int, overlap: int, length: Length) -> list[tuple[str, int, int]]:
+def _pack(text: str, max_chars: int, overlap: int, length: Length) -> list[tuple[str, int, int, int]]:
     """Pack `text` into pieces of at most `max_chars`: paragraphs, then sentences, then cuts, in
     order, each piece taking as many units as fit. With `overlap`, each piece after the first
     starts with the previous piece's tail. Each piece comes with where its own first unit starts in
-    `text` (every unit is a verbatim part of `text`, found in order) and how many of its leading
-    characters repeat the previous piece (0 without overlap)."""
+    `text` (every unit is a verbatim part of `text`, found in order), how many of its leading
+    characters repeat the previous piece (0 without overlap), and where its last unit ends in `text`."""
     if length(text) <= max_chars:
-        return [(text, 0, 0)]
-    pieces: list[tuple[str, int, int]] = []
-    cur, first, shown, pos = "", 0, 0, 0
+        return [(text, 0, 0, len(text))]
+    pieces: list[tuple[str, int, int, int]] = []
+    cur, first, shown, pos, stop = "", 0, 0, 0, 0
     for unit, sep in _units(text, max_chars - overlap, length):
         at = text.find(unit, pos)
         at = pos if at < 0 else at
@@ -333,11 +504,12 @@ def _pack(text: str, max_chars: int, overlap: int, length: Length) -> list[tuple
         elif length(f"{cur}{sep}{unit}") <= max_chars:
             cur = f"{cur}{sep}{unit}"
         else:
-            pieces.append((cur, first, shown))
+            pieces.append((cur, first, shown, stop))
             tail = _tail(cur, overlap - length(sep), length) if overlap else ""
             cur, first, shown = (f"{tail}{sep}{unit}", at, len(tail) + len(sep)) if tail else (unit, at, 0)
+        stop = pos  # the end of the last unit in `cur`
     if cur:
-        pieces.append((cur, first, shown))
+        pieces.append((cur, first, shown, stop))
     return pieces
 
 
