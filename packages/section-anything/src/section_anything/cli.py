@@ -63,6 +63,14 @@ def build_parser() -> argparse.ArgumentParser:
                    help="API for --model (default: anthropic for claude-* models, otherwise openai)")
     p.add_argument("--base-url", default=None,
                    help="endpoint for the provider (default OpenAI's; Anthropic's for Claude models)")
+    p.add_argument("--parallel-windows", action="store_true",
+                   help="standard only, off by default: read window 1 of a long document alone, then the other "
+                        "windows (about 120,000 characters each) at the same time, each told window 1's sections, "
+                        "so the document takes less time. Applies only to documents of three or more windows read "
+                        "by a hosted model: windows are read one after another as usual for shorter documents, "
+                        "local and browser models, a custom --base-url, and with --workers above 1. A window waits "
+                        "while the cap could not pay for it beside the others, so under a tight --max-usd they go "
+                        "one at a time. Measured on one model only (Claude Haiku 5.5)")
     p.add_argument("--docling", type=Path, default=None, metavar="JSON",
                    help="Docling's output of the same PDF (saved as JSON) as hints: its section headers, page "
                         "headers and footers (one PDF only)")
@@ -85,6 +93,16 @@ def build_parser() -> argparse.ArgumentParser:
                    help="skip PDFs whose output file exists, to resume a stopped run")
     g.add_argument("--max-usd-total", type=float, default=None,
                    help="cost cap in USD for the whole run; each PDF's cap is lowered to what is left")
+    g.add_argument("--workers", type=int, default=None, metavar="N",
+                   help="quick and standard: up to N PDFs at once (1-16, default 1), so their model calls wait "
+                        "together; results in the same order and the same as one at a time unless a call nears its "
+                        "time limit: one PDF's rule work pauses the others' calls, which can then be cut and sent "
+                        "again (an extra attempt, possibly billed) or, with a short time limit, fail; one at a time "
+                        "anyway (with a warning) with --max-usd-total, local or browser models or a custom "
+                        "--base-url. Above 1, each PDF's windows are read one after another even with --parallel-windows")
+    g.add_argument("--extract-workers", type=int, default=None, metavar="N",
+                   help="PDFs read at once with --workers (1-4, default 1); each runs a worker process that can take "
+                        "a lot of memory on a large PDF: raise only with memory to spare")
     return p
 
 
@@ -151,9 +169,12 @@ def guidance_main(argv: list[str]) -> int:
 
 
 def _options(args: argparse.Namespace) -> dict:
-    return {"model": args.model, "provider": args.provider, "base_url": args.base_url, "max_usd": args.max_usd,
+    opts = {"model": args.model, "provider": args.provider, "base_url": args.base_url, "max_usd": args.max_usd,
             "over_budget": args.over_budget, "max_mb": args.max_mb, "max_pages": args.max_pages,
             "max_chars": args.max_chars, "extract_timeout": args.timeout}
+    if args.parallel_windows:  # passed only when given, so that without it the call is exactly as before
+        opts["parallel_windows"] = True
+    return opts
 
 
 def _render(tree, args: argparse.Namespace) -> str:
@@ -189,7 +210,9 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         return _folder_mode(args)
     batch_only = [flag for flag, on in (("--recursive", args.recursive), ("--skip-existing", args.skip_existing),
-                                        ("--max-usd-total", args.max_usd_total is not None)) if on]
+                                        ("--max-usd-total", args.max_usd_total is not None),
+                                        ("--workers", args.workers is not None),
+                                        ("--extract-workers", args.extract_workers is not None)) if on]
     if batch_only:
         print(f"section-anything: {', '.join(batch_only)}: only for a folder or several PDFs (with -o DIR)",
               file=sys.stderr)
@@ -289,8 +312,11 @@ def _folder_mode(args: argparse.Namespace) -> int:
             todo.append((pdf, target))
     done = failed = calls = 0
     spent = 0.0
+    # Passed only when given, so that without them the call is exactly as before.
+    overlap = {k: v for k, v in (("workers", args.workers), ("extract_workers", args.extract_workers)) if v is not None}
     try:
-        results = section_many([pdf for pdf, _ in todo], args.mode, max_usd_total=args.max_usd_total, **_options(args))
+        results = section_many([pdf for pdf, _ in todo], args.mode, max_usd_total=args.max_usd_total, **overlap,
+                               **_options(args))
         for k, r in enumerate(results):
             pdf, target = todo[k]
             spent += r.cost_usd

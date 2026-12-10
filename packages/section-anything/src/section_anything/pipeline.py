@@ -247,14 +247,16 @@ async def run(
     progress: Callable[[float, str], None] | None = None,
     usage: Usage | None = None,
     settings: Settings | None = None,
+    parallel_windows: bool = False,
 ) -> tuple[list[RawSection], list[dict], dict]:
     """Returns the strategy's raw proposals (kept for replay), the resolved
-    sections and the run metrics. `cost_cap_usd` bounds this run's model spend."""
+    sections and the run metrics. `cost_cap_usd` bounds this run's model spend. `parallel_windows`: see
+    `section` (Standard only)."""
     strategy = BY_ID[strategy_id]
     usage = usage or Usage()
     t0 = time.monotonic()
     ctx = Context(model=model, usage=usage, cost_cap_usd=cost_cap_usd,
-                  progress=progress or (lambda _f, _m: None), settings=settings)
+                  progress=progress or (lambda _f, _m: None), settings=settings, parallel_windows=parallel_windows)
     raw = await strategy.run(ext, ctx)
     s = settings or Settings()
     loc, contents = Locator(ext.text), strategy.contents(ext)

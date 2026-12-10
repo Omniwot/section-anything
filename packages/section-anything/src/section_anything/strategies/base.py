@@ -33,6 +33,9 @@ class Context:
     cost_cap_usd: float
     progress: Callable[[float, str], None] = field(default=lambda _f, _m: None)
     settings: Settings | None = None  # None: Settings() from the environment
+    # Standard only: read windows 2 to n at the same time once window 1 is read (`section(parallel_windows=True)`;
+    # `LlmTextStrategy.run` says when it reads in series anyway). Off by default.
+    parallel_windows: bool = False
 
 
 @dataclass

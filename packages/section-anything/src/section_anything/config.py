@@ -138,7 +138,7 @@ class Settings(BaseSettings):
     standard_model: str = "gpt-6-luna"
     local_model: str = ""  # Ollama model tag for mode "local"
     # Mode "auto": Free, then Quick check when Free found under three headings or their mean
-    # confidence is below this. 0.72 was picked on development documents only (research finding F044).
+    # confidence is below this. 0.72 was picked on development documents only.
     auto_threshold: float = Field(default=0.72, ge=0, le=1)
     ollama_base_url: str = "http://localhost:11434/v1"
     # Extra or overriding prices; merged over DEFAULT_PRICES. Env: JSON object.
@@ -161,7 +161,7 @@ class Settings(BaseSettings):
     # Outline check: in these modes, drop sections the PDF's bookmarks do not list when the
     # outline looks complete (`section_anything.outline_check`). "quick" also covers local mode.
     # Env: JSON list, e.g. SECTIONANY_DEMOTE_UNLISTED_HEADINGS='[]' to turn it off. On for "free" by
-    # default: held-out READoc +3.5 TEDS on papers and +6.1 on READMEs (research finding F012); for
+    # default: held-out READoc +3.5 TEDS on papers and +6.1 on READMEs; for
     # quick and standard the gain was nil or marginal.
     demote_unlisted_headings: list[Literal["free", "quick", "standard"]] = Field(
         default_factory=lambda: ["free"]
@@ -169,33 +169,40 @@ class Settings(BaseSettings):
     # Standard's coverage check: a window whose answer leaves many heading-like lines unlisted (the
     # model stopped early or skipped a run of headings) is read once more, and the answer that lists
     # more of them is kept. At most one extra call per window, and only while the per-document cap
-    # still covers it and the windows after it (research finding F043).
+    # still covers it and the windows after it.
     coverage_retry: bool = True
     # Quick and Standard (and local mode, which runs Quick's strategy): Free headings with evidence that
     # needs no model (bookmarks or printed contents list them, numbering that continues in a heading
     # style, a standard name) which the model's answer leaves out are put back ("restore"), or put back
     # when the outline lists them and otherwise shown to the model once more in one call per document,
-    # to keep or reject with a reason ("ask"); "off" leaves the answer as it is (research finding F059).
+    # to keep or reject with a reason ("ask"); "off" leaves the answer as it is.
     # Default "ask": on held-out READoc documents it raised Quick's heading-tree TEDS by 1.76 (CI +1.36
-    # to +2.18, 980 documents) by a rule fixed before the run (research finding F064).
+    # to +2.18, 980 documents) by a rule fixed before the run.
     keep_strong: Literal["off", "restore", "ask"] = "ask"
     # Contents check (opt-in): in these modes, every entry of the PDF's bookmarks (else its printed
     # table of contents) and of contents lists without page numbers that no section covers is looked
     # for in the body near its page and, when found, added as a heading flagged "from_contents"
     # (`section_anything.contents_check`); entries not found are listed in `possible_misses`. Off by
     # default: on held-out documents it removed under 1% of Free's missed headings and cost a little
-    # precision where bookmarks list far more than headings (research finding F057).
+    # precision where bookmarks list far more than headings.
     # Env: JSON list, e.g. SECTIONANY_CONTENTS_CHECK='["quick","standard"]'. "quick" also covers local mode.
     contents_check: list[Literal["free", "quick", "standard"]] = Field(default_factory=list)
     # Optional collection tuning: guidance on what sections look like in one type of document (for
     # example a sheet `write_guidance` wrote from sample documents of that type), appended to
     # Standard's instructions. Quick check (modes quick, auto, local) ignores it and logs a warning: with
-    # sheets it dropped real sections (research finding F069). Empty: the instructions are unchanged.
+    # sheets it dropped real sections in tests. Empty: the instructions are unchanged.
     heading_guidance: str = ""
 
     # Model calls.
     llm_timeout_seconds: float = Field(default=300.0, gt=0)
     local_timeout_seconds: float = Field(default=600.0, gt=0)
+    # Claude streams: end an attempt when no data at all (no event, no ping) has arrived for this many seconds,
+    # then retry it. None (default): off, so only the per-read limit and the total deadline above apply. Off
+    # because a healthy call can be quiet for long: with Claude's thinking display "omitted" (the default on
+    # Haiku, Sonnet and Opus 5.5) no event arrives while the model thinks, and the documentation gives pings no
+    # interval; healthy saved calls on long documents took up to 240 s. Set it only from measured quiet times
+    # (`longest_quiet_ms` in Usage.attempt_stats). The quiet clock includes the upload and the wait for headers.
+    llm_stall_seconds: float | None = Field(default=None, gt=0)
     store_prompts: bool = False  # keep full prompt text in call records handed to a sink
     langfuse: bool = False  # trace calls with Langfuse (needs the `langfuse` extra)
 

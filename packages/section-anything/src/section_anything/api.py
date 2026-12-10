@@ -30,7 +30,7 @@ import logging
 import math
 import os
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NotRequired
 
@@ -521,11 +521,18 @@ async def asection(
     extract_timeout: float | None = None,
     progress: Progress | None = None,
     docling: DoclingDocument | Mapping[str, Any] | str | os.PathLike[str] | None = None,
+    parallel_windows: bool = False,
     _usage: Usage | None = None,
+    _extract: Callable[..., Awaitable[Any]] | None = None,
 ) -> SectionTree:
-    """Async form of `section`."""
+    """Async form of `section`.
+
+    `_extract` (private, `section_many` with `workers`): runs the extraction step, ``await _extract(fn, *args,
+    **kwargs)``, in place of ``asyncio.to_thread``, so that a batch can bound how many run at once."""
     from section_anything import docling_input, pipeline
 
+    if not isinstance(parallel_windows, bool):
+        raise ConfigError(f"parallel_windows must be True or False, not {parallel_windows!r}")
     s = _settings_for(settings, api_key=api_key, base_url=base_url, provider=provider, max_usd_per_doc=max_usd,
                       prices=prices, over_budget=over_budget, max_pages=max_pages, max_mb=max_mb,
                       max_chars=max_chars, extract_timeout_seconds=extract_timeout)
@@ -535,10 +542,11 @@ async def asection(
     report = progress or (lambda _f, _m: None)
 
     t0 = time.monotonic()
+    off_loop = asyncio.to_thread if _extract is None else _extract
     if docling_input.is_docling_document(pdf_path):
         if docling is not None:
             raise ConfigError("docling= gives hints for a PDF's own lines; the input is already a Docling document")
-        ext = await asyncio.to_thread(docling_input.extraction_from_docling, pdf_path)
+        ext = await off_loop(docling_input.extraction_from_docling, pdf_path)
         if len(ext.pages) > s.max_pages:
             raise too_many_pages(len(ext.pages), s.max_pages, later=("chars",))
         if len(ext.text) > s.max_chars:
@@ -546,14 +554,14 @@ async def asection(
         if not ext.text.strip():
             raise PdfError("the Docling document has no text")
     else:
-        ext = await asyncio.to_thread(
+        ext = await off_loop(
             extract_pdf, pdf_path, settings=s,
             on_page=lambda n, total: report(0.5 * n / total, f"Reading page {n} of {total}"),
         )
         if not ext.text.strip():
             raise PdfError("no text layer: the PDF needs OCR first (or pass Docling's output of it)")
         if docling is not None:
-            await asyncio.to_thread(docling_input.attach_hints, ext, docling)
+            await off_loop(docling_input.attach_hints, ext, docling)
 
     warnings = _extraction_warnings(ext)
     for warning in warnings:
@@ -595,8 +603,10 @@ async def asection(
             report(0.5 + 0.5 * f, msg)
 
         try:
+            # Passed only when on, so that without it the call is exactly as before.
+            on = {"parallel_windows": True} if parallel_windows else {}
             _raw, resolved, metrics = await pipeline.run(
-                ext, strategy.id, model or "", cap, stage, usage=usage, settings=s)
+                ext, strategy.id, model or "", cap, stage, usage=usage, settings=s, **on)
         except CostCapExceeded as exc:
             if s.over_budget == "fail" or DOWNGRADE[mode] is None:
                 raise
@@ -631,8 +641,8 @@ def _auto_choice(free: list[dict], threshold: float) -> AutoInfo:
 def _next_mode(mode: str, s: Settings, notes: list[str], model: str | None = None) -> tuple[str, str | None]:
     """The next mode down from `mode` that can run, and its model. An explicit `model` (the `model=`
     argument or ``--model``) stays with the run: Standard on Claude Haiku 5.5 over the cap goes to Quick
-    on Claude Haiku 5.5, not to Quick's configured model, which can be on a provider with no key
-    (research finding F065). A mode whose model has no price or no key is skipped, with a note."""
+    on Claude Haiku 5.5, not to Quick's configured model, which can be on a provider with no key.
+    A mode whose model has no price or no key is skipped, with a note."""
     nxt = DOWNGRADE[mode]
     while nxt is not None:
         nxt_mode, nxt_model = resolve_mode(nxt, s, model)
@@ -679,6 +689,20 @@ def section(
     `max_pages`, `max_chars` (characters of text) and `extract_timeout` (seconds), which are checked
     in that order and whose refusals say how to raise them, `progress` (callback(fraction, message))
     and `settings` (a `Settings` object).
+
+    `parallel_windows` (default False: off) applies to `standard`, which reads a long document in
+    windows of about 120,000 characters, one after another, each with the sections found before
+    it. With True, window 1 is read alone first, then windows 2 to the last are read at the same
+    time, each told the sections of window 1 (one per heading level, then the most recent), so a
+    long document takes less time. It applies only to documents of three or more windows read by
+    a hosted model; the windows are read in series anyway with a local or browser model, a custom
+    `base_url`, and in `section_many` with `workers` above 1. While the windows are read together
+    they share the per-document cap: a window waits while the cap could not pay for it at its full
+    output beside the ones already running, so under a tight cap the windows go one at a time.
+    The answers are joined in document order. If a window fails, the windows after it are stopped,
+    and calls already sent may be billed. It has been measured on one model only (Claude Haiku
+    5.5, on long documents): faster, with no change detected in the sections found; other models
+    may differ.
     """
     coro = asection(pdf_path, mode, **opts)
     try:
