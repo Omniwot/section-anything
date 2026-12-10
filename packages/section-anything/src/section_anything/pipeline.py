@@ -262,7 +262,7 @@ async def run(
     loc, contents = Locator(ext.text), strategy.contents(ext)
     sections, extra = resolve(raw, ext, loc, contents)
     unresolved = []
-    dropped: set[int] = set()  # the lines of the one-page running heads Free drops: no possible miss is listed there
+    dropped: list[dict] = []  # the one-page running heads Free drops: no possible miss is listed on their lines
     if MODE_OF.get(strategy_id) in s.contents_check:
         check = check_contents(sections, ext)
         if check.added:
@@ -301,17 +301,17 @@ async def run(
     return raw, sections, metrics(sections, ext, usage, time.monotonic() - t0, extra)
 
 
-def drop_running_heads(sections: list[dict], ext: Extraction, dropped: set[int] | None = None) -> list[dict]:
+def drop_running_heads(sections: list[dict], ext: Extraction, dropped: list[dict] | None = None) -> list[dict]:
     """Free's sections without the running heads that repeat a heading (`rules.running_heads`, and
     `rules.copied_heads` for a head printed on a single page); their lines stay in the text of the section they
     stand in. Last of Free's steps, after the outline check: every other section, its level included, is as it was
     with them. Text that a dropped first section leaves before the first heading becomes the front matter, as text
-    before the first heading always does. `dropped` takes the lines of the single-page heads, for
-    `possible_misses`."""
-    single = copied_heads(sections, ext)
+    before the first heading always does. `dropped` takes the single-page heads that `running_heads` does not
+    drop itself, for `possible_misses`."""
+    repeated, single = running_heads(sections, ext), copied_heads(sections, ext)
     if dropped is not None:
-        dropped.update(sections[k]["first_line"] for k in single)
-    drop = running_heads(sections, ext) | single
+        dropped.extend(sections[k] for k in sorted(single - repeated))
+    drop = repeated | single
     if not drop:
         return sections
     kept = [s for k, s in enumerate(sections) if k not in drop]

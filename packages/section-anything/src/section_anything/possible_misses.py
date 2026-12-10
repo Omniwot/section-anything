@@ -86,14 +86,17 @@ ENTRY_EVIDENCE = {
 _LETTER = re.compile(r"[^\W\d_]")
 
 
-def features(sections: list[dict], ext: Extraction, skip: set[int] | None = None) -> list[dict[str, Any]]:
+def features(sections: list[dict], ext: Extraction, skip: list[dict] | None = None) -> list[dict[str, Any]]:
     """Heading-like lines no section starts at, each with its line, page, text and the evidence
-    `WEIGHTS` scores. `skip`: lines that are known not to be headings (the running heads Free dropped); no entry
-    takes in one of them."""
+    `WEIGHTS` scores. `skip`: sections that were dropped because their line is known not to be a heading
+    (`pipeline.drop_running_heads`). No entry is listed on such a line or next to it, and for the evidence of every
+    other line they count as they did before they were dropped: taking them out changes no other entry."""
     if not ext.lines:
         return []
     lines = ext.lines
-    body = [s for s in sections if "front_matter" not in s["flags"] and 0 <= s.get("first_line", -1) < len(lines)]
+    body = [s for s in [*sections, *(skip or [])]
+            if "front_matter" not in s["flags"] and 0 <= s.get("first_line", -1) < len(lines)]
+    body.sort(key=lambda s: s["first_line"])
     starts = sorted(s["first_line"] for s in body)
     hints = hints_of(ext)
     side = side_notes(ext)
@@ -122,8 +125,6 @@ def features(sections: list[dict], ext: Extraction, skip: set[int] | None = None
     out = []
     for ln, num, text in pool:
         last = ln.i + text.count("\n")
-        if skip and any(i in skip for i in range(ln.i, last + 1)):
-            continue
         if any(ln.i - 1 <= i <= last + 1 for i in starts[_lo(starts, ln.i - 1):_lo(starts, last + 2)]):
             continue
         cur = _numbers(num)
@@ -191,10 +192,11 @@ def _score(f: dict[str, float]) -> float:
 
 
 def possible_misses(sections: list[dict], ext: Extraction, unresolved: list[Entry] | None = None,
-                    model: bool = False, skip: set[int] | None = None) -> list[dict]:
+                    model: bool = False, skip: list[dict] | None = None) -> list[dict]:
     """The lines most likely to be headings the result left out, best first, then the contents
     entries not found: page (None when such an entry gives none), text, evidence and score. `model`:
-    the result came from a model mode (`MIN_SCORE_MODEL`). `skip`: lines never listed (`features`)."""
+    the result came from a model mode (`MIN_SCORE_MODEL`). `skip`: dropped sections whose lines are
+    never listed (`features`)."""
     floor = MIN_SCORE_MODEL if model else MIN_SCORE
     out = []
     for c in features(sections, ext, skip):

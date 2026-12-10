@@ -114,6 +114,19 @@ def test_the_dropped_line_is_not_listed_as_a_possible_miss():
     assert all("Routine checks" not in e["text"] for e in metrics["possible_misses"])
 
 
+def test_dropping_the_head_changes_no_other_possible_miss():
+    # The evidence of every other line is read as it was with the head among the sections.
+    from section_anything.possible_misses import features
+
+    ext = _handbook()
+    _raw, before, _extra = asyncio.run(_resolved(ext))
+    head = next(s for s in before if ext.lines[s["first_line"]].text == "Chapter 2: Routine checks")
+    kept = [s for s in before if s is not head]
+    assert features(kept, ext, [head]) == features(before, ext)
+    assert all(c["line"] != head["first_line"] for c in features(kept, ext, [head]))
+    assert any(c["line"] == head["first_line"] for c in features(kept, ext))
+
+
 def test_the_same_words_without_a_label_are_dropped_too():
     assert _titles(_handbook((3, "2 Routine checks", BODY, False, 72, HEAD_Y))) == PLAIN
 
