@@ -15,8 +15,8 @@ from section_anything.extract import Extraction, Line
 from section_anything.markers import canon
 from section_anything.outline_check import LETTER_SPACED, _ordinals, is_standard_heading, section_number
 from section_anything.strategies.base import Context, RawSection, Strategy
-from section_anything.structure import (NUMBER_ALONE, TOC_TITLE, Anchored, furniture_of, listing_of, number_parts,
-                                        outline_backbone, same_number, split_number, toc_of,
+from section_anything.structure import (NUMBER_ALONE, TOC_TITLE, ZONE_TOP, Anchored, furniture_of, listing_of,
+                                        number_parts, outline_backbone, same_number, split_number, toc_of,
                                         names_line, unplaced_bookmarks)
 from section_anything.titles import run_in_end
 
@@ -2264,6 +2264,45 @@ def running_heads(sections: list[dict], ext: Extraction) -> set[int]:
         name = key(sec)
         if (top is not None and ln.y0 - pg.origin_y >= top and len(name) >= 4 and canon(ln.text) == name
                 and largest[name] >= ln.size + RUNNING_HEAD_SMALLER):
+            out.add(k)
+    return out
+
+
+def _same_heading(a: dict, b: dict) -> bool:
+    """Two sections carry one heading's words: the same title (case and punctuation aside) and the same number, the
+    number's label aside ("Chapter 4: Field checks" and "4 Field checks"; `structure.number_parts`)."""
+    if canon(a.get("title") or "") != canon(b.get("title") or ""):
+        return False
+    x, y = a.get("number") or "", b.get("number") or ""
+    return canon(x) == canon(y) or (bool(number_parts(x)) and number_parts(x) == number_parts(y))
+
+
+HEAD_COPY_MIN = 4  # letters and digits in the words of a heading that a running head can copy
+
+
+def copied_heads(sections: list[dict], ext: Extraction) -> set[int]:
+    """Indexes of the resolved sections that are a running head printed on a single page, which the rules for
+    repeated lines cannot see: the section's heading is a line in the page's top margin zone (`structure.ZONE_TOP`),
+    set at body size or smaller, and its words are those of a section that starts on an earlier page
+    (`_same_heading`): "Chapter 4: Field checks" in body type over the third page of the chapter "4 Field checks".
+
+    The document's title, the front matter and a line a Docling document labels as a heading are never such a
+    line."""
+    lines, body, hints = ext.lines, ext.body_size(), hints_of(ext)
+    if not lines:
+        return set()
+    pages = {p.n: p for p in ext.pages}
+    out: set[int] = set()
+    for k, sec in enumerate(sections):
+        ln = lines[sec["first_line"]]
+        pg = pages.get(ln.page)
+        if (pg is None or pg.height <= 0 or "front_matter" in sec["flags"] or "doc_title" in sec["flags"]
+                or ln.size > body or (pg.origin_y + pg.height - ln.y1) / pg.height >= ZONE_TOP
+                or (hints is not None and ln.i in hints.headers)
+                or len(canon(f"{sec.get('number') or ''} {sec.get('title') or ''}")) < HEAD_COPY_MIN):
+            continue
+        if any("front_matter" not in o["flags"] and lines[o["first_line"]].page < ln.page and _same_heading(sec, o)
+               for o in sections[:k]):
             out.add(k)
     return out
 

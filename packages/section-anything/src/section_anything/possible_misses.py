@@ -86,9 +86,10 @@ ENTRY_EVIDENCE = {
 _LETTER = re.compile(r"[^\W\d_]")
 
 
-def features(sections: list[dict], ext: Extraction) -> list[dict[str, Any]]:
+def features(sections: list[dict], ext: Extraction, skip: set[int] | None = None) -> list[dict[str, Any]]:
     """Heading-like lines no section starts at, each with its line, page, text and the evidence
-    `WEIGHTS` scores."""
+    `WEIGHTS` scores. `skip`: lines that are known not to be headings (the running heads Free dropped); no entry
+    takes in one of them."""
     if not ext.lines:
         return []
     lines = ext.lines
@@ -111,16 +112,18 @@ def features(sections: list[dict], ext: Extraction) -> list[dict[str, Any]]:
     in_order = all(a <= b for a, b in zip(at, at[1:], strict=False))
     # Short lines set apart from the text above them, which no candidate rule took, join the pool.
     taken = {x.i for ln, _, text in loose for x in lines[ln.i:ln.i + text.count("\n") + 1]}
-    skip = furniture | toc_of(ext).lines | side | taken
+    used = furniture | toc_of(ext).lines | side | taken
     pool = list(loose) + [
         (ln, (m.group("num").strip() if (m := NUMBERING.match(ln.text)) else ""), ln.text) for ln in lines
-        if ln.i in above and ln.i not in skip and len(ln.text.split()) <= STANDALONE_WORDS
+        if ln.i in above and ln.i not in used and len(ln.text.split()) <= STANDALONE_WORDS
         and len(_LETTER.findall(ln.text)) >= 3 and not CAPTION.match(ln.text)
     ]
     loose_lines = {ln.i for ln, _, _ in loose}
     out = []
     for ln, num, text in pool:
         last = ln.i + text.count("\n")
+        if skip and any(i in skip for i in range(ln.i, last + 1)):
+            continue
         if any(ln.i - 1 <= i <= last + 1 for i in starts[_lo(starts, ln.i - 1):_lo(starts, last + 2)]):
             continue
         cur = _numbers(num)
@@ -188,13 +191,13 @@ def _score(f: dict[str, float]) -> float:
 
 
 def possible_misses(sections: list[dict], ext: Extraction, unresolved: list[Entry] | None = None,
-                    model: bool = False) -> list[dict]:
+                    model: bool = False, skip: set[int] | None = None) -> list[dict]:
     """The lines most likely to be headings the result left out, best first, then the contents
     entries not found: page (None when such an entry gives none), text, evidence and score. `model`:
-    the result came from a model mode (`MIN_SCORE_MODEL`)."""
+    the result came from a model mode (`MIN_SCORE_MODEL`). `skip`: lines never listed (`features`)."""
     floor = MIN_SCORE_MODEL if model else MIN_SCORE
     out = []
-    for c in features(sections, ext):
+    for c in features(sections, ext, skip):
         sc = _score(c["f"])
         if sc >= floor:
             out.append({"page": c["page"], "text": c["text"], "evidence": [EVIDENCE[k] for k in EVIDENCE if c["f"][k]],

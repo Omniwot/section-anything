@@ -40,7 +40,7 @@ from section_anything.outline_check import demote_unlisted_headings, rebound
 from section_anything.possible_misses import possible_misses
 from section_anything.strategies.base import Context, RawSection, Strategy
 from section_anything.strategies.llm_text import LlmReviewStrategy, LlmTextStrategy
-from section_anything.strategies.rules import RulesStrategy, running_heads, title_block_lines
+from section_anything.strategies.rules import RulesStrategy, copied_heads, running_heads, title_block_lines
 from section_anything.structure import Toc, toc_of
 from section_anything.titles import tidy_title
 
@@ -262,6 +262,7 @@ async def run(
     loc, contents = Locator(ext.text), strategy.contents(ext)
     sections, extra = resolve(raw, ext, loc, contents)
     unresolved = []
+    dropped: set[int] = set()  # the lines of the one-page running heads Free drops: no possible miss is listed there
     if MODE_OF.get(strategy_id) in s.contents_check:
         check = check_contents(sections, ext)
         if check.added:
@@ -293,19 +294,24 @@ async def run(
         sections = check.sections
         extra["outline_check"] = check.summary()
     if not strategy.uses_llm:
-        sections = drop_title_block(drop_running_heads(sections, ext), ext)
+        sections = drop_title_block(drop_running_heads(sections, ext, dropped), ext)
         annotate(sections, ext)  # Free's own evidence for each heading; mode "auto" decides on it
-    extra["possible_misses"] = possible_misses(sections, ext, unresolved, model=strategy.uses_llm)
+    extra["possible_misses"] = possible_misses(sections, ext, unresolved, model=strategy.uses_llm, skip=dropped)
     show_titles(sections)
     return raw, sections, metrics(sections, ext, usage, time.monotonic() - t0, extra)
 
 
-def drop_running_heads(sections: list[dict], ext: Extraction) -> list[dict]:
-    """Free's sections without the running heads that repeat a heading (`rules.running_heads`); their lines stay in
-    the text of the section they stand in. Last of Free's steps, after the outline check: every other section, its
-    level included, is as it was with them. Text that a dropped first section leaves before the first heading
-    becomes the front matter, as text before the first heading always does."""
-    drop = running_heads(sections, ext)
+def drop_running_heads(sections: list[dict], ext: Extraction, dropped: set[int] | None = None) -> list[dict]:
+    """Free's sections without the running heads that repeat a heading (`rules.running_heads`, and
+    `rules.copied_heads` for a head printed on a single page); their lines stay in the text of the section they
+    stand in. Last of Free's steps, after the outline check: every other section, its level included, is as it was
+    with them. Text that a dropped first section leaves before the first heading becomes the front matter, as text
+    before the first heading always does. `dropped` takes the lines of the single-page heads, for
+    `possible_misses`."""
+    single = copied_heads(sections, ext)
+    if dropped is not None:
+        dropped.update(sections[k]["first_line"] for k in single)
+    drop = running_heads(sections, ext) | single
     if not drop:
         return sections
     kept = [s for k, s in enumerate(sections) if k not in drop]
