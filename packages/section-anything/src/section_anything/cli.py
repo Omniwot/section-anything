@@ -70,7 +70,10 @@ def build_parser() -> argparse.ArgumentParser:
                         "by a hosted model: windows are read one after another as usual for shorter documents, "
                         "local and browser models, a custom --base-url, and with --workers above 1. A window waits "
                         "while the cap could not pay for it beside the others, so under a tight --max-usd they go "
-                        "one at a time. Measured on one model only (Claude Haiku 5.5)")
+                        "one at a time. Each window in flight needs room in the cap for its largest possible "
+                        "cost (on Claude Haiku 5.5 about $0.30 for a full window), so at the default cap long "
+                        "documents are read one window at a time on that model; raise --max-usd to read more at "
+                        "once. Measured on one model only (Claude Haiku 5.5)")
     p.add_argument("--docling", type=Path, default=None, metavar="JSON",
                    help="Docling's output of the same PDF (saved as JSON) as hints: its section headers, page "
                         "headers and footers (one PDF only)")

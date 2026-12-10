@@ -22,9 +22,11 @@
   attempt, waking once a second, also when the cut is off: it measures the stream's quiet time.
 - Each attempt's timings, waits and rate-limit headers go to `Usage.attempt_stats` (not to the call records,
   which hosts store as table rows, nor to the run's usage summary).
-- Cost cap: checked before every attempt, and each call's output tokens are limited to what the
-  remaining budget can pay for. A call in flight holds its worst case (`Usage.reserved_usd`) until its
-  cost is counted, so calls made at the same time cannot together pass the cap.
+- Cost cap: checked before every attempt. The prompt is counted at one token per UTF-8 byte plus an
+  allowance for the answer format (`prompt_tokens`), and each call's output tokens are limited to what the
+  remaining budget can pay for. A call in flight holds that amount (`Usage.reserved_usd`) until its
+  cost is counted, so calls made at the same time each hold their own. If the provider reports more
+  prompt tokens than were counted, a warning is logged once and `Usage.undercounted` counts the call.
 - Errors kept in logs and call records name the error type, HTTP status and error code, never
   prompt or response text (the prompt is the document). Prompt text is stored in call records
   only with `store_prompts`.
@@ -36,7 +38,9 @@ from __future__ import annotations
 import asyncio
 import datetime
 import email.utils
+import functools
 import hashlib
+import json
 import logging
 import math
 import random
@@ -58,9 +62,13 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
 
 CallSink = Callable[[dict], Awaitable[None]]
-CHARS_PER_TOKEN = 3.0  # conservative (English averages ~4): over- rather than under-estimates input cost
-# Claude's tokenizer counts many more tokens on the line-numbered, tagged prompts: 1.86 characters per
-# token on READoc arXiv 0905.3502 (70,700 characters, 38,019 tokens; gpt-6-luna counted 29,612).
+# The cap check counts a prompt at one token per UTF-8 byte (a tokenizer that works on bytes returns no more
+# tokens than bytes; ordinary text needs a half to a fifth of that), plus the bytes of the answer format's
+# JSON schema, plus this many tokens for the message framing. See `prompt_tokens`.
+COUNT_ALLOWANCE_TOKENS = 1_024
+# Claude's tokenizer counts many more tokens than OpenAI's on the line-numbered, tagged prompts: 1.86
+# characters per token on READoc arXiv 0905.3502 (70,700 characters, 38,019 tokens; gpt-6-luna counted
+# 29,612). Used by the up-front estimate only (`ESTIMATE_CHARS_PER_TOKEN`), not by the cap check.
 CLAUDE_CHARS_PER_TOKEN = 1.5
 MIN_OUTPUT_TOKENS = 256  # below this a structured answer cannot fit: stop instead of calling
 MAX_OUTPUT_TOKENS = 32_000  # per call, thinking included; lowered further when the cap needs it
@@ -68,7 +76,7 @@ MAX_OUTPUT_TOKENS = 32_000  # per call, thinking included; lowered further when 
 # Up-front estimates (`Strategy.estimate`, checked against the per-document cap before any call), in
 # characters of document text per prompt token. OpenAI's 3.6 is unchanged. Claude counts many more tokens:
 # on the 200 READoc development documents' Standard prompts, count_tokens gave 1.52 to 2.76 characters
-# per token (median 2.24), so Claude's estimate uses 1.5, the same ratio as its per-call reserve above.
+# per token (median 2.24), so Claude's estimate uses 1.5.
 ESTIMATE_CHARS_PER_TOKEN = {"openai": 3.6, "anthropic": CLAUDE_CHARS_PER_TOKEN}
 # Thinking Claude may add to a call's output, as a share of the call's prompt tokens, by the effort Claude
 # is sent. Measured at "medium": Claude Haiku 5.5 thought 17,239 tokens on a 38,019-token prompt (0.45;
@@ -149,6 +157,9 @@ class Usage:
     # (pings included; measured every POLL_SECONDS) and the rate-limit headers (`_attempt_stats`). Kept out of
     # the call records and of `summary()`, so neither changes; read it from the `Usage` passed in.
     attempt_stats: list[dict] = field(default_factory=list)
+    # Paid attempts for which the provider reported more prompt tokens than the cap check had counted
+    # (`prompt_tokens`): 0 unless the check's count was too low, and then the cap may have been passed.
+    undercounted: int = 0
     # Standard: one entry per window answer kept, in window order: the PREVIOUS SECTIONS its prompt carried and
     # where they came from (`llm_text`). For analysis only; kept out of `summary()` and of the call records.
     window_previous: list[dict] = field(default_factory=list)
@@ -165,6 +176,17 @@ class Usage:
     def end(self, reserve: float) -> None:
         self.in_flight -= 1
         self.reserved_usd = self.reserved_usd - reserve if self.in_flight else 0.0
+
+    def compare(self, counted: int | None, billed: int) -> None:
+        """Note an attempt whose prompt the provider counted at more tokens than the cap check did (`counted`;
+        None when no cap applied to the call). The first one is logged as a warning."""
+        if counted is None or billed <= counted:
+            return
+        self.undercounted += 1
+        if self.undercounted == 1:
+            logger.warning(
+                "the provider counted %d prompt tokens where the cost cap's check had counted %d: this run may "
+                "pass its cost cap (usage.undercounted counts such calls)", billed, counted)
 
     def add(self, model: str, usage, price: Price | None = None) -> dict:
         tokens = {"input_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0, "cost_usd": 0.0}
@@ -230,6 +252,7 @@ class Usage:
             **({"coverage_retries": self.coverage_retries} if self.coverage_retries else {}),
             **({"window_splits": self.window_splits} if self.window_splits else {}),
             **({"kept_strong": self.kept_strong} if self.kept_strong is not None else {}),
+            **({"undercounted_calls": self.undercounted} if self.undercounted else {}),
         }
 
 
@@ -555,14 +578,14 @@ def _attempt_stats(entry: dict, retries: _Retries) -> dict:
             "waited_s": round(retries.wait, 3) if entry["attempt"] > 1 else 0.0}
 
 
-async def _pause(retries: _Retries, usage: Usage, cap: float, price: Price | None, prompt_chars: int,
-                 max_output_tokens: int, chars_per_token: float) -> None:
+async def _pause(retries: _Retries, usage: Usage, cap: float, price: Price | None, prompt_tokens: int,
+                 max_output_tokens: int) -> None:
     """Wait before a retry, but only when the cap can still pay for it (else raise CostCapExceeded now)."""
     if retries.wait <= 0:
         return
     if _over_cap(usage, cap, price):
         raise _cap_reached(usage, cap)
-    _affordable_output(price, prompt_chars, usage, cap, max_output_tokens, chars_per_token)
+    _affordable_output(price, prompt_tokens, usage, cap, max_output_tokens)
     await _sleep(retries.wait)
 
 
@@ -669,14 +692,45 @@ def _cap_reached(usage: Usage, cap: float) -> CostCapExceeded:
     )
 
 
-def _affordable_output(price: Price | None, prompt_chars: int, usage: Usage, cap: float, wanted: int,
-                       chars_per_token: float = CHARS_PER_TOKEN) -> int:
-    """Output tokens this call may use so that its worst case stays within the cap."""
+@functools.lru_cache(maxsize=64)
+def _format_bytes(schema: type[BaseModel], anthropic: bool) -> int:
+    """UTF-8 bytes of the answer format's JSON schema as it is sent to the provider (the model's own JSON schema
+    when the SDK's converter is not there)."""
+    sent: Any = None
+    try:
+        if anthropic:
+            from anthropic import transform_schema
+            sent = transform_schema(schema)
+        else:
+            from openai.lib._parsing._completions import type_to_response_format_param
+            sent = type_to_response_format_param(schema)
+    except Exception:  # noqa: BLE001 - an SDK without the converter: the plain schema is close in size
+        sent = None
+    if not isinstance(sent, dict):
+        sent = schema.model_json_schema()
+    return len(json.dumps(sent, ensure_ascii=False).encode("utf-8"))
+
+
+def prompt_tokens(model: str, prompt: str, schema: type[BaseModel] | None = None,
+                  settings: Settings | None = None) -> int:
+    """The prompt tokens the cost cap's check counts for a call: one token for every UTF-8 byte of `prompt`
+    (the instructions, a blank line and the user text, as `structured` joins them), plus the bytes of the answer
+    format's JSON schema, plus `COUNT_ALLOWANCE_TOKENS`. It is meant as an upper limit on what a provider bills,
+    whatever the text (other scripts, tables of numbers); ordinary text is billed at well under half of it.
+    Images are not counted."""
+    s = settings or Settings()
+    extra = _format_bytes(schema, _is_anthropic(model, s)) if schema is not None else 0
+    return len(prompt.encode("utf-8")) + extra + COUNT_ALLOWANCE_TOKENS
+
+
+def _affordable_output(price: Price | None, prompt_tokens: int, usage: Usage, cap: float, wanted: int) -> int:
+    """Output tokens this call may use so that its worst case (`prompt_tokens` prompt tokens, priced at the
+    price step that count falls in) stays within the cap."""
     if price is None or not usage.priced or _is_free(price):
         return wanted
-    price = price.for_prompt(prompt_chars / chars_per_token)
+    price = price.for_prompt(prompt_tokens)
     left = cap - usage.cost_usd - usage.reserved_usd  # calls in flight hold their worst case
-    input_cost = prompt_chars / chars_per_token * price.input / 1e6
+    input_cost = prompt_tokens * price.input / 1e6
     if price.output <= 0:
         if left - input_cost < 0:
             raise _cap_reached(usage, cap)
@@ -687,25 +741,28 @@ def _affordable_output(price: Price | None, prompt_chars: int, usage: Usage, cap
     return min(wanted, afford)
 
 
-def _worst_cost(price: Price | None, prompt_chars: int, usage: Usage, output_tokens: int,
-                chars_per_token: float = CHARS_PER_TOKEN) -> float:
-    """The most one attempt can cost (its prompt at `chars_per_token`, all `output_tokens` used), as
+def _worst_cost(price: Price | None, prompt_tokens: int, usage: Usage, output_tokens: int) -> float:
+    """The most one attempt can cost (`prompt_tokens` prompt tokens, all `output_tokens` used), as
     `_affordable_output` counts it; 0 when the cap does not apply."""
     if price is None or not usage.priced or _is_free(price):
         return 0.0
-    price = price.for_prompt(prompt_chars / chars_per_token)
-    return (prompt_chars / chars_per_token * price.input + output_tokens * max(price.output, 0.0)) / 1e6
+    price = price.for_prompt(prompt_tokens)
+    return (prompt_tokens * price.input + output_tokens * max(price.output, 0.0)) / 1e6
 
 
-def fits_together(usage: Usage, cap: float, model: str, prompts_chars: list[int],
+def _counted(price: Price | None, usage: Usage, tokens: int) -> int | None:
+    """`tokens` when the cap applies to the call (for `Usage.compare`), else None."""
+    return None if price is None or not usage.priced or _is_free(price) else tokens
+
+
+def fits_together(usage: Usage, cap: float, model: str, prompts_tokens: list[int],
                   settings: Settings | None = None) -> bool:
-    """Whether calls with these prompts (characters, instructions included) could all run at the same
+    """Whether calls with these prompts (each counted by `prompt_tokens`) could all run at the same
     time at their full output limit within the cap: then holding each one's worst case never lowers
     another's output limit. Always true for an unpriced or free model."""
     s = settings or Settings()
     price = s.price_for(model)
-    cpt = CLAUDE_CHARS_PER_TOKEN if _is_anthropic(model, s) else CHARS_PER_TOKEN
-    worst = sum(_worst_cost(price, n, usage, MAX_OUTPUT_TOKENS, cpt) for n in prompts_chars)
+    worst = sum(_worst_cost(price, n, usage, MAX_OUTPUT_TOKENS) for n in prompts_tokens)
     return not usage.priced or _is_free(price) or price is None or (
         usage.cost_usd + usage.reserved_usd + worst <= cap)
 
@@ -726,7 +783,7 @@ async def structured(
     settings: Settings | None = None,
 ) -> T:
     """One schema-constrained completion. Retries once on refusal or an unparsable response;
-    raises CostCapExceeded before spending past the cap."""
+    raises CostCapExceeded when the call, counted at its largest (`prompt_tokens`), does not fit in the cap."""
     s = settings or Settings()
     if model.startswith(BROWSER_PREFIX):
         return await _structured_browser(model=model, system=system, user=user, schema=schema, usage=usage,
@@ -771,13 +828,15 @@ async def structured(
     client = _client(model, s)
     last: BaseException | None = None
     retries = _Retries(attempts, _deadline_seconds(model, s))
+    count = prompt_tokens(model, prompt, schema, s)
+    counted = _counted(price, usage, count)
     try:
         while True:
-            await _pause(retries, usage, cost_cap_usd, price, len(prompt), max_output_tokens, CHARS_PER_TOKEN)
+            await _pause(retries, usage, cost_cap_usd, price, count, max_output_tokens)
             if _over_cap(usage, cost_cap_usd, price):  # re-checked before every paid attempt
                 raise _cap_reached(usage, cost_cap_usd)
-            kwargs[max_key] = _affordable_output(price, len(prompt), usage, cost_cap_usd, max_output_tokens)
-            hold = _worst_cost(price, len(prompt), usage, kwargs[max_key])
+            kwargs[max_key] = _affordable_output(price, count, usage, cost_cap_usd, max_output_tokens)
+            hold = _worst_cost(price, count, usage, kwargs[max_key])
             t0 = time.monotonic()
             retries.made += 1
             attempt = retries.made
@@ -794,9 +853,11 @@ async def structured(
                     # below can see it: count the billed answer and report a cut-off as the Claude path does, so
                     # Standard reads the window as two halves (`llm_text._cut_off`).
                     entry.update(usage.add(model, getattr(getattr(cut, "completion", None), "usage", None), price))
+                    usage.compare(counted, entry["input_tokens"])
                     entry["status"] = "invalid"
                     raise _BadOutput(f"answer cut off at max_tokens={kwargs[max_key]}") from None
                 entry.update(usage.add(model, resp.usage, price))
+                usage.compare(counted, entry["input_tokens"])
                 msg = resp.choices[0].message
                 if msg.refusal:
                     entry["status"] = "refused"
@@ -891,14 +952,15 @@ async def _structured_anthropic(
     client = _client(model, settings)
     last: BaseException | None = None
     retries = _Retries(attempts, settings.llm_timeout_seconds)
+    count = prompt_tokens(model, prompt, schema, settings)
+    counted = _counted(price, usage, count)
     try:
         while True:
-            await _pause(retries, usage, cost_cap_usd, price, len(prompt), max_output_tokens, CLAUDE_CHARS_PER_TOKEN)
+            await _pause(retries, usage, cost_cap_usd, price, count, max_output_tokens)
             if _over_cap(usage, cost_cap_usd, price):  # re-checked before every paid attempt
                 raise _cap_reached(usage, cost_cap_usd)
-            kwargs["max_tokens"] = _affordable_output(price, len(prompt), usage, cost_cap_usd, max_output_tokens,
-                                                     CLAUDE_CHARS_PER_TOKEN)
-            hold = _worst_cost(price, len(prompt), usage, kwargs["max_tokens"], CLAUDE_CHARS_PER_TOKEN)
+            kwargs["max_tokens"] = _affordable_output(price, count, usage, cost_cap_usd, max_output_tokens)
+            hold = _worst_cost(price, count, usage, kwargs["max_tokens"])
             t0 = time.monotonic()
             retries.made += 1
             attempt = retries.made
@@ -917,6 +979,7 @@ async def _structured_anthropic(
                 if rate := _rate_headers(getattr(watch.response, "headers", None)):
                     stats["ratelimit"] = rate
                 entry.update(usage.add_anthropic(model, msg.usage, price))
+                usage.compare(counted, entry["input_tokens"])
                 if msg.stop_reason == "refusal":
                     entry["status"] = "refused"
                     if settings.store_prompts:

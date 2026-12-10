@@ -8,7 +8,8 @@
 
 Find the real sections of a PDF: every heading, its level, the pages it spans and the exact text
 under it. Built for RAG pipelines and document tools that need structure, with a dial from free
-rules to an LLM that reads the whole document, and a hard cost cap on every paid run.
+rules to an LLM that reads the whole document, and a per-document cost cap that is checked before
+every model call.
 
 ![Python session: section_anything.section("paper.pdf", mode="quick") prints the paper's heading tree and the run's summary; then one section, 4.1 Architecture, as a chunk: its number, title, level, pages and character span, and its text, sliced from tree.text by that span](docs/assets/demo.gif)
 

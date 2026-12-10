@@ -3,6 +3,37 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Changed
+
+- **The per-document cost cap counts every prompt at its largest size.** Before a model call the library used
+  to estimate the prompt's tokens from its characters (3 characters per token, 1.5 for Claude models). A
+  provider that counted more tokens than that (text in other scripts, tables of numbers, and for OpenAI-style
+  models some ordinary English documents) could take the last call of a run past the cap: by the cost of that
+  call's extra prompt tokens, and with `parallel_windows` by that much for every window in flight. The check now
+  counts one token for every UTF-8 byte of the prompt, plus the bytes of the answer format and 1,024 tokens, and
+  prices that count (for Claude Haiku 5.5 at the dearer rate when it is over 100,000 tokens). The output limit of
+  each call, the amount held while it runs, the windows gate of `parallel_windows`, the read-ahead beside a
+  coverage re-read and the sample-tuning writers all use the same count. The estimate made before a run is
+  unchanged, so which runs are downgraded before they start is unchanged.
+- **What it costs.** The check now holds two to three times the prompt tokens an ordinary document is billed, so
+  a call needs more room in the cap before it runs, and near the cap a call gets a lower output limit or is
+  refused earlier than before (the run then goes on in a cheaper mode, or stops with `over_budget="fail"`). At
+  the default cap ($0.50) this changed no request in a replay of `standard` on 200 development documents, on
+  gpt-6-luna and on Claude Haiku 5.5. It shows under small caps, and most on **Claude Haiku 5.5**: a full window of a long document
+  (over 100,000 bytes) is held at that model's long-prompt price, about $0.14 for one attempt at its full output
+  limit, where it was about $0.02. Under a cap of about $0.05 to $0.20 long documents on that model are refused
+  or have answers cut where they ran before (a cut answer is read again as two halves), and with
+  `parallel_windows` at the default cap its full windows are read one at a time; about $2.50 lets eight be read
+  at once. Raise `max_usd` if you relied on a small cap with that model.
+- **A watch on the count.** If a provider reports more prompt tokens for a call than the check counted, the
+  library logs one warning for the run, `Usage.undercounted` counts such calls and the run's usage summary gains
+  `undercounted_calls`. It is not expected to happen; when it does, the run may have passed its cap.
+- **Wording.** The README no longer calls the cap "hard". It says how the cap is checked, that costs are worked
+  out from the provider's token counts and the library's price list, and that a request which breaks off before
+  the provider answers is not counted.
+
 ## 0.1.18 (2026-12-06)
 
 `free` mode (no model) only. Two changes: many more PDFs' bookmarks can be used, and the author and date lines

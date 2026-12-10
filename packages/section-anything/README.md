@@ -4,7 +4,7 @@
 
 Find the sections of a PDF: every heading, its level, the pages it spans and its exact
 character range in the extracted text. One call, with a dial from free rules to an LLM that
-reads the whole document, and a hard cost cap on every paid run.
+reads the whole document, and a per-document cost cap that is checked before every model call.
 
 ```python
 import section_anything
@@ -682,7 +682,7 @@ Arguments win over the environment. **No `.env` file is read, and nothing is eve
 | `SECTIONANY_LOCAL_MODEL` | (none) | Ollama tag for `local` |
 | `SECTIONANY_OLLAMA_BASE_URL` | `http://localhost:11434/v1` | |
 | `SECTIONANY_PRICES` / `prices=` | built-in list | JSON `{"model": {"input": 2.0, "output": 10.0, "cached": 0.1}}`, USD per 1M tokens, merged over the built-in list. Optional: `cache_write`, `cache_write_1h`, and `long_prompt_tokens` with a `long_prompt` price for longer prompts |
-| `SECTIONANY_MAX_USD_PER_DOC` / `max_usd=` | `0.50` | hard per-document cap |
+| `SECTIONANY_MAX_USD_PER_DOC` / `max_usd=` | `0.50` | per-document cost cap |
 | `SECTIONANY_OVER_BUDGET` / `over_budget=` | `downgrade` | or `fail` |
 | `SECTIONANY_MAX_MB` / `max_mb=` / `--max-mb` | 100 | file size in MB; a larger file is refused before anything is parsed. The four input limits (this one and the three below) are checked in this order, and each refusal says how to raise its limit and names the ones checked after it |
 | `SECTIONANY_MAX_PAGES` / `max_pages=` / `--max-pages` | 500 | pages; counted from the page tree, without parsing page content |
@@ -800,9 +800,14 @@ differently. If you run one, results are welcome in an issue.
   `max_usd`, the run is downgraded (standard -> quick -> free) and the downgrade is reported in
   `tree.downgraded`, or refused with `CostCapExceeded` when `over_budget="fail"`. A model you pass
   (`model=`, `--model`) stays with the run: Standard on it goes to Quick on it.
-- **Hard cap while running.** The cap is re-checked before every model call, and each call's
-  output tokens are limited to what the remaining budget can pay for. A downgrade continues the
-  same budget. The SDK's own retries are off; one retry on an unusable answer is counted.
+- **The cap while running.** Before every model call the library counts the prompt at one token
+  per byte of text, far more than ordinary text needs, plus an allowance for the answer format,
+  and limits the length of the answer so that the call fits in what is left of the cap. A call
+  that cannot fit is not made. A downgrade continues the same budget. The SDK's own retries are
+  off; one retry on an unusable answer is counted. Costs are worked out from the token counts the
+  provider returns and the prices in the library's list, so check that list against your
+  provider's prices; a request that breaks off before the provider answers is not counted. The
+  cap limits what this library sends; it is not a spending limit on your provider account.
 - **A total for many PDFs.** `section_many(..., max_usd_total=)` and `--max-usd-total` lower each
   PDF's cap to what is left of the total (see [Many PDFs](#many-pdfs)).
 - The built-in prices are list prices from October 2026. Check your provider's prices and

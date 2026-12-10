@@ -30,9 +30,9 @@ from section_anything.extract import Extraction, Line
 from section_anything.llm import (
     MAX_OUTPUT_TOKENS,
     Usage,
-    _is_anthropic,
     _worst_cost,
     fits_together,
+    prompt_tokens,
     structured,
     token_profile,
 )
@@ -302,26 +302,6 @@ def _scheme_previous(found: list[RawSection], limit: int = 8) -> list[RawSection
     return [found[i] for i in sorted(chosen)]
 
 
-# Characters per prompt token the gate counts a call's hold with: denser than the cap check's own (llm.py: 3.0, and
-# 1.5 for Claude), so that a provider counting more prompt tokens than the cap check expects cannot make calls let
-# in together spend past the cap (each attempt's own reservation is sized at the cap check's ratio; with several
-# attempts in flight their shortfalls would add up). OpenAI-style models: 2.0, about 16% below gpt-6-luna's measured
-# 2.39. Claude: the densest ratio the library has measured on these prompts is 1.52 (notes beside
-# `llm.CLAUDE_CHARS_PER_TOKEN`); 1.3 keeps about 14% of margin below it and keeps a full 120,000-character
-# window's hold under Claude Haiku 5.5's 100,000-token price step, where 1.2 would price every such hold at the
-# long-prompt rate and, at the default $0.50 cap, let only one window in at a time (switching parallel reading
-# off). Non-ASCII characters still count as one token each (text in many scripts runs at about a token a
-# character; the ⟨H+n⟩ and ⟨B⟩ tags are non-ASCII too).
-GATE_CHARS_PER_TOKEN = {"openai": 2.0, "anthropic": 1.3}
-
-
-def _gate_chars(text: str, cpt: float) -> float:
-    """`text`'s length as the gate counts it at `cpt` characters per token: each non-ASCII character counts as `cpt`
-    characters, that is as a whole token."""
-    wide = len(text) - len(text.encode("ascii", "ignore"))
-    return len(text) + wide * (cpt - 1)
-
-
 def _custom_endpoint(ctx: Context) -> bool:
     """Whether the run's model is reached through a `base_url` other than OpenAI's or Anthropic's own API (a gateway
     or a self-hosted server, which often answers one request at a time: windows sent together would queue there and
@@ -331,20 +311,19 @@ def _custom_endpoint(ctx: Context) -> bool:
 
 def _call_hold(ctx: Context, prompt: str) -> float:
     """The most one window call can spend, as the gate counts it: `CALL_ATTEMPTS` attempts at the full output limit,
-    the prompt (`structured`'s `system + "\n\n" + user`) counted at `GATE_CHARS_PER_TOKEN` with each non-ASCII
-    character as one token, priced as `llm._worst_cost` prices an attempt (the long-prompt price above its token
-    limit); 0 for an unpriced or free model."""
+    the prompt (`structured`'s `system + "\n\n" + user`) counted as the cap check counts it (`llm.prompt_tokens`:
+    one token per UTF-8 byte plus the allowance) and priced as `llm._worst_cost` prices an attempt (the long-prompt
+    price above its token limit); 0 for an unpriced or free model."""
     s = ctx.settings or Settings()
-    cpt = GATE_CHARS_PER_TOKEN["anthropic" if _is_anthropic(ctx.model, s) else "openai"]
-    return CALL_ATTEMPTS * _worst_cost(s.price_for(ctx.model), _gate_chars(prompt, cpt), ctx.usage, MAX_OUTPUT_TOKENS,
-                                       cpt)
+    tokens = prompt_tokens(ctx.model, prompt, TextResult, s)
+    return CALL_ATTEMPTS * _worst_cost(s.price_for(ctx.model), tokens, ctx.usage, MAX_OUTPUT_TOKENS)
 
 
 @dataclass
 class _Gate:
     """Which window calls may run now. A call is let in when fewer than `limit` calls are in and either none is
     in, or what has been spent plus the most every call let in can still spend (`held`) plus its own most stays
-    within the cap, its most counted by `_call_hold` (a denser token count than the cap check's). So calls let in
+    within the cap, its most counted by `_call_hold` (the cap check's own count of the prompt). So calls let in
     together never lower each other's output limit or refuse each other at the cap (as long as the provider counts
     no more prompt tokens than `_call_hold` does). A call the cap cannot hold beside others waits until no call is
     in and then runs alone, its output limit lowered or the call refused as the cap check decides on what has been
@@ -533,8 +512,9 @@ class LlmTextStrategy(Strategy):
             na, nb = windows[k + 1]
             user = user_for(na, nb, found + _proposals(ext, secs))
             system = _system(TEXT_SYSTEM, ctx.settings)
-            chars = [len(system) + 2 + len(again_user), len(system) + 2 + len(user)]
-            if not fits_together(ctx.usage, ctx.cost_cap_usd, ctx.model, chars, ctx.settings):
+            counts = [prompt_tokens(ctx.model, f"{system}\n\n{u}", TextResult, ctx.settings)
+                      for u in (again_user, user)]
+            if not fits_together(ctx.usage, ctx.cost_cap_usd, ctx.model, counts, ctx.settings):
                 return
             ctx.progress((k + 1) / len(windows), f"Reading lines {na}–{nb - 1} ({k + 2}/{len(windows)})")
             task = asyncio.ensure_future(self._read(ctx, user, na, nb, f"read window {k + 2}/{len(windows)}"))
