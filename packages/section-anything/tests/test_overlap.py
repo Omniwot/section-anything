@@ -365,3 +365,33 @@ def test_a_reading_ahead_refused_at_the_cap_is_read_after_the_re_read(monkeypatc
     steps = [e["step"] for e in sorted(entries, key=lambda e: e["seq"])]
     assert steps == ["read window 1/3", "re-read window 1/3 (coverage)", "read window 2/3", "read window 3/3"]
     assert usage.cost_usd <= 0.20 and usage.reserved_usd == 0.0
+
+
+def test_a_cancel_while_the_read_ahead_is_prepared_leaves_no_re_read_behind(monkeypatch):
+    """The re-read is created before the read-ahead beside it is prepared (which can wait on a token-count
+    request). Cancelled in between, the re-read is closed: it is never sent and leaves no coroutine that was never
+    awaited."""
+    import gc
+    import warnings
+
+    monkeypatch.setattr(llm_text, "_unlisted", lambda *a: (set(range(20)), set(range(20))))
+    monkeypatch.setattr(llm_text, "_styles", lambda *a: set())
+    strategy = LlmTextStrategy()
+    sent: list[str] = []
+
+    async def read(ctx, user, a, b, step):
+        sent.append(user)
+        return []
+
+    async def beside(again_user, secs):
+        raise asyncio.CancelledError
+
+    strategy._read = read
+    ctx = Context(model="gpt-6-luna", usage=llm.Usage(), cost_cap_usd=10.0, settings=Settings(api_key="k"))
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(strategy._check_coverage(ctx, None, ["1| a line"] * 10, [(0, 10)], 0, "slice", [], beside))
+        gc.collect()
+    assert sent == []
+    assert not [w for w in seen if "never awaited" in str(w.message)]

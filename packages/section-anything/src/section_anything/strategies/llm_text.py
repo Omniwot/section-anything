@@ -830,7 +830,11 @@ class LlmTextStrategy(Strategy):
         if beside is not None:
             # Started as a task, so it runs once the re-read is waiting on the model (the re-read takes
             # its call-log number and step first).
-            await beside(again_user, secs)
+            try:
+                await beside(again_user, secs)
+            except BaseException:  # a cancel while the read-ahead is prepared: the re-read never starts
+                reread.close()
+                raise
         try:
             again = await reread
         except (CostCapExceeded, LlmCallFailed) as exc:
