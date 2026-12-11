@@ -257,6 +257,11 @@ def test_references_in_a_line():
     assert places("( 2 ) n", "as agreed ( 2 ), the plan") == [("as agreed ( 2 )", 2)]
     assert places("** n", "cost of water** 240") == [("cost of water**", 2)]
     assert places("* n", "cost of water** 240") == []
+    # A marker of mixed symbols is matched as printed, and not by a run of only one of its symbols.
+    assert places("*† Figures adjusted later.", "The total rose*† in the last year.") == [("The total rose*†", 2)]
+    assert places("†‡ n", "the yield†‡ fell") == [("the yield†‡", 2)]
+    assert places("†‡ n", "the yield†† fell") == []
+    assert places("*† n", "the yield∗† fell") == [("the yield∗†", 2)]
 
 
 # -- Inputs, the CLI and many documents ------------------------------------------------------------

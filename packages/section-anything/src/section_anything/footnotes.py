@@ -106,8 +106,9 @@ def references(marker: Marker, text: str) -> list[tuple[int, int]]:
                 out.append((m.end(), 2))
         return out
     if marker.kind == "sym":
-        sym = re.escape(marker.core[0]).replace(r"\*", r"[*∗]")
-        for m in re.finditer(rf"(?<![*∗{re.escape(_SYMBOLS)}])(?:{sym}){{{len(marker.core)}}}(?![*∗{re.escape(_SYMBOLS)}])", text):
+        # Every symbol of the marker in turn ("**", "†‡", "*†"), each "*" also as "∗".
+        sym = "".join(re.escape(ch).replace(r"\*", r"[*∗]") for ch in marker.core)
+        for m in re.finditer(rf"(?<![*∗{re.escape(_SYMBOLS)}]){sym}(?![*∗{re.escape(_SYMBOLS)}])", text):
             if text[:m.start()].strip():
                 out.append((m.end(), 2))
         return out
