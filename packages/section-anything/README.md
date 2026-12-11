@@ -73,10 +73,17 @@ to `quick` and scored 68.4, level with `quick` (68.0; +0.5, 95% CI -0.5 to +1.6)
 (70.8). That is 29% of `quick`'s cost on those papers and 3% on those READMEs. These numbers are
 one comparison, made on 2 November 2026 before `auto` shipped in 0.1.9: `free` and `auto` on the
 code as it stood then, and `quick` from the saved gpt-6-luna runs of releases 0.1.0 to 0.1.2 (not
-run again). `auto` has not been measured since, so compare the three modes within this paragraph
-and not with the [benchmark tables](#benchmarks-summary), which are release 0.1.11 (`quick` 69.9 on
-those papers and 76.3 on those READMEs). Other kinds of documents (manuals, reports and more) have
+run again). Compare the three modes within this paragraph and not with the
+[benchmark tables](#benchmarks-summary), which are release 0.1.11 (`quick` 69.9 on those papers and
+76.3 on those READMEs). Other kinds of documents (manuals, reports and more) have
 not been tested on held-out documents yet.
+
+**We recommend `auto`** when a model may be called. In a test on 145 fresh arXiv papers (release
+0.1.18, Claude Haiku 5.5, one run per paper, heading-tree TEDS x100), `free` scored 68.60, `auto`
+72.56 and `quick` 73.23. `auto` scored 3.95 above `free` (95% interval 2.19 to 5.97) and called the
+model on 22 of the 145 papers, 11.2% of `quick`'s spend; against `quick` it was -0.67 (95% interval
+-3.24 to +1.90). Limits: arXiv papers only, one model, one run, and a score of heading titles and
+levels.
 
 ### Optional collection tuning (`heading_guidance`)
 
