@@ -934,3 +934,40 @@ def test_one_documents_rule_work_can_cut_anothers_call_near_its_time_limit(block
         assert two[1].ok and len(f2.by_doc["Beta"]) == 2
     else:
         assert not two[1].ok and isinstance(two[1].error, LlmCallFailed) and "APITimeoutError" in str(two[1].error)
+
+
+def test_a_slow_progress_callback_does_not_hold_up_a_finishing_document(docs):
+    """The caller's progress callback, called from an extraction thread, may be slow: a document finishing on the
+    loop meanwhile (`_finished`) must not wait for it. Calls to the callback stay one at a time."""
+    inside, release = threading.Event(), threading.Event()
+    calls: list[float] = []
+
+    def report(f: float, msg: str) -> None:
+        calls.append(f)
+        if len(calls) == 1:
+            inside.set()
+            release.wait(5)
+
+    overlap = batch._Overlap(batch._Batch(docs[:2], "free", None, "record", report, {}), 2, 1)
+    try:
+        slow = threading.Thread(target=overlap._progress(0), args=(0.5, "reading"))
+        slow.start()
+        assert inside.wait(5)
+
+        class Done:
+            def cancelled(self) -> bool:
+                return True
+
+        finished = threading.Thread(target=overlap._finished, args=(1, Done()))
+        finished.start()
+        finished.join(2)
+        done_in_time = not finished.is_alive()
+        release.set()
+        slow.join(5)
+        finished.join(5)
+        assert done_in_time and overlap.shares == [0.5, 1.0]
+        overlap._progress(1)(1.0, "done")
+        assert calls == [0.25, 0.75]
+    finally:
+        release.set()
+        overlap.extract.close()

@@ -422,6 +422,9 @@ class _Overlap:
         self.stop_at = n  # no document from here on starts: one before it will raise
         self.shares = [0.0] * n  # each document's progress, 1 once it is done
         self.lock = threading.Lock()  # progress comes from the loop and from extraction threads
+        # The caller's progress callback runs under this one, not under `lock`: a slow callback in an extraction
+        # thread then never holds up `_finished` on the loop. Calls stay one at a time, in the order of their totals.
+        self.report_lock = threading.Lock()
         self.leftover: list[asyncio.Task] = []  # still cleaning up after `close` gave up waiting
         self.closed = asyncio.Event()
 
@@ -454,9 +457,11 @@ class _Overlap:
         assert report is not None
 
         def say(f: float, msg: str) -> None:
-            with self.lock:
-                self.shares[k] = f
-                report(sum(self.shares) / n, f"{name} ({k + 1} of {n}): {msg}")
+            with self.report_lock:
+                with self.lock:
+                    self.shares[k] = f
+                    total = sum(self.shares) / n
+                report(total, f"{name} ({k + 1} of {n}): {msg}")
 
         return say
 
