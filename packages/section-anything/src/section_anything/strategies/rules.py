@@ -2225,11 +2225,13 @@ def running_heads(sections: list[dict], ext: Extraction) -> set[int]:
     A heading that comes back in its own size (a subheading used under every chapter), a heading in a type that
     also heads sections inside pages ("Installation" a second time, where a page happens to break), a heading at the
     top of the text block, the document's title and a line a Docling document labels as a heading are not running
-    heads."""
+    heads. A Docling document without pages has no running heads to find: none is."""
     lines, body, furniture = ext.lines, ext.body_size(), furniture_of(ext)
     if not lines:
         return set()
     hints = hints_of(ext)
+    if hints is not None and hints.no_pages:
+        return set()
     pages = {p.n: p for p in ext.pages}
     tops = _text_tops(ext)
     highest: dict[int, float] = {}  # page -> the bottom edge of its highest line

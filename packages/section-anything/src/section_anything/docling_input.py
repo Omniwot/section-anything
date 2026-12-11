@@ -12,11 +12,17 @@ JSON file saved with `save_as_json`):
   not headings.
 - Lines (`extraction_from_docling`): the document's text items become the lines, so no PDF text
   layer is needed. A Docling document made from a PDF or from scanned pages (through Docling's
-  OCR) works. A document whose items carry no page numbers (one that Docling made from a Word,
-  HTML or Markdown file) is not supported yet: no lines are read from it, and `section` refuses it
-  with "the Docling document has no text". Docling gives no font sizes, so a heading's size stands
-  in for its level when Docling's levels differ (its heading-hierarchy stage, or markup headings),
-  and is read from the height of its box otherwise.
+  OCR) works. Docling gives no font sizes, so a heading's size stands in for its level when
+  Docling's levels differ (its heading-hierarchy stage, or markup headings), and is read from the
+  height of its box otherwise.
+
+A document whose items carry no page numbers (one that Docling made from a Word, HTML, Markdown or
+plain-text file, or another format without pages) is read too, as one run of text in Docling's
+reading order (`DoclingHints.no_pages`). Its headings take their size from Docling's levels; what
+needs pages is switched off, not guessed: the running header and footer rules (only the items that
+Docling itself labels as page headers or footers, or puts outside the body layer, are left out of
+the text), and every page number and box of the result is None. `has_pages` says which kind an
+extraction is. Used as hints for a PDF (`attach_hints`), such a document gives no hints.
 
 docling-core is not needed: everything here reads the JSON form (`export_to_dict()`).
 """
@@ -61,6 +67,10 @@ class DoclingHints:
     # the next page is one item with a line on each page). Only for Docling's own lines; read only by
     # `section(..., separate_footnotes=True)`.
     notes: dict[int, int] = field(default_factory=dict)
+    # The document has no page provenance (`extraction_from_docling` of a Word, HTML or Markdown conversion): its
+    # lines sit on one page that is never reported, in boxes that keep only the reading order and the items apart.
+    no_pages: bool = False
+    mimetype: str | None = None  # Docling's `origin.mimetype` of such a document, when it gives one
 
     def same_item(self, a: int, b: int) -> bool:
         """Lines `a` and `b` belong to one Docling heading, or Docling does not say otherwise."""
@@ -99,6 +109,13 @@ def as_dict(doc: Any) -> dict:
 
 def hints_of(ext: Extraction) -> DoclingHints | None:
     return ext._derived.get("docling")
+
+
+def has_pages(ext: Any) -> bool:
+    """False only for the lines of a Docling document without page provenance (`DoclingHints.no_pages`): its page
+    numbers and boxes mean nothing and are never reported, and the rules that need pages are off."""
+    hints = getattr(ext, "_derived", {}).get("docling")
+    return hints is None or not hints.no_pages
 
 
 def _resolve(d: dict, ref: str) -> dict:
@@ -187,6 +204,108 @@ def _read(d: dict) -> list[tuple[dict, int, str, tuple[float, float, float, floa
         return list(_pieces(d))
     except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:  # a hand-edited or truncated JSON
         raise ConfigError(f"malformed DoclingDocument JSON ({type(exc).__name__}: {exc})") from None
+
+
+def _unpaged_pieces(d: dict) -> Iterator[tuple[dict, int, str]]:
+    """(item, item number, text) for each text item and table row in reading order, page provenance ignored: the
+    reading of a document none of whose items has a page (`_pieces` finds nothing)."""
+    for k, item in enumerate(_items(d)):
+        if "data" in item and "table_cells" in (item.get("data") or {}):
+            for row in _table_rows(item):
+                if row:
+                    yield item, k, row
+            continue
+        text = item.get("text")
+        if isinstance(text, str):
+            piece = _clean(text)
+            if piece:
+                yield item, k, piece
+
+
+def _read_unpaged(d: dict) -> list[tuple[dict, int, str]]:
+    try:
+        return list(_unpaged_pieces(d))
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
+        raise ConfigError(f"malformed DoclingDocument JSON ({type(exc).__name__}: {exc})") from None
+
+
+def _in_body(item: dict) -> bool:
+    """Docling puts the item in its body layer (not furniture such as a Word header or footer, notes, hidden text or
+    a background)."""
+    return (item.get("content_layer") or "body") == "body"
+
+
+PLACE_WIDTH = 612.0  # the width of every placeholder box of a document without pages
+
+
+def _extraction_without_pages(d: dict, pieces: list[tuple[dict, int, str]], levels: str) -> Extraction:
+    """`extraction_from_docling` for a document whose items have no page (`DoclingHints.no_pages`).
+
+    The lines are the items and table rows in Docling's reading order, on one page that is never reported. Each item
+    gets a placeholder box: all of one width, stacked top to bottom in reading order with one gap between items, a
+    table's rows sharing their table's box (as Docling's PDF items do), a line's height 1.2 times its size. The
+    boxes carry no layout; they keep the order and keep the items apart, so a paragraph is one item and a bookmark
+    from Docling's levels anchors at its own item.
+
+    A heading's size comes from Docling's level when the document has more than one (as with ``levels="size"``),
+    else every heading has one size; the title is set larger than every heading. With more than one level and
+    ``levels="outline"``, the levels are also the document's outline. An item outside the body layer is furniture."""
+    def heading(item: dict) -> bool:
+        return item.get("label") in HEADING and _in_body(item)
+
+    found = {it.get("level") for it, _k, _t in pieces if it.get("label") == "section_header" and _in_body(it)}
+    leveled = len(found - {None}) > 1
+    top = max((lv for lv in found if lv), default=1)
+
+    def size_of(item: dict) -> float:
+        if item.get("label") == "section_header" and _in_body(item):
+            return BODY_SIZE + 2 * (top + 1 - int(item.get("level") or top)) if leveled else BODY_SIZE + 2
+        return BODY_SIZE
+
+    sizes = [size_of(it) for it, _k, _t in pieces]
+    biggest = max((s for (it, _k, _t), s in zip(pieces, sizes, strict=True)
+                   if it.get("label") == "section_header" and _in_body(it)), default=BODY_SIZE)
+    sizes = [biggest + 2 if it.get("label") == "title" and _in_body(it) else s
+             for (it, _k, _t), s in zip(pieces, sizes, strict=True)]
+    gap = 2 * max(sizes)  # wider than the paragraph break of `export.reflow` after a line of any size
+    boxes: dict[int, tuple[float, float]] = {}  # item number -> (distance of its top from the page's top, height)
+    down = gap
+    for (_it, k, _t), size in zip(pieces, sizes, strict=True):
+        if k not in boxes:
+            boxes[k] = (down, round(1.2 * size, 2))
+            down += boxes[k][1] + gap
+    height = down
+
+    lines: list[Line] = []
+    hints = DoclingHints(lines_from_docling=True, no_pages=True)
+    mimetype = (d.get("origin") or {}).get("mimetype")
+    hints.mimetype = mimetype if isinstance(mimetype, str) and mimetype else None
+    note_items: dict[int, int] = {}
+    outline: list[OutlineItem] = []
+    cursor = 0
+    for (item, k, text), size in zip(pieces, sizes, strict=True):
+        label = item.get("label")
+        below, tall = boxes[k]
+        y1 = round(height - below, 2)
+        i = len(lines)
+        lines.append(Line(i=i, page=1, text=text, x0=0.0, y0=round(y1 - tall, 2), x1=PLACE_WIDTH, y1=y1,
+                          size=size, bold=heading(item), start=cursor, end=cursor + len(text)))
+        cursor += len(text) + 1
+        if not _in_body(item):
+            hints.furniture.add(i)
+        else:
+            (hints.headers if label in HEADING else hints.furniture if label in FURNITURE else hints.body).add(i)
+        if label == NOTE:
+            hints.notes[i] = note_items.setdefault(k, len(note_items))
+        if label != "caption" and _in_picture(d, item):
+            hints.in_picture.add(i)
+        if leveled and levels == "outline" and heading(item):
+            outline.append(OutlineItem(level=int(item.get("level") or top) if label == "section_header" else 1,
+                                       title=text, page=1, y=y1))
+    pages = [Page(n=1, width=PLACE_WIDTH, height=height, origin_x=0.0, origin_y=0.0, rotation=0, has_text=True)]
+    ext = Extraction(pages, lines, "\n".join(ln.text for ln in lines), outline=outline)
+    ext._derived["docling"] = hints
+    return ext
 
 
 def _offsets(ext: Extraction, by_page: dict[int, list]) -> dict[int, tuple[float, float]]:
@@ -301,9 +420,16 @@ def extraction_from_docling(doc: Any, levels: str = "outline") -> Extraction:
     Text that Docling places inside a picture is the exception: near the page's edge it stays out of the
     text, because there it is most often a scrap of a logo or a decoration that repeats from page to page.
     A caption is not such text, though Docling stores it under its picture: it describes the picture and
-    was not read out of it, so it comes back like a paragraph."""
+    was not read out of it, so it comes back like a paragraph.
+
+    A document none of whose items has a page (one made from Word, HTML or Markdown) is read in
+    reading order without pages (`_extraction_without_pages`, `DoclingHints.no_pages`)."""
     d = as_dict(doc)
     pieces = _read(d)
+    if not pieces:
+        unpaged = _read_unpaged(d)
+        if unpaged:
+            return _extraction_without_pages(d, unpaged, levels)
     found = {it.get("level") for it, *_ in pieces if it.get("label") == "section_header"}
     leveled = len(found - {None}) > 1
     top = max((lv for lv in found if lv), default=1)

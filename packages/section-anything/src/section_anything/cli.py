@@ -201,7 +201,8 @@ def _summary(tree) -> str:
     s = tree.summary()
     cost = "unpriced" if tree.usage.get("cost_usd") is None else f"${s['cost_usd']:.4f}"
     note = f"; downgraded: {' | '.join(s['downgraded'])}" if s["downgraded"] else ""
-    return (f"{s['sections']} sections, {s['pages']} pages, mode {s['mode']}"
+    pages = f"{s['pages']} pages" if s["pages"] else "no pages"  # 0: a Docling document without pages
+    return (f"{s['sections']} sections, {pages}, mode {s['mode']}"
             f"{' (' + s['model'] + ')' if s['model'] else ''}, {s['calls']} model calls, {cost}, "
             f"{s['seconds']:.1f} s{note}")
 

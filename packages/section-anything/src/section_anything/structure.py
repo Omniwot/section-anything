@@ -476,8 +476,14 @@ def _furniture(ext: Extraction, whole_boxes: bool = False) -> set[int]:
     furniture only when its whole box lies inside the band, or when it reaches
     into the band and holds nothing but a page number in Roman numerals; a line
     Docling labels a heading keeps the plain test. `furniture_of` never sets
-    `whole_boxes`; `text_furniture_of` does, for the text the exports give."""
+    `whole_boxes`; `text_furniture_of` does, for the text the exports give.
+
+    A Docling document without pages (`docling_input.has_pages`) has no page, height or margin to go
+    by: every rule here is off, and its furniture is what Docling labels a page header or footer or
+    puts outside the body layer."""
     hints = ext._derived.get("docling")  # Docling's page headers and footers (docling_input)
+    if hints is not None and hints.no_pages:
+        return set(hints.furniture)
     whole_boxes = whole_boxes and hints is not None and hints.lines_from_docling
     headings = hints.headers if hints is not None else set()
     seen: dict[tuple[str, int], set[int]] = {}

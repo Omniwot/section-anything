@@ -95,8 +95,8 @@ class Section(TypedDict):
     number: str  # numbering as printed ("2.3", "Chapter 4") or ""
     title: str
     level: int  # 1 = top level
-    page_start: int  # 1-based physical pages
-    page_end: int
+    page_start: int | None  # 1-based physical pages; None when the input has no pages (`SectionTree`)
+    page_end: int | None
     start: int  # character range of the section's own text in `SectionTree.text`
     end: int
     flags: list[str]
@@ -133,7 +133,7 @@ class TreeDict(TypedDict):
     section_anything: str  # library version
     mode: str  # after any downgrade
     model: str | None
-    pages: int
+    pages: int  # 0 when the input has no pages (a Docling document made from Word, HTML, Markdown, ...)
     sections: list[Section]
     flagged: int
     calls: int
@@ -239,7 +239,14 @@ class SectionTree:
     `marker` and `found_by`), each note in one section only. `text`, `start`, `end` and the
     sections themselves do not change. Only Docling's labels count: a note that Docling did not
     label ``footnote`` stays in the text, and text that Docling wrongly labels ``footnote`` (body
-    text, a definition, a licence line) is taken out of the text and listed as a note."""
+    text, a definition, a licence line) is taken out of the text and listed as a note.
+
+    A Docling document without pages (one that Docling made from a Word, HTML, Markdown or
+    plain-text file, whose items carry no page numbers) has no page numbers or boxes to give, and
+    none is made up: `pages` is 0; each section's `page_start`, `page_end` and `heading_bbox`, each
+    chunk's page fields, each reference's, footnote's and possible miss's `page` are None; the
+    Unstructured export has no ``page_number`` or ``coordinates``, the Docling export no provenance;
+    and `warnings` says so."""
 
     sections: list[Section]
     mode: str
@@ -273,6 +280,12 @@ class SectionTree:
             notes = self._notes().notes
             self.sections = [{**s, "footnotes": [dict(n) for n in found]}  # type: ignore[misc]
                              for s, found in zip(self.sections, notes, strict=True)]
+
+    def _paged(self) -> bool:
+        """The input has pages: False only for a Docling document without page provenance."""
+        from section_anything.docling_input import has_pages
+
+        return self.extraction is None or has_pages(self.extraction)
 
     def _has_lines(self) -> bool:
         return self.extraction is not None and len(self.resolved) == len(self.sections) > 0
@@ -311,8 +324,9 @@ class SectionTree:
         return section_parts(self.extraction, self.resolved, self._text_furniture())
 
     def _heading_boxes(self) -> list[HeadingBox | None]:
-        """Each heading's printed box from the extraction; all None for a tree built by hand."""
-        if self.extraction is None or len(self.resolved) != len(self.sections):
+        """Each heading's printed box from the extraction; all None for a tree built by hand or a
+        document without pages."""
+        if self.extraction is None or len(self.resolved) != len(self.sections) or not self._paged():
             return [None] * len(self.sections)
         from section_anything.structure import furniture_of
 
@@ -526,11 +540,15 @@ class SectionTree:
                     notes.append([(shift + off, dict(n)) for off, n in zip(offsets, found, strict=True)])
         else:
             secs = [{**s, "text": self.text[s["start"]:s["end"]]} for s in self.sections]
-        return chunk_sections(secs, max_chars=max_chars, min_chars=min_chars, overlap_chars=overlap_chars,
-                              length=length, prefix=prefix, expand_references=expand_references,
-                              reference_chars=reference_chars,
-                              references=self.references() if expand_references else None, lead_in=lead_in,
-                              _sources=sources, footnotes=notes)
+        out = chunk_sections(secs, max_chars=max_chars, min_chars=min_chars, overlap_chars=overlap_chars,
+                             length=length, prefix=prefix, expand_references=expand_references,
+                             reference_chars=reference_chars,
+                             references=self.references() if expand_references else None, lead_in=lead_in,
+                             _sources=sources, footnotes=notes)
+        if not self._paged():  # a document without pages: no chunk has a page (`start` and `end` stay)
+            for c in out:
+                c.page_start = c.page_end = c.text_page_start = c.text_page_end = None
+        return out
 
     @staticmethod
     def json_schema() -> dict:
@@ -540,11 +558,23 @@ class SectionTree:
         return TypeAdapter(TreeDict).json_schema()
 
 
-def _public(sec: dict) -> dict:
+def _public(sec: dict, paged: bool = True) -> dict:
     out = {k: (list(sec[k]) if k == "flags" else sec.get(k) if k == "confidence" else sec[k]) for k in SECTION_KEYS}
     if sec.get("title_from_text") is False and "front_matter" not in out["flags"]:
         out["flags"].append("generated_title")
+    if not paged:  # a Docling document without pages: its one internal page is not a page of the document
+        out["page_start"] = out["page_end"] = None
     return out
+
+
+NO_PAGES = ("the Docling document has no page numbers (Docling made it from a format without pages, such as Word, "
+            "HTML or Markdown): the sections, chunks and exports give no pages or boxes, and the running header and "
+            "footer rules are off (only what Docling marks as headers, footers or other non-body text is left out of "
+            "the text)")
+
+
+def _without_pages(misses: list[PossibleMiss]) -> list[PossibleMiss]:
+    return [{**m, "page": None} for m in misses]  # type: ignore[typeddict-item]
 
 
 def _page_list(pages: list[int], limit: int = 12) -> str:
@@ -563,6 +593,10 @@ def _page_list(pages: list[int], limit: int = 12) -> str:
 def _extraction_warnings(ext: Extraction) -> list[str]:
     """What the extraction could not read, for `SectionTree.warnings`. Uses only what the extraction
     already records, so it costs one pass over the page list. Never quotes document text."""
+    from section_anything.docling_input import has_pages
+
+    if not has_pages(ext):
+        return [NO_PAGES]
     out: list[str] = []
     empty = [p.n for p in ext.pages if not p.has_text]
     if empty and len(empty) < len(ext.pages):
@@ -652,6 +686,13 @@ async def asection(
             await off_loop(docling_input.attach_hints, ext, docling)
 
     warnings = _extraction_warnings(ext)
+    paged = docling_input.has_pages(ext)  # False: a Docling document without pages, reported without any
+    n_pages = len(ext.pages) if paged else 0
+
+    def misses(metrics: dict) -> list[PossibleMiss]:
+        found = metrics.get("possible_misses", [])
+        return found if paged else _without_pages(found)
+
     if separate_footnotes and not notes_apart:
         warnings.append(NOTES_NEED_DOCLING)
     for warning in warnings:
@@ -668,9 +709,9 @@ async def asection(
         auto = _auto_choice(resolved, s.auto_threshold)
         if auto["path"] == "free":
             return SectionTree(
-                sections=[_public(x) for x in resolved], mode="free", model=None, pages=len(ext.pages),
+                sections=[_public(x, paged) for x in resolved], mode="free", model=None, pages=n_pages,
                 usage=usage.summary(), seconds=round(time.monotonic() - t0, 2), extraction=ext, resolved=resolved,
-                auto=auto, possible_misses=metrics.get("possible_misses", []), warnings=warnings,
+                auto=auto, possible_misses=misses(metrics), warnings=warnings,
                 separate_footnotes=notes_apart,
             )
         mode = "quick"
@@ -707,9 +748,9 @@ async def asection(
         if auto is not None:
             auto["path"] = mode
         return SectionTree(
-            sections=[_public(x) for x in resolved], mode=mode, model=model, pages=len(ext.pages),
+            sections=[_public(x, paged) for x in resolved], mode=mode, model=model, pages=n_pages,
             usage=usage.summary(), seconds=round(time.monotonic() - t0, 2), downgraded=downgraded,
-            extraction=ext, resolved=resolved, auto=auto, possible_misses=metrics.get("possible_misses", []),
+            extraction=ext, resolved=resolved, auto=auto, possible_misses=misses(metrics),
             warnings=warnings, separate_footnotes=notes_apart,
         )
 
@@ -768,7 +809,9 @@ def section(
     Docling's OCR. `docling=` passes Docling's output of the same PDF (in any of those forms) as
     hints: its section headers become heading candidates and its page headers and footers
     furniture, while the PDF's own fonts, bookmarks and table of contents still count. Hints from
-    another PDF are refused with `ConfigError`. docling-core is not needed for either.
+    another PDF are refused with `ConfigError`. docling-core is not needed for either. A Docling
+    document without pages (made from Word, HTML, Markdown, ...) works as the input too; its result
+    gives no pages or boxes (see `SectionTree`).
 
     `mode` is "free", "quick", "standard", "auto" (free, then quick only when Free is unsure: see
     `SectionTree.auto`) or "local:<ollama model>". Options (each overrides the

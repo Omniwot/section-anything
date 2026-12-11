@@ -7,6 +7,18 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
 ### Added
 
+- **A Docling document without pages works as the input.** A Docling document that Docling made from a Word, HTML,
+  Markdown or plain-text file has no page numbers on its items, and `section(doc)` refused it with "the Docling
+  document has no text". It is now read in Docling's order, with heading levels from Docling's levels. Nothing
+  about pages is made up: `tree.pages` is 0; each section's `page_start`, `page_end` and `heading_bbox`, each
+  chunk's page fields, and the `page` of each reference, note and possible miss are None; the Unstructured export
+  has no `page_number` or `coordinates`, and `to_docling_document()` has no provenance; `tree.warnings` says so.
+  The running header and footer rules need pages and are off for such a document: only what Docling itself marks
+  as a page header or footer, or puts outside its body layer (Word headers and footers, comments, notes, hidden
+  text, an HTML page's title), is left out of the text. `Section.page_start` and `page_end` and `Footnote.page`
+  are now typed `int | None`. A Docling document with page numbers gives the same output as before. Tested on small
+  documents built by hand and on a few small Word, HTML and Markdown files converted with Docling 2.158, not on a
+  collection of real documents.
 - **Chunks say which pages their own text is printed on.** Each `Chunk` from `tree.chunks()` has `text_page_start`
   and `text_page_end` (the pages of the chunk's own text, not of the heading path, the repeated overlap or the
   lead-in) and `start` and `end` (that text's character span in `tree.text`). `page_start` and `page_end` are
@@ -146,10 +158,9 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 ### Documentation
 
 - The package README and the `docling_input` module said that a Docling document works as the input "for any format
-  Docling reads". That was wrong. A Docling document made from a PDF or from scanned pages works; a Docling document
-  without page information (one that Docling made from a Word, HTML or Markdown file) is not supported yet, and is
-  refused with "the Docling document has no text". The entry for 0.1.6 below made the same claim and is left as it
-  was written.
+  Docling reads". That was wrong until this release: a Docling document without page information (one that Docling
+  made from a Word, HTML or Markdown file) was refused with "the Docling document has no text". It works now (see
+  "Added"). The entry for 0.1.6 below made the same claim and is left as it was written.
 - **Wording.** The README no longer calls the cap "hard". It says how the cap is checked, that costs are worked
   out from the provider's token counts and the library's price list, and that a request which breaks off before
   the provider answers is not counted.
