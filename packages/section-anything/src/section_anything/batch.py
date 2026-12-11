@@ -216,13 +216,14 @@ def section_many(
     request at a time), and with `llm_stall_seconds` set (one document's rule work pauses the reading
     of another's stream, which that limit would take for a stall).
 
-    `parallel_windows` (a `section` option, off by default) is turned off with `workers` above 1: each
-    document's windows are then read one after another, and a warning says so once.
+    `parallel_windows` (a `section` option, off by default) is turned off when documents run at the same time
+    (`workers` above 1 and none of the reasons above): each document's windows are then read one after another,
+    and a warning says so once. When the documents run one at a time, the option stays as given.
     """
     batch = _Batch(pdfs, mode, max_usd_total, on_error, progress, section_kwargs)
     _check_workers(workers, extract_workers)
-    _windows_in_series(batch, workers)
     if _plan(batch, workers):
+        _windows_in_series(batch, workers)
         return _threaded(batch, workers, _extract_limit(batch, extract_workers))
 
     def run() -> Iterator[DocumentResult]:
@@ -260,8 +261,8 @@ def asection_many(
     in flight."""
     batch = _Batch(pdfs, mode, max_usd_total, on_error, progress, section_kwargs)
     _check_workers(workers, extract_workers)
-    _windows_in_series(batch, workers)
     if _plan(batch, workers):
+        _windows_in_series(batch, workers)
         return _overlapped(batch, workers, _extract_limit(batch, extract_workers))
 
     async def run() -> AsyncIterator[DocumentResult]:
@@ -301,10 +302,10 @@ def _plan(batch: _Batch, workers: int) -> bool:
 
 
 def _windows_in_series(batch: _Batch, workers: int) -> None:
-    """With `workers` above 1, each document's windows are read one after another (`parallel_windows` is turned
-    off for every document): documents and windows read at the same time have not been measured together. Said
-    once, as a warning, as `_plan` says why documents run one at a time. A value other than True or False is left
-    for `asection` to refuse."""
+    """When documents run at the same time (called only once `_plan` has said they do), each document's windows are
+    read one after another (`parallel_windows` is turned off for every document): documents and windows read at the
+    same time have not been measured together. Said once, as a warning, as `_plan` says why documents run one at a
+    time. A value other than True or False is left for `asection` to refuse."""
     if workers > 1 and batch.kwargs.get("parallel_windows") is True:
         logger.warning("parallel_windows: each document's windows are read one after another, because workers=%d "
                        "reads several documents at once", workers)

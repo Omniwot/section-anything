@@ -68,7 +68,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "windows (about 120,000 characters each) at the same time, each told window 1's sections, "
                         "so the document takes less time. Applies only to documents of three or more windows read "
                         "by a hosted model: windows are read one after another as usual for shorter documents, "
-                        "local and browser models, a custom --base-url, and with --workers above 1. A window waits "
+                        "local and browser models, a custom --base-url, and when --workers above 1 reads several "
+                        "documents at once. A window waits "
                         "while the cap could not pay for it beside the others, so under a tight --max-usd they go "
                         "one at a time. Measured on one model only (Claude Haiku 5.5)")
     p.add_argument("--docling", type=Path, default=None, metavar="JSON",

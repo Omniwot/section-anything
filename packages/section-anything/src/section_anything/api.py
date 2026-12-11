@@ -787,9 +787,10 @@ def section(
     time, each told the sections of window 1 (one per heading level, then the most recent), so a
     long document takes less time. It applies only to documents of three or more windows read by
     a hosted model; the windows are read in series anyway with a local or browser model, a custom
-    `base_url`, and in `section_many` with `workers` above 1. While the windows are read together
-    they share the per-document cap: a window waits while the cap could not pay for it at its full
-    output beside the ones already running, so under a tight cap the windows go one at a time.
+    `base_url`, and in `section_many` when `workers` above 1 reads several documents at once. While
+    the windows are read together they share the per-document cap: a window waits while the cap
+    could not pay for it at its full output beside the ones already running, so under a tight cap
+    the windows go one at a time.
     The answers are joined in document order. If a window fails, the windows after it are stopped,
     and calls already sent may be billed. It has been measured on one model only (Claude Haiku
     5.5, on long documents): faster, with no change detected in the sections found; other models

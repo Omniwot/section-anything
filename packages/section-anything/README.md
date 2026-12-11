@@ -155,7 +155,7 @@ time, each told the sections of window 1, so a long document takes less time.
 
 - It applies only to documents of three or more windows read by a hosted model. The windows are
   read one after another as before with a local or browser model, a custom `base_url`, and in
-  `section_many` with `workers` above 1 (a warning says so).
+  `section_many` when `workers` above 1 reads several documents at once (a warning says so).
 - The windows share the per-document cap: a window waits while the cap could not pay for it beside
   the ones already running, so under a tight cap they go one at a time.
 - If a window fails, the windows after it are stopped; calls already sent may be billed.

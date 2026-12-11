@@ -723,6 +723,44 @@ def test_parallel_windows_with_workers_reads_each_document_s_windows_in_series(d
     assert seen == [False] * len(docs) and said() == []
 
 
+def test_parallel_windows_stays_when_the_documents_run_one_at_a_time_anyway(docs, quick_extract, monkeypatch,
+                                                                            caplog):
+    """`workers` above 1 turns `parallel_windows` off only when documents really run at the same time: with one
+    path, `max_usd_total` or a custom `base_url` they run one at a time, so the option reaches each document as
+    given and no warning about windows is logged."""
+    from section_anything import pipeline
+
+    install(monkeypatch, Tracking())
+    seen: list[bool] = []
+    real = pipeline.run
+
+    async def spy(*a, **k):
+        seen.append(k.get("parallel_windows", False))
+        return await real(*a, **k)
+
+    monkeypatch.setattr(pipeline, "run", spy)
+
+    def windows_said() -> list[str]:
+        return [r.getMessage() for r in caplog.records
+                if r.name == "section_anything.batch" and r.getMessage().startswith("parallel_windows")]
+
+    cases = ((docs[:1], {}), (docs, {"max_usd_total": 5.0}), (docs, {"base_url": "http://localhost:8000/v1"}))
+    for paths, kw in cases:
+        seen.clear()
+        caplog.clear()
+        list(section_many(paths, "standard", api_key="sk-test", workers=4, parallel_windows=True, **kw))
+        assert seen == [True] * len(paths) and windows_said() == [], kw
+
+        async def collect(paths=paths, kw=kw):
+            return [r async for r in asection_many(paths, "standard", api_key="sk-test", workers=2,
+                                                   parallel_windows=True, **kw)]
+
+        seen.clear()
+        caplog.clear()
+        asyncio.run(collect())
+        assert seen == [True] * len(paths) and windows_said() == [], kw
+
+
 def _outcome_in_a_thread(fn, wait_s: float = 5.0):
     box: dict = {}
 

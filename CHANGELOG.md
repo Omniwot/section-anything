@@ -18,8 +18,8 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   about 120,000 characters, one after another. With the option, window 1 is read alone first, then the other windows
   are read at the same time, each told the sections of window 1, so a long document takes less time. It applies only
   to documents of three or more windows read by a hosted model; the windows are read one after another as before
-  for shorter documents, with a local or browser model, with a custom `base_url`, and in `section_many` with
-  `workers` above 1. The windows share the per-document cap: a window waits while the cap could not pay for it
+  for shorter documents, with a local or browser model, with a custom `base_url`, and in `section_many` when
+  `workers` above 1 reads several documents at once. The windows share the per-document cap: a window waits while the cap could not pay for it
   beside the ones already running. If a window fails, the windows after it are stopped, and calls already sent may
   be billed. Measured on one model only (Claude Haiku 5.5, on long documents): faster, with no change detected in
   the sections found; other models may differ.
