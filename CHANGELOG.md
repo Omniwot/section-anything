@@ -3,7 +3,17 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## Unreleased
+## 0.1.19 (2026-12-11)
+
+`free` mode finds numbered headings set in small, italic or under-size type, and its structure step takes about
+half as long on the long PDFs timed. Chunks say which pages their own text is printed on. A Docling document as
+the input keeps the text near the top and bottom of its pages, and can have its footnotes set apart
+(experimental). The paid modes gain options to run model calls at the same time (all off by default), wait before
+they retry a rate limit, and count every prompt at its largest size against the per-document cost cap. The READMEs
+now recommend `auto` when a model may be called. For a PDF with every new option off, `free` mode's sections and
+text are the same as 0.1.18's except where the numbered-headings rule adds sections, and chunks gain new fields
+(see "Measured"). `quick` and `standard` were not run on the released code with a real model; their new code is
+covered by unit tests with a fake provider.
 
 ### Added
 
@@ -19,10 +29,14 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   are read at the same time, each told the sections of window 1, so a long document takes less time. It applies only
   to documents of three or more windows read by a hosted model; the windows are read one after another as before
   for shorter documents, with a local or browser model, with a custom `base_url`, and in `section_many` when
-  `workers` above 1 reads several documents at once. The windows share the per-document cap: a window waits while the cap could not pay for it
-  beside the ones already running. If a window fails, the windows after it are stopped, and calls already sent may
-  be billed. Measured on one model only (Claude Haiku 5.5, on long documents): faster, with no change detected in
-  the sections found; other models may differ.
+  `workers` above 1 reads several documents at once. The windows share the per-document cap: a window waits while
+  the cap could not pay for it beside the ones already running. If a window fails, the windows after it are
+  stopped, and calls already sent may be billed. Measured on one model only (Claude Haiku 5.5), on 14 long public
+  documents of 3 to 7 windows, 2 runs each: 71.2 s a document one window after another, 37.4 s with the option
+  (geometric mean of the ratios 0.65, 95% interval 0.53 to 0.79; one document was slower); section F1 against
+  reference keys 0.829 and 0.841 (difference +0.012, 95% interval -0.003 to +0.030), heading-level agreement 0.947
+  and 0.960; cost a document $0.0313 and $0.0314. These 14 documents were also used to choose the design, so this
+  is not a held-out result; other models may differ.
 - **`section_many`: `workers` and `extract_workers` (`--workers`, `--extract-workers`), both 1 by default.** With
   `workers` above 1 (at most 16), that many `quick` or `standard` documents wait on their model calls at the same
   time; results come in input order. Reading the PDFs still runs for `extract_workers` documents at a time (at most
@@ -41,8 +55,9 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   footnotes are taken out of the text that chunks, Markdown bodies and the exports use, so a sentence that runs
   over a page break is no longer cut by the notes printed between its two halves. Each note is kept once: in the
   `footnotes` list of the section whose text refers to it, and on the one chunk that holds that text
-  (`Chunk.footnotes`; each note has `text`, `page`, `marker` and `found_by`). A note goes to the place where its
-  marker is found on its page; when no single place is found, it stays where Docling put it. Sections, `tree.text`
+  (`Chunk.footnotes`; each note is a `section_anything.Footnote` with `text`, `page`, `marker` and `found_by`). A
+  note goes to the place where its marker is found on its page; when no single place is found, it stays where
+  Docling put it. A marker made of mixed symbols ("*†") is matched as printed. Sections, `tree.text`
   and character offsets do not change, and with the option off nothing changes except that `Chunk` has an empty
   `footnotes` list and the JSON schema lists the optional `footnotes` key. Limits:
   - It goes by Docling's labels alone. A note that Docling did not label as a footnote stays in the text, and text
@@ -57,7 +72,10 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   server and the LangChain, LlamaIndex and Haystack packages all give this text (the LightRAG parser, which reads
   PDFs only, builds its blocks from the same lines). For a tree made with `separate_footnotes=True` it leaves the
   notes out, so those three packages' section and chunk text leaves them out too; their metadata does not carry
-  the notes.
+  the notes. The packages take this text from their new versions on: `langchain-section-anything` 0.1.3,
+  `llama-index-readers-section-anything` 0.1.3 and `section-anything-haystack` 0.1.1 (`lightrag-section-anything`
+  0.1.2 gives the same blocks as before). Their earlier versions still work with this release, but read the text
+  as 0.1.18 did.
 
 ### Changed
 
@@ -65,7 +83,7 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   one box for a whole paragraph, list item or table, and a box that only reached into the top or bottom band of a
   page was taken for a running header or footer, so real paragraphs, list items and table rows near the page's edge
   were missing from the text. They are now in the text of chunks, Markdown bodies, the exports, the MCP server and
-  the loader packages (which change with this release of `section-anything`; their own versions are not bumped).
+  the loader packages (from the new package versions named under `section_bodies()` above).
   A line is still left out when its whole box lies inside the band, when it is only a page number, or when Docling
   labels it a heading. The sections are unchanged: headings, levels, offsets and `to_dict()` are as before, because
   sections are still found without those lines; a returned piece that lies before the first section is in no
@@ -74,28 +92,30 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   comes back like a paragraph. A PDF as the input, with or without `docling=`, is unchanged.
 - `free` mode: a numbered heading set in small capitals, in italics or in bold under the body size ("II. RELATED
   WORK" at 8 pt under a 10 pt body, "A. Datasets" in italics) is now a section when it stands alone over body text
-  and continues a numbering run spread through the text (`rules._typed_runs`). A line that a book's running head can
-  be is left out: a copy of a larger heading, a line whose number and title are printed on two pages or more, a line
-  at the top of a page where lines of its type stand at its height on many pages, and a line across which a sentence
-  runs on from the page before. General signals only (type size, slant, weight, numbering, position, repetition); the
-  extraction's furniture marks are not read. On the development sets: arXiv papers
-  n 1,555 heading-tree TEDS 71.602 -> 72.911 (+1.309, 95% interval +1.016 to +1.618; 109 papers higher, 2 lower);
-  READoc arXiv n 905 73.083 -> 73.748; the multi-genre test split and READoc READMEs unchanged. Of the long PDFs, one
-  changes: a survey paper in set B, run without its bookmarks, gains 28 real section headings.
-- **`free`: the structure step takes about half as long on long PDFs, and its output is the same.** After the text
+  and continues a numbering run spread through the text. A line that a book's running head can be is left out: a
+  copy of a larger heading, a line whose number and title are printed on two pages or more, a line at the top of a
+  page where lines of its type stand at its height on many pages, and a line across which a sentence runs on from
+  the page before. General signals only (type size, slant, weight, numbering, position, repetition); the
+  extraction's furniture marks are not read. On the development sets: arXiv papers n 1,555 heading-tree TEDS
+  71.602 -> 72.911 (+1.309, 95% interval +1.016 to +1.618; 109 papers higher, 2 lower); READoc arXiv n 905
+  73.083 -> 73.748; the multi-genre test split (n 100, with and without bookmarks, heading F1) and READoc READMEs
+  (n 1,124) unchanged. Of the long development PDFs, one changes: a survey paper read without its bookmarks gains 28
+  real section headings. For the test on papers and long PDFs not used in development, see "Measured".
+- **`free`: the structure step takes about half as long on three long PDFs, and its output is the same.** After the text
   is read, Free worked out the same things many times: each line's canonical form for every lookup, and the heading
   candidates and side notes several times per run. A few lookups also scanned a whole list for every line or
   bookmark, so on some inputs the time grew with the square of the document. These are now worked out once (two
   bounded caches) or found by bisection. On three PDFs of 466 to 493 pages the structure step took 51.5% to 55.4%
   less time (median of 3 runs, alternating with 0.1.18). With this change by itself, every tree of the development
   sets (3,729 trees in 15 sets) and every extraction checked (the worker's JSON for 948 PDFs) is byte-equal to
-  0.1.18's. A worst-case probe of
-  5 million characters takes under 5 s in this step, and 4 times the input takes 4.0 to 4.2 times as long.
+  0.1.18's. A made-up worst-case probe of 5 million characters takes under 5 s in this step, and 4 times the input
+  takes 4.0 to 4.2 times as long. The whole `free` call (reading the text included) is timed under "Measured".
 - The extractor tests each font name for bold and italic once, and writes its JSON without `dataclasses.asdict`
   (the same bytes). Reading the text is a little faster: 183 s against 209 s for the 100 PDFs of the multi-genre
-  test split (one run each).
-- The caches stay in memory after a run: up to 65,536 canonical strings of at most 200 characters, and 4,096 font
-  names for each test. In the development runs, peak memory rose by up to about 50 MB.
+  test split (one run each, on one laptop).
+- The caches stay in memory after a run: up to 65,536 canonical strings of at most 200 characters (about 40 MB when
+  full, up to about 60 MB with non-ASCII text), and 4,096 font names for each test. In a development run over 15
+  sets, peak memory rose by about 45 MB.
 - **Model calls wait before they retry a rate limit or an overload.** Rate limits, overload, server errors and
   dropped connections wait first (the server's `retry-after`, else a capped exponential backoff with jitter). A
   request the provider turned away with 429, 503 or 529 is not billed and does not use up one of the call's
@@ -110,6 +130,11 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   custom `base_url` get one call at a time. If one of these calls fails, the ones after it that are still running
   are cancelled; the provider may still bill a cancelled call.
 - The call record of an attempt stopped by the caller's cancel now says `cancelled` as its error.
+- The text of `LlmCallFailed` now reads "model call failed after N attempt(s): ...", N being the attempts actually
+  made (turned-away ones included). Code that matched the old text may need a change. The module-level
+  `llm.CHARS_PER_TOKEN` is gone and `llm.fits_together` takes token counts; neither was part of the public API.
+- `section_many` with `workers`: calls to `progress` stay one at a time and run outside the lock that a finishing
+  document takes, so a slow callback does not hold up the batch.
 - **The per-document cost cap counts every prompt at its largest size.** Before a model call the library used
   to estimate the prompt's tokens from its characters (3 characters per token, 1.5 for Claude models). A
   provider that counted more tokens than that (text in other scripts, tables of numbers, and for OpenAI-style
@@ -117,12 +142,12 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   call's extra prompt tokens, and with `parallel_windows` by that much for every window in flight. The check now
   counts 1.13 tokens for every UTF-8 byte of the prompt (the densest made-up text measured against the provider's
   own token counter, made only of combining marks, counted 1.10), plus the bytes of the answer format and 1,024
-  tokens, and
-  prices that count (for Claude Haiku 5.5 at the dearer rate when it is over 100,000 tokens). The output limit of
+  tokens, and prices that count (for Claude Haiku 5.5 at the dearer rate when it is over 100,000 tokens). The output limit of
   each call, the amount held while it runs, the windows gate of `parallel_windows`, the read-ahead beside a
   coverage re-read and the sample-tuning writers all use the same count. The estimate made before a run is
   unchanged, so which runs are downgraded before they start is unchanged.
-- **What it costs.** The check now holds two to three times the prompt tokens an ordinary document is billed, so
+- **What it costs.** The check now holds about two to three and a half times the prompt tokens an ordinary
+  document is billed (ordinary English text was billed at 0.33 to 0.52 tokens per byte in the checks), so
   a call needs more room in the cap before it runs, and near the cap a call gets a lower output limit or is
   refused earlier than before (the run then goes on in a cheaper mode, or stops with `over_budget="fail"`). At
   the default cap ($0.50) this changed no request in a replay of `standard` on 200 development documents, on
@@ -159,6 +184,51 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 - **Wording.** The README no longer calls the cap "hard". It says how the cap is checked, that costs are worked
   out from the provider's token counts and the library's price list, and that a request which breaks off before
   the provider answers is not counted.
+- **The READMEs recommend `auto` when a model may be called.** In a test on 145 arXiv papers first drawn for it
+  (release 0.1.18, Claude Haiku 5.5, one run per paper, heading-tree TEDS x100), `free` scored 68.60, `auto` 72.56
+  and `quick` 73.23. `auto` scored 3.95 above `free` (95% interval 2.19 to 5.97) and called the model on 22 of the
+  145 papers, 11.2% of `quick`'s spend; against `quick` it was -0.67 (95% interval -3.24 to +1.90), so it is not
+  shown to be as good as `quick`. Limits: arXiv papers only, one model (not the default `quick` model), one run,
+  and a score of heading titles and levels. The code of `auto` is unchanged.
+- The package README describes `parallel_windows`, `workers` and `extract_workers`, `llm_stall_seconds`,
+  `write_guidance(parallel_reads=True)` and `SectionTree.section_bodies()`.
+
+### Measured
+
+"Development" means the rules were built or checked on those documents; "unseen" means the documents were drawn
+after the code was fixed and scored once, with the pass rule written and hashed before the run.
+
+- **Unseen, numbered headings:** 150 arXiv papers first submitted in August 2026, heading-tree TEDS 71.263 with
+  0.1.18 and 72.461 with the new rule (+1.198, 95% paired bootstrap interval +0.408 to +2.159; 9 papers changed, 8
+  higher and 1 lower). On 40 long public PDFs (105 to 592 pages) and the 22 of them with bookmarks read again
+  without, one PDF changed, a 592-page book, with and without its bookmarks; both trees were judged better by
+  their section boundaries when read by hand (but see the known gap on heading paths below).
+- **Unseen, speed:** the extraction of 190 PDFs (those 150 papers and 40 long PDFs) was byte-equal to 0.1.18's in
+  189, and one failed in both alike; every one of the 211 trees built was equal.
+- **Unseen, chunk pages:** on the same sets, 22,502 of 22,502 default chunks have their text on the pages they
+  claim; on 39 of the long PDFs the mean number of pages a chunk claims fell from 3.31 (`page_start` to `page_end`)
+  to 1.42 (`text_page_start` to `text_page_end`); 30 page claims a stricter search could not confirm were read by
+  hand: 0 wrong.
+- **Development, release checks against 0.1.18 (no model):** trees rebuilt from saved extractions of 14 development
+  sets, n 3,708: 3,588 identical, 8 refused by both, 112 changed, every change the numbered-headings rule (877
+  sections added in all, every 0.1.18 heading kept in the 44 changed papers checked from the PDFs). From the PDFs,
+  2,708 documents: extraction identical 2,708 of 2,708. Chunks on the 2,664 with identical trees, three settings:
+  the 0.1.18 fields identical; the page check on 719 PDFs (179,285 chunks): 0 failures.
+- **Development, Docling documents as the input:** 70 documents, each run with Docling's heading levels and with
+  its default output (140 runs): sections and `to_dict()` identical to 0.1.18 in 140 of 140; the text changed in
+  46 runs, all 1,036,652 words of 0.1.18 kept in order and 35,762 words added from near the pages' edges.
+- **Development, time of a whole `free` call:** 40 PDFs, 3 rounds alternating with 0.1.18, on one laptop: median
+  ratio 0.84 (0.69 to 0.98), 40 of 40 faster; the largest (617 pages) 11.10 s with 0.1.18 and 8.86 s with 0.1.19 (medians).
+- **`separate_footnotes` (experimental):** on 77 public documents held out from development and converted by one
+  Docling version (43 of them hold 688 note pieces): with the option off nothing changed (154 of 154 runs); with
+  it on, 84 notes labelled blind by readers sat under the section that refers to them in 97.6% and on the chunk
+  that refers to them in 94.0%, against 83.3% and 54.8% where Docling places them; 1 of 688 note pieces was lost,
+  and body text was 1.0% of the 686 pieces moved out. The test's rule for sentences cut by a note was not met:
+  57 of 61 joined (93.4%, against 95%), because four cases the readers could not decide counted as failures.
+- Not measured on the released code: `quick`, `standard` and `auto` with a real model (so `parallel_windows`,
+  `workers` with a model, `llm_stall_seconds`, `write_guidance(parallel_reads=True)`, the retry waits and the
+  token-count request run only in unit tests with a fake provider); `to_docling_document()`; answer accuracy or
+  retrieval with the new sections or chunks.
 
 ### Known gaps
 
@@ -168,6 +238,35 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   gpt-6-luna at a $0.05 cap, 1 of the 89 runs that finished within that cap before had one answer cut short.
   At the default cap ($0.50) no run in that replay was refused or cut, and Claude Haiku 5.5 had no such run at
   any cap tested.
+- **Numbered headings: levels.** No fix for the new sections' levels was attempted. In papers where no title is
+  found they sit one level too high (the 2 development papers that scored lower). In the 592-page book read without its bookmarks, the four
+  new sections sit at level 1 above chapters the tree had put much deeper, so more sections get a heading path that
+  reaches into another chapter (156 of 304 against 81 of 300); its section boundaries are better, its heading paths
+  worse.
+- **Numbered headings: running heads.** A running head printed once, over a new paragraph, and not in one place on
+  many pages can still be taken for a numbered heading. A real heading whose title repeats (the same subsection
+  title under two sections) joins no run and is not added.
+- **Numbered headings: time.** The check for lines of one type at the top of many pages grows with the square of
+  the pages when many pages start with such a line: made-up pages with six such headings each took 0.48 s at 800
+  pages and 4.39 s at 3,200 (one run each). At the default page limit (500) it stays well under a second.
+- **Chunk pages follow the text.** A running head that Free failed to remove sits in the chunk's text, so the
+  chunk's `text_page_end` can name a page that holds only that line (2 of the 30 hand-read claims above).
+- **`tree.references()` still reads the text as 0.1.18 did.** For a Docling document, a reference printed in the
+  paragraphs brought back near the pages' edges is not found; with `separate_footnotes=True`, a reference printed
+  in a note still counts for its section.
+- **`separate_footnotes` on the command line:** a folder is searched for PDFs only, so Docling JSON files have to
+  be named one by one.
+- **The token-count request.** For a long document the windows' requests go out at once, each on its own
+  connection; when the endpoint turns them away, each call falls back to the byte count without a warning (and
+  with `parallel_windows` at the default cap, long Claude Haiku 5.5 windows are then read one at a time). Whether
+  the endpoint's count equals the billed count was last checked in October 2026 (402 of 402 calls); if it counts
+  lower, the warning above fires and the run may pass its cap.
+- **Spend of cancelled calls.** A call cancelled mid-answer (a failed window with `parallel_windows`, a stopped
+  batch, a failed tuning writer) may be billed but is not counted in `cost_usd`; when a run then goes on in a
+  cheaper mode, that mode's room is worked out from the lower figure.
+- **`parallel_windows`:** measured on one model and 14 development documents of 3 to 7 windows only. Later windows
+  are shown window 1's sections, not the ones just before them, so a kind of heading first met after window 1
+  (appendices, an index) can get a different level than in series. Documents of three windows gain least.
 
 ## 0.1.18 (2026-12-06)
 
