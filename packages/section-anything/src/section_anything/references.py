@@ -37,7 +37,7 @@ Every reference gets a status, and nothing is dropped:
   never linked.
 
 Text in headings, contents lists and running headers and footers is not read: `SectionTree.references`
-leaves those lines out, and a line that only prints a label ("Chapter 3: Using libtool") is skipped.
+leaves those lines out, and a line that only prints a label ("Chapter 3: Using the build tool") is skipped.
 
 `find_references(sections, review=...)` is the seam for a later model pass: `review` gets the finished
 list and may return a changed one (for example with the ambiguous and unresolved ones retried).
@@ -147,7 +147,7 @@ CONTENTS_TITLE = re.compile(
     r"^\W*(?:(?:table of )?contents|list of [a-z ]{3,30}|arrangement of (?:sections|provisions|regulations)"
     r"|table of provisions)\W*$", re.I)
 _ROMAN = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100}
-# The name of a dated instrument: "... Act 1998", "... REGULATIONS 2004", "Regulation (EU) 2016/679".
+# The name of a dated instrument: "... Act 1998", "... REGULATIONS 2004", "Regulation (EU) 2099/123".
 _NOUNS = ("Act", "Order", "Regulation", "Regulations", "Rules", "Code", "Directive", "Convention", "Treaty", "Measure",
           "Ordinance", "Law", "Statute", "Agreement", "Protocol", "Charter")
 _NOUN = "(?:" + "|".join(n for word in _NOUNS for n in (word, word.upper())) + ")"
@@ -282,7 +282,7 @@ class Targets:
         return len(key) >= 6 and any(key in own for own in self.own_names)
 
     def other_instrument(self, text: str) -> bool:
-        """`text` names a dated instrument other than this document ("Immigration Act 1971 (c. 77)")."""
+        """`text` names a dated instrument other than this document ("Widget Standards Act 1971 (c. 77)")."""
         m = INSTRUMENT.search(text)
         if m is None:
             return False
@@ -291,7 +291,7 @@ class Targets:
 
     def _foreign(self, texts: Sequence[str]) -> set[int]:
         """Sections whose bare references are to another document: those from a heading that names
-        another dated instrument ("Immigration Act 1971 (c. 77)", "Part 7A of the Insolvency Act
+        another dated instrument ("Widget Standards Act 1971 (c. 77)", "Part 7A of the Sample Records Act
         1986") or says it changes another text ("Amendments of ...", "Repeals", on a heading that
         is not a numbered section) up to the next numbered section or division of this document.
         Levels are not used: the unnumbered headings in between (inserted provisions,
@@ -688,7 +688,7 @@ def _label_line(text: str, mention: Mention, vocab: Vocabulary) -> bool:
     """The expression is a label, not a reference: a division's label alone on its line ("PART 5",
     "Chapter 9"; a unit word alone, "Section 4.2", is a table cell and is read, unless it is
     capitalised in a document that writes "section 4" in its sentences), or one opening a
-    line and followed by a title ("Chapter 3: Using libtool", "Schedule 12 — Taking control of goods")."""
+    line and followed by a title ("Chapter 3: Using the build tool", "Schedule 12 — Keeping sample records")."""
     line_start = text.rfind("\n", 0, mention.start) + 1
     line_end = text.find("\n", mention.end)
     line_end = len(text) if line_end < 0 else line_end
@@ -830,7 +830,7 @@ def _path(text: str, pos: int, kind: Kind, vocab: Vocabulary, prev: Item | None)
     m = HEAD.match(text, pos)
     if m is not None:
         if text[m.end():m.end() + 1] in ("/", ":") and text[m.end() + 1:m.end() + 2].isdigit():
-            return None  # 2016/679, 10:30
+            return None  # 2099/123, 10:30
         if m.group("num") is None:
             if kind.role in ("unit", "minor") and m.group().split(".")[0].lower() not in vocab.letter_heads:
                 return None  # "Section A" only where the document numbers with letters
@@ -911,7 +911,7 @@ def _tail(text: str, mention: Mention, vocab: Vocabulary) -> None:
 
 
 def _document_tail(text: str, pos: int, mention: Mention, vocab: Vocabulary, wide: bool) -> bool:
-    """A document named at `pos`: "of [RFC7230]", "of the 1998 Act", "of RFC 7841", "to, SGA 1979"."""
+    """A document named at `pos`: "of [RFC7230]", "of the 1998 Act", "of RFC 7841", "to, WSA 1979"."""
     m = CITED_TAIL.match(text, pos)
     if m is not None:
         mention.marker, mention.why, mention.stop = "external", "citation", m.end()
@@ -976,7 +976,7 @@ def _named(name: str, again: bool, mention: Mention, vocab: Vocabulary) -> None:
 
 def _name_end(text: str, pos: int) -> int | None:
     """End of a name starting at `pos`: capitalised words and brackets, joined by "of", "and", ...,
-    up to a year ("the Data Protection Act 2018 (c. 12)"). A structural word after a joiner starts
+    up to a year ("the Sample Records Act 2018 (c. 12)"). A structural word after a joiner starts
     the next reference, not more of the name ("the 1998 Act and Section 3")."""
     m = NAME_TOKEN.match(text, pos)
     if m is None:
@@ -1010,7 +1010,7 @@ class _Found:
     remainder: str = ""
 
 
-# The whole name, for telling this document's own from another's: "the Data Protection Act 2018", "the 1998 Act".
+# The whole name, for telling this document's own from another's: "the Sample Records Act 2018", "the 1998 Act".
 # Its words are capitalised or bracketed, joined by lower-case words only: "OF", "AND", "FOR" and "THE" are read as
 # capitalised words ("CODE OF PRACTICE"), not also as joining words. Read both ways, each of them doubled the work on a
 # run of capitals with no name at its end (hours on a long table of upper-case control names). The matches are the
@@ -1022,7 +1022,7 @@ _INSTRUMENT_OTHER = (r"\b(?:1[6-9]|20)\d\d\s+(?:Act|Order|Regulations|Rules|Code
 INSTRUMENT_NAME = re.compile(rf"(?:{_INSTRUMENT_STEP})*{_INSTRUMENT_END}|{_INSTRUMENT_OTHER}")
 INSTRUMENT_STEP = re.compile(_INSTRUMENT_STEP)  # a word and what joins it to the next one
 INSTRUMENT_END = re.compile(_INSTRUMENT_END)  # "Act 2018", "REGULATIONS 2004", "Act of 1998"
-INSTRUMENT_OTHER = re.compile(_INSTRUMENT_OTHER)  # "1998 Act", "Regulation (EU) 2016/679"
+INSTRUMENT_OTHER = re.compile(_INSTRUMENT_OTHER)  # "1998 Act", "Regulation (EU) 2099/123"
 INSTRUMENT_START = re.compile(r"[A-Z(]|\b[12]")  # where a match of INSTRUMENT_NAME can begin
 
 

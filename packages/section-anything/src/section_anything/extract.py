@@ -406,7 +406,7 @@ def _lift_page_forms(layout) -> None:
     """Put the contents of a form that covers most of the page onto the page itself, also when that
     form is inside another such form.
 
-    Some publishers draw each page's text inside a form XObject (printed UK Acts from 2011-2016
+    Some publishers draw each page's text inside a form XObject (one publisher's documents from 2011-2016
     do). pdfminer returns a form as an LTFigure, and layout analysis skips text inside figures,
     so those pages came out empty. A lifted form's own contents are checked the same way, because
     tools that stamp or re-wrap pages put a page-sized form inside a page-sized form (a stamp added

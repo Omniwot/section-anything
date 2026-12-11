@@ -61,7 +61,7 @@ GUIDANCE_HEADER = (
 
 
 # `heading_guidance` is for Standard only. Quick check sees only candidate lines, and with Claude Haiku 5.5's
-# own sheets it was level overall but dropped real sections on UK Acts (section F1 -0.134, 95% CI -0.214 to
+# own sheets it was level overall but dropped real sections on one development set (section F1 -0.134, 95% CI -0.214 to
 # -0.059). Quick check (also auto's quick step and local mode) ignores it.
 QUICK_IGNORES_GUIDANCE = (
     "heading_guidance is set but ignored by quick check (modes quick, auto and local): it applies to standard "
@@ -164,8 +164,8 @@ def _windows(ext: Extraction, rows: list[str], budget: int) -> list[tuple[int, i
 # ── Coverage check ──────────────────────────────────────────────────────────
 
 # A window's answer sometimes stops early or skips a run of headings. Asked the same thing six
-# times, gpt-6-luna once listed none of the 83 sections in the first window of South Africa's POPIA,
-# and in 3 of 6 runs left 70 to 100 headings of a window of the Requests manual out. Such an
+# times, gpt-6-luna once listed none of the 83 sections in the first window of one long development
+# document, and in 3 of 6 runs left 70 to 100 headings of a window of a long software manual out. Such an
 # answer leaves many heading-like lines unlisted: the window is read once more and the answer that
 # lists more of them is kept.
 COVERAGE_MIN_UNLISTED = 10
@@ -195,8 +195,8 @@ BOLD_LABEL_REPEATS = 3
 def _signals(ext: Extraction) -> _Signals:
     """Contents lists (`toc_of`, `listing_of`) are left out: their entries look like headings and
     are never listed as section starts. Bold body-size lines count only where their text (digits
-    masked) occurs fewer than `BOLD_LABEL_REPEATS` times in that style: South Africa's POPIA sets
-    its section titles that way, and one run skipped half of a window's."""
+    masked) occurs fewer than `BOLD_LABEL_REPEATS` times in that style: one long development document
+    sets its section titles that way, and one run skipped half of a window's."""
     body = ext.body_size()
     skip = furniture_of(ext) | toc_of(ext).lines | listing_of(ext)
 
@@ -236,7 +236,7 @@ def _too_few(unlisted: set[int], pool: set[int]) -> bool:
 
 # An answer cut off at the output limit fails the call, retry included: Claude Haiku 5.5, thinking at its
 # default effort, ran out of its 32,000 output tokens on both 120,000-character windows of the Requests
-# manual, and on a window of POPIA in 2 of 10 runs. Such a window, or one whose coverage re-read is
+# manual, and on a window of another long document in 2 of 10 runs. Such a window, or one whose coverage re-read is
 # cut off, is read as two halves, split at the page break nearest its middle, while each half keeps at
 # least SPLIT_MIN_LINES lines.
 SPLIT_MIN_LINES = 60
@@ -782,7 +782,7 @@ class LlmTextStrategy(Strategy):
 
     def contents(self, ext: Extraction) -> Toc:
         """The TOC plus contents lists without page numbers (`listing_of`): the model, reading every
-        line, sometimes lists their entries as sections (one run on South Africa's POPIA listed 183
+        line, sometimes lists their entries as sections (one run on a long development document listed 183
         sections against 132 headings, 25 of the extra ones from its contents list)."""
         return toc_with(ext, listing_of(ext))
 
@@ -895,10 +895,9 @@ class ReviewResult(BaseModel):
     cap_items = field_validator("items", mode="after")(lambda v: v[:2000])
 
 
-# A section number with an amendment mark run into it, in a revised UK Act: "[F1111A Enforcement by ..." is note F11
-# and section 11A, "F5755 Gangmasters Licensing Authority" note F57 and the omitted section 55. Shown as printed,
-# the line reads as a number out of sequence, and Quick check left all three such sections of the Modern Slavery
-# Act 2015 out.
+# A section number with an amendment mark run into it, in a revised text: "[F1111A Checks by ..." is note F11 and
+# section 11A, "F5755 Widget Licensing Board" note F57 and the omitted section 55. Shown as printed, the line reads
+# as a number out of sequence, and Quick check left all three such sections of one development document out.
 AMENDED_SECTION = re.compile(r"^\[?F(\d{2,6})([A-Z]{0,2})\s+(?=\S)")
 SECTION_NUMBER = re.compile(r"^(\d{1,4})([A-Z]{0,2})\s+(?=\S)")
 

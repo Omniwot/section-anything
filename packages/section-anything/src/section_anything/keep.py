@@ -93,7 +93,7 @@ def left_out(free: list[dict], model: list[dict], ext: Extraction,
     """Strong Free headings, and those whose first line is in `also`, that no section of the model's answer
     covers, with their evidence, in document order. A heading in `also` is covered only by a section that
     starts on its own line or carries its title: an italic cross-heading sits right above the section it
-    heads ("Miscellaneous" over "[F5454A Gangmasters ..."), which a line's slack would count."""
+    heads ("Miscellaneous" over "[F5454A Widget Licensing ..."), which a line's slack would count."""
     return [(s, ev) for s, ev in zip(free, evidence(free, ext), strict=True)
             if ev is not None and (is_strong(s, ev) or s["first_line"] in also)
             and not _covers(model, s, exact=s["first_line"] in also)]

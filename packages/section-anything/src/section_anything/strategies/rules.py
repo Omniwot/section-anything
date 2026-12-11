@@ -219,11 +219,11 @@ AMENDED_NUMBER = re.compile(r"\[?F(\d{2,6})")
 def _paragraph_number(ext: Extraction, ln: Line, below: Line | None) -> str | None:
     """The number of the paragraph that `ln` stands over, when it is printed alone at the left margin, left
     of `ln`, on the row of `below` (the line under `ln`, the paragraph's first line, in regular type): a UK
-    Act's schedule paragraph under its own title ("Power to stop, board, divert and detain" over "2" |
+    Act's schedule paragraph under its own title ("Power to inspect sample widgets" over "2" |
     "(1) This paragraph applies ..."). None when there is no such paragraph. A section heading in bold, or a
     number run into its text ("6.12 Studies show ..."), is none. Nor is an entry of a contents list ("1" |
-    "Implementation of the 1996, 2005 and 2007 Hague Conventions"): a paragraph's first line runs to the
-    right margin or ends like a clause ("... is amended as follows.", "... the Theft Act 1968—").
+    "Implementation of the 1996, 2005 and 2007 widget standards"): a paragraph's first line runs to the
+    right margin or ends like a clause ("... is amended as follows.", "... the Widget Standards Act 1968—").
 
     A number with an amendment mark run into it ("[F8115") marks such a paragraph too. Its number is the
     tail of the digits that follows the last plain paragraph number before it ("13", so "15" after the
@@ -283,8 +283,8 @@ def _centred(ext: Extraction, ln: Line) -> bool:
 
 def _italic_block(ext: Extraction, ln: Line) -> list[Line]:
     """`ln` and the lines of an italic title wrapped with it: up to three lines in italics at its size and
-    weight, each centred, set one under another at a wrapped line's spacing ("Human Trafficking and
-    Exploitation (Criminal Justice and" / "Support for Victims) Act (Northern Ireland) 2015 (c. 2 (N.I.))").
+    weight, each centred, set one under another at a wrapped line's spacing ("Sample Widgets and
+    Gadgets (Testing, Labelling and" / "Storage of Spare Parts) Act (Example Region) 2015 (c. 2 (E.R.))").
     Just `ln` when it is not centred or has no such line next to it."""
     lines = ext.lines
 
@@ -304,7 +304,7 @@ def _italic_block(ext: Extraction, ln: Line) -> list[Line]:
 
 def _italic_heading(ext: Extraction, ln: Line, body: float, skip: set[int]) -> bool:
     """A heading set in italics at body size, its only signal (a UK Act's cross-headings, "Types of
-    sanction" above its sections): a line in italics, not bold, starting with a capital and not ending like
+    widget" above its sections): a line in italics, not bold, starting with a capital and not ending like
     a sentence, with its row to itself, set off by most of a blank line above and below from lines that
     are not italic, and not followed by a lowercase continuation. Emphasis inside a paragraph,
     quotations, captions, theorem statements and italic paragraphs have italic or close neighbours, share
@@ -313,7 +313,7 @@ def _italic_heading(ext: Extraction, ln: Line, body: float, skip: set[int]) -> b
 
     A schedule paragraph's own title sits closer to its paragraph (`PARAGRAPH_TITLE_GAP`) when the
     paragraph's number stands alone at the margin on the row under it (`_paragraph_number`). An amendment
-    mark run into the line ("[F64Human Trafficking ...") is read past. A centred title wrapped over two or
+    mark run into the line ("[F64Sample Widgets ...") is read past. A centred title wrapped over two or
     three italic lines (`_italic_block`) is judged as one: its first line starts with a capital, its last
     does not end like a sentence, and the space is measured above the first and below the last."""
     if not ln.italic or ln.bold or abs(ln.size - body) > 0.5 or ln.i in skip:
@@ -387,7 +387,7 @@ def _group_heading(ext: Extraction, ln: Line, body: float, skip: set[int]) -> bo
     return below.x0 >= ln.x0 + 1.5 * ln.size or (_centred(ext, ln) and not _centred(ext, below) and below.x0 < ln.x0)
 
 
-# A UK Act's citation under its short title ("2015 CHAPTER 30", "2015 asp 12"), and the opening of its long
+# A UK Act's citation under its short title ("2015 CHAPTER 99", "2015 asp 98"), and the opening of its long
 # title ("An Act to make provision about ...").
 ACT_CITATION = re.compile(r"(?:1[89]|20)\d\d\s+(?:CHAPTER|asp|anaw|asc)\s+\d+", re.I)
 LONG_TITLE = re.compile(r"An Act (?:to|for|respecting|relating to|establishing|providing for|concerning)\b")
@@ -395,7 +395,7 @@ LONG_TITLE = re.compile(r"An Act (?:to|for|respecting|relating to|establishing|p
 
 def _act_title(ext: Extraction) -> set[int]:
     """A UK Act's title block below its short title: the citation line and the long title after it, from
-    "An Act to ..." to the line that ends it with a full stop (the date of Royal Assent, "[26th March
+    "An Act to ..." to the line that ends it with a full stop (the date of Royal Assent, "[2nd February
     2015]", is set among its lines). The short title is the document's title; these lines are not
     headings. A long title set without a citation line (two or more lines in one type from "An Act to ...",
     in an Australian compilation) is one too, to its full stop or the end of its type."""
@@ -431,8 +431,8 @@ def _act_title(ext: Extraction) -> set[int]:
 
 
 def _quoted(text: str) -> bool:
-    """The line opens a quotation it does not close, after a number or not ("“Slavery etc", "32A “Victims of
-    slavery ..."): an amendment quoting another text's heading, not a heading of this one."""
+    """The line opens a quotation it does not close, after a number or not ("“Widgets etc", "32A “Owners of
+    widgets ..."): an amendment quoting another text's heading, not a heading of this one."""
     t = re.sub(r"^\s*\d+[A-Z]{0,3}\.?\s+", "", text.strip())
     return t[:1] in "“\"" and bool(t) and (t.count("“") > t.count("”") if t[0] == "“" else t.count('"') % 2 == 1)
 
@@ -791,7 +791,7 @@ RUN_HEAD_SHARE = 0.2
 
 
 def _run_key(text: str) -> str:
-    """A line's number and words, case and punctuation aside ("3. HINDSIGHT CRITICS" -> "3 hindsight critics")."""
+    """A line's number and words, case and punctuation aside ("3. SAMPLE RESULTS" -> "3 sample results")."""
     return " ".join(RUN_WORDS_ONLY.findall(text.lower()))
 
 
@@ -964,8 +964,8 @@ def _typed_runs(ext: Extraction) -> set[int]:
         if not found:
             return set()
         # A line whose number and title (case and punctuation aside) another line prints 1 pt larger or more is a copy
-        # of that heading: a running head ("3. HINDSIGHT CRITICS" in small capitals over the pages of "3 Hindsight
-        # Critics"). A line whose number and title are printed on two pages or more (any line, any type) repeats like
+        # of that heading: a running head ("3. SAMPLE RESULTS" in small capitals over the pages of "3 Sample
+        # Results"). A line whose number and title are printed on two pages or more (any line, any type) repeats like
         # a running head.
         keys = {ln.i: _run_key(ln.text) for ln, _, _ in found}
         wanted = set(keys.values())
@@ -1261,14 +1261,14 @@ def _two_column_middle(ext: Extraction, page: int, lines: list[Line]) -> float |
     return mid if left >= 5 and right >= 5 else None
 
 
-# The mark of an amendment run into the start of a line in a revised UK Act ("[F76SCHEDULE 4A",
-# "[F64Human Trafficking ..."): "[F", the note's number, and the inserted text, which starts with a capital.
+# The mark of an amendment run into the start of a line in a revised UK Act ("[F12SCHEDULE 3B",
+# "[F64Sample Widgets ..."): "[F", the note's number, and the inserted text, which starts with a capital.
 AMENDMENT_MARK = re.compile(r"^\[F\d+(?=[A-Z][A-Za-z])")
 
 
 def _label_text(text: str) -> str:
     """The line's text with letter spacing removed ("T e i l 1" -> "Teil 1") and without an amendment mark
-    run into it ("[F76SCHEDULE 4A" -> "SCHEDULE 4A"), for label matching."""
+    run into it ("[F12SCHEDULE 3B" -> "SCHEDULE 3B"), for label matching."""
     t = text.strip()
     if t.startswith("[F"):  # the mark is anchored at the start
         t = AMENDMENT_MARK.sub("", t)
@@ -1374,7 +1374,7 @@ def _side_notes(ext: Extraction) -> set[int]:
     for lab in ext.lines:
         if lab.i in skip or not LABEL_ONLY.match(_label_text(lab.text)):
             continue
-        # On the label's row: its top, or (a label with an amendment mark, "[F76SCHEDULE 4A", is set taller)
+        # On the label's row: its top, or (a label with an amendment mark, "[F12SCHEDULE 3B", is set taller)
         # its middle, within 3 points.
         mid = (lab.y0 + lab.y1) / 2
         out |= {
@@ -1517,7 +1517,7 @@ def _label_levels(texts: list[str], *, numbers_count: bool, min_share: float,
     parsed = [(None, "", 0) if k in once else (k, n, d) for k, n, d in parsed]
     kinds = [k for k, _, _ in parsed]
     labeled = [k for k in kinds if k is not None]
-    # An Act with schedules is set in labels even where its sections carry bare numbers ("1 Slavery ..."
+    # An Act with schedules is set in labels even where its sections carry bare numbers ("1 Widgets ..."
     # under "PART 1"): its numbered sections are a kind of their own.
     numbers_count = numbers_count or "schedule" in labeled
     if (len({k for k in labeled if (numbers_count or k != "#") and k not in TOP_KINDS}) < 2
@@ -1634,7 +1634,7 @@ SECTION_NUMBER_ONLY = re.compile(r"\d+(?:\.\d+)*\.?")
 def _cross_headings(ext: Extraction, cands: list[tuple[Line, str, str]], body: float, skip: set[int]) -> set[int]:
     """Indexes into `cands` of italic headings at body size set directly above a numbered heading in bold or
     larger type, with no text between them (lines in `skip`, running headers and side notes, aside): a UK
-    Act's cross-headings ("Types of sanction" over sections 3 to 8). They head the sections that follow them,
+    Act's cross-headings ("Types of widget" over sections 3 to 8). They head the sections that follow them,
     however the styles rank. A numbered paragraph in body type ("6.12 There is wide-ranging evidence ...")
     is not a section, and two at least: one such line is no pattern."""
     out = set()
@@ -2067,7 +2067,7 @@ def _heading_parts(ext: Extraction, ln: Line, num: str, text: str, side: set[int
         # under it; the levels above were set without it. A heading that is a label with its own
         # number ("Section 12") does not: the number under it is its first paragraph's.
         num = _paragraph_number(ext, last, _neighbours(ext, last)[2]) or ""
-        title = AMENDMENT_MARK.sub("", title)  # "[F64Human Trafficking ..." as the reader sees it
+        title = AMENDMENT_MARK.sub("", title)  # "[F64Sample Widgets ..." as the reader sees it
     return num, title, marker
 
 
