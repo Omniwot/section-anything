@@ -19,7 +19,7 @@ is downgraded (standard -> quick -> free; an explicit `model` stays with the run
 (``over_budget="fail"``). While it runs, the cap is checked before every call: the prompt is counted at
 a little more than one token per byte of text plus an allowance for the answer format (for Claude
 models on Anthropic's own API the library may ask Anthropic's free token-count endpoint for the real
-size instead), and the call's output is limited to what the remaining budget can pay for; a call that
+size of a call that fits at that count), and the call's output is limited to what the remaining budget can pay for; a call that
 cannot fit is not made.
 """
 

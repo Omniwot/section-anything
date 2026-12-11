@@ -888,7 +888,7 @@ differently. If you run one, results are welcome in an issue.
 - **The cap while running.** Before every model call the library counts the prompt at a little
   more than one token per byte of text, far more than ordinary text needs, plus an allowance for
   the answer format (for Claude models it may ask Anthropic's free token-count endpoint for the
-  real size instead),
+  real size of a call that fits at that count; see below),
   and limits the length of the answer so that the call fits in what is left of the cap. A call
   that cannot fit is not made. A downgrade continues the same budget. The SDK's own retries are
   off; one retry on an unusable answer is counted. Costs are worked out from the token counts the
@@ -901,13 +901,23 @@ differently. If you run one, results are welcome in an issue.
   with `over_budget="fail"`). At a cap far below the default (a few cents) an answer that used to
   fit can now be cut short. At the default cap ($0.50) a replay of `standard` on 200 development
   documents changed no request.
-- **The token-count request (Claude models).** On Anthropic's own API, when the byte count would
-  lower a call's answer limit, refuse it, price it at the long-prompt rate or keep a window
-  waiting, the library first asks Anthropic's token-count endpoint for the prompt's real size: at
-  most one free request per model call, with the same prompt the call then sends. None is made
-  for other providers or with a custom `base_url`. If the request fails or takes more than 20
-  seconds, the byte count is used. `Usage.count_requests` counts these requests. There is no
-  setting for it.
+- **The token-count request (Claude models).** On Anthropic's own API, when a call fits in the
+  cap at its byte count but that count would price it at the long-prompt rate, lower its answer
+  limit or keep a window waiting, the library first asks Anthropic's token-count endpoint for the
+  prompt's real size. The request is free (no model runs) and goes to the same API, with the same
+  key, as the model call. It carries what the call carries except the answer limit: the model
+  name, the instructions, the document text of that call, the answer format and the effort. At
+  most one request per prompt, and only for a prompt that is then sent: a call that does not fit
+  at its byte count is refused without asking, and the next window read beside a coverage
+  re-read is not asked about before it starts. A prompt asked about can still go unsent when the
+  run stops first (with `parallel_windows`, an earlier window failed or the run was cancelled),
+  or when calls running at the same time use up the room while the request is answered (the
+  call is then refused). None is made for other providers or with a custom `base_url`. If the
+  request fails or takes more than 20 seconds, the byte count is used. Each request goes to a
+  `Usage(sink=...)` as a call record of its own: status `counted` (the endpoint's count in
+  `response`) or `count_failed`, attempt 0, no tokens, cost 0, with the prompt's hash and, only
+  with `SECTIONANY_STORE_PROMPTS`, its text. `Usage.count_requests` counts these requests. There
+  is no setting for it.
 - **A warning if the count was too low.** If the provider reports more prompt tokens for a call
   than the check counted, one warning is logged for the run ("this run may pass its cost cap"),
   `Usage.undercounted` counts such calls and `tree.usage` gains `undercounted_calls`. It is not

@@ -131,14 +131,20 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   Haiku 5.5 costs five times more per token for prompts over 100,000 tokens, and a full window of a long
   document is over 100,000 bytes, so the byte count alone would hold every such window at the dearer rate. For
   Claude models on Anthropic's own API the library therefore asks Anthropic's token-count endpoint (free: no
-  model runs) for the prompt's real size, and holds that number plus 1% and 64 tokens, when the byte count is
-  over the model's price step, would lower the call's output limit, would refuse the call, or would keep a
-  window waiting with `parallel_windows`. At most one such request per model call; none when the byte count
-  costs nothing, none for other providers, none with a custom `base_url`. If the endpoint cannot be reached,
-  errors or takes more than 20 seconds, the byte count stays (then long documents on Claude Haiku 5.5 need
-  about $0.15 of room in the cap for each full window, and with `parallel_windows` at the default cap such
-  windows are read one at a time). The request sends the same prompt to the same provider as the model call
-  that follows it. `Usage.count_requests` counts these requests.
+  model runs) for the prompt's real size, and holds that number plus 1% and 64 tokens, when the call fits in the
+  cap at its byte count but that count is over the model's price step, would lower the call's output limit, or
+  would keep a window waiting with `parallel_windows`. A call that does not fit at its byte count is refused
+  without asking. The request goes to the same API with the same key as the model call and carries what the call
+  carries except the output limit: the model id, the instructions, the document text of that call, the answer
+  format and the effort. At most one request per prompt, and only for a prompt that is then sent (the next window
+  read beside a coverage re-read is not asked about before it starts); a prompt asked about can still go unsent
+  when the run stops first (an earlier window failed or the run was cancelled) or when calls running at the same
+  time use up the room while the request is answered. None when the byte count costs nothing, none for other
+  providers, none with a custom `base_url`. If the endpoint cannot be reached, errors or takes more than 20
+  seconds, the byte count stays (then long documents on Claude Haiku 5.5 need about $0.15 of room in the cap for
+  each full window, and with `parallel_windows` at the default cap such windows are read one at a time). Each
+  request is handed to a `Usage(sink=...)` as a call record of its own (status `counted` or `count_failed`,
+  attempt 0, no tokens, cost 0); `Usage.count_requests` counts these requests.
 - **A watch on the count.** If a provider reports more prompt tokens for a call than the check counted, the
   library logs one warning for the run, `Usage.undercounted` counts such calls and the run's usage summary gains
   `undercounted_calls`. It is not expected to happen; when it does, the run may have passed its cap.

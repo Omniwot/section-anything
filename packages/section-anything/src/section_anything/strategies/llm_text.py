@@ -34,6 +34,7 @@ from section_anything.llm import (
     _worst_cost,
     ask_count,
     can_ask_count,
+    fits_at,
     fits_together,
     held_tokens,
     over_price_step,
@@ -314,18 +315,22 @@ def _custom_endpoint(ctx: Context) -> bool:
     return (ctx.settings or Settings()).base_url_for(ctx.model).rstrip("/") not in (OPENAI_BASE_URL, ANTHROPIC_BASE_URL)
 
 
-async def _real_size(ctx: Context, system: str, user: str, effort: str | None, waiting: bool) -> None:
+async def _real_size(ctx: Context, system: str, user: str, effort: str | None, waiting: bool, step: str) -> None:
     """Claude models on Anthropic's own API: ask the token-count endpoint for this window prompt's real size
     (`llm.ask_count`, at most once per prompt) when its byte count costs something: it is over the model's price
-    step, or (`waiting`) the cap could not hold the call beside the others at that count. Nothing is sent for any
-    other model, for a free or unpriced model, or when the byte count costs nothing."""
+    step, or (`waiting`) the cap could not hold the call beside the others at that count. Called only for a prompt
+    that is then sent. Nothing is sent for any other model, for a free or unpriced model, when the byte count costs
+    nothing, or when the call could not fit in the cap at its byte count even alone with nothing more spent (it
+    is refused without asking)."""
     s = ctx.settings or Settings()
     price = s.price_for(ctx.model)
     if price is None or not ctx.usage.priced or not can_ask_count(ctx.model, s) or _is_free(price):
         return
     worst = prompt_tokens(ctx.model, f"{system}\n\n{user}", TextResult, s)
+    if not fits_at(ctx.model, worst, ctx.usage, ctx.cost_cap_usd, s, spent_only=True):
+        return
     if waiting or over_price_step(ctx.model, worst, s):
-        await ask_count(ctx.model, system, user, TextResult, ctx.usage, s, effort=effort)
+        await ask_count(ctx.model, system, user, TextResult, ctx.usage, s, effort=effort, step=step)
 
 
 def _call_hold(ctx: Context, prompt: str) -> float:
@@ -537,12 +542,14 @@ class LlmTextStrategy(Strategy):
                 return [held_tokens(ctx.model, f"{system}\n\n{u}", TextResult, ctx.usage, ctx.settings)
                         for u in (again_user, user)]
 
-            # Both prompts' real sizes are asked for here, before either call starts, when their byte counts cost
-            # something (over the price step, or the two would not fit together): the calls then find them and
-            # start in the same order as before.
+            # The re-read's real size is asked for here, before either call starts, when its byte count costs
+            # something (over the price step, or the two would not fit together): the re-read then finds it and
+            # the calls start in the same order as before. The read-ahead's own prompt is not asked about here:
+            # whether the read-ahead starts is not known yet, and a prompt is asked about only when it is then
+            # sent. It is held at its byte count (its own call may ask once it has started).
             apart = not fits_together(ctx.usage, ctx.cost_cap_usd, ctx.model, counts(), ctx.settings)
-            for u in (again_user, user):
-                await _real_size(ctx, system, u, self.effort, apart)
+            await _real_size(ctx, system, again_user, self.effort, apart,
+                             f"re-read window {k + 1}/{len(windows)} (coverage)")
             if not fits_together(ctx.usage, ctx.cost_cap_usd, ctx.model, counts(), ctx.settings):
                 return
             ctx.progress((k + 1) / len(windows), f"Reading lines {na}–{nb - 1} ({k + 2}/{len(windows)})")
@@ -651,7 +658,7 @@ class LlmTextStrategy(Strategy):
                 mine["steps"].append(step)
                 # A prompt not asked about yet (a re-read, a half): its real size, when its byte count costs something.
                 hold = _call_hold(c, f"{system}\n\n{user}")
-                await _real_size(c, system, user, self.effort, c.usage.cost_usd + gate.held + hold > gate.cap)
+                await _real_size(c, system, user, self.effort, c.usage.cost_usd + gate.held + hold > gate.cap, step)
                 async with gate.slot((k, calls), _call_hold(c, f"{system}\n\n{user}")):
                     return await self._read(c, user, a, b, step)
 
@@ -702,11 +709,13 @@ class LlmTextStrategy(Strategy):
             """Claude on Anthropic's own API: the real sizes of windows 2 to n's first prompts, asked for together
             before any of them starts, where the byte counts cost something (over the price step, or the cap
             could not hold all of them at once). The gate then holds each at its real size, and the windows
-            queue in window order as before."""
+            queue in window order as before. Every one of these windows is started right after, so each prompt
+            asked about is sent, unless a window before it fails or the run is cancelled first."""
             users = [user_for(k, *windows[k])[0] for k in range(1, n)]
             holds = [_call_hold(ctx, f"{system}\n\n{u}") for u in users]
             waiting = ctx.usage.cost_usd + sum(holds[:gate.limit]) > gate.cap
-            await asyncio.gather(*(_real_size(ctx, system, u, self.effort, waiting) for u in users))
+            await asyncio.gather(*(_real_size(ctx, system, u, self.effort, waiting, f"read window {k + 2}/{n}")
+                                   for k, u in enumerate(users)))
 
         def start(ks: range) -> None:
             for k in ks:  # tasks[k] is window k

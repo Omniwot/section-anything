@@ -27,10 +27,12 @@
   remaining budget can pay for. A call in flight holds that amount (`Usage.reserved_usd`) until its
   cost is counted, so calls made at the same time each hold their own. For Claude models on Anthropic's own
   API, when that count would cost something (it is over the model's price step, or it would lower the call's
-  output limit or refuse the call), Anthropic's free token-count endpoint is asked once for the prompt's real
-  size and that number plus a small margin is used instead (`ask_count`); if the endpoint cannot be reached
-  the byte count stays. If the provider reports more prompt tokens than were counted, a warning is logged
-  once and `Usage.undercounted` counts the call.
+  output limit) and the call fits in the cap at that count, Anthropic's free token-count endpoint is asked once
+  for the prompt's real size and that number plus a small margin is used instead (`ask_count`); if the endpoint
+  cannot be reached the byte count stays. A call that does not fit at its byte count is refused without asking,
+  so a count request is made only for a prompt that is then sent. Each count request is handed to the sink as a
+  call record of its own (status `counted` or `count_failed`, cost 0). If the provider reports more prompt tokens
+  than were counted, a warning is logged once and `Usage.undercounted` counts the call.
 - Errors kept in logs and call records name the error type, HTTP status and error code, never
   prompt or response text (the prompt is the document). Prompt text is stored in call records
   only with `store_prompts`.
@@ -87,6 +89,9 @@ COUNT_TOKENS_PER_BYTE = 1.13
 # provider calls its count an estimate), and the request for it may take this long before the byte count stays.
 COUNT_MARGIN_SHARE, COUNT_MARGIN_TOKENS = 0.01, 64
 COUNT_SECONDS = 20.0
+# The call record of a token-count request (`ask_count`) has one of these statuses (a model attempt's is "ok",
+# "refused", "invalid" or "error"), attempt 0 and cost 0. It is not added to `Usage.by_step` or `Usage.calls`.
+COUNT_STATUSES = ("counted", "count_failed")
 # Claude's tokenizer counts many more tokens than OpenAI's on the line-numbered, tagged prompts: 1.86
 # characters per token on READoc arXiv 0905.3502 (70,700 characters, 38,019 tokens; gpt-6-luna counted
 # 29,612). Used by the up-front estimate only (`ESTIMATE_CHARS_PER_TOKEN`), not by the cap check.
@@ -150,8 +155,9 @@ def price_of(model: str, inp: int, cached: int, out: int, settings: Settings | N
 
 @dataclass
 class Usage:
-    """Running totals for one document. Every attempt is also handed to `sink` (an audit log, for
-    example) as soon as it finishes."""
+    """Running totals for one document. Every attempt, and every token-count request (`ask_count`, a record of
+    its own with a status in `COUNT_STATUSES` and cost 0), is also handed to `sink` (an audit log, for example) as
+    soon as it finishes."""
 
     calls: int = 0
     input_tokens: int = 0
@@ -256,8 +262,9 @@ class Usage:
         if "seq" not in entry:  # numbered at its start by `begin`, or here
             self.seq += 1
             entry["seq"] = self.seq
-        step = entry.get("step", "")
-        self.by_step[step] = self.by_step.get(step, 0.0) + (entry.get("cost_usd") or 0.0)
+        if entry.get("status") not in COUNT_STATUSES:  # a token-count request is free and has no step cost
+            step = entry.get("step", "")
+            self.by_step[step] = self.by_step.get(step, 0.0) + (entry.get("cost_usd") or 0.0)
         if self.sink:
             try:
                 await self.sink(entry)
@@ -774,27 +781,55 @@ def over_price_step(model: str, tokens: int, settings: Settings | None = None) -
     return price is not None and price.for_prompt(tokens) is not price
 
 
+def fits_at(model: str, tokens: int, usage: Usage, cap: float, settings: Settings | None = None, *,
+            spent_only: bool = False, wanted: int = MAX_OUTPUT_TOKENS) -> bool:
+    """Whether a call holding `tokens` prompt tokens fits in the cap now (the cap check would not refuse it), counting
+    what has been spent and, unless `spent_only`, what the calls in flight hold. Spending only grows, so a call that
+    does not fit with `spent_only` never will. True when no cap applies."""
+    price = (settings or Settings()).price_for(model)
+    if price is None or not usage.priced or _is_free(price):
+        return True
+    held = usage.reserved_usd
+    try:
+        if spent_only:
+            usage.reserved_usd = 0.0
+        if _over_cap(usage, cap, price):
+            return False
+        _affordable_output(price, tokens, usage, cap, wanted)
+        return True
+    except CostCapExceeded:
+        return False
+    finally:
+        usage.reserved_usd = held
+
+
 def _costs_something(price: Price | None, tokens: int, usage: Usage, cap: float, wanted: int) -> bool:
-    """Whether holding `tokens` prompt tokens costs this call something: the count is over the model's price
-    step, or it lowers the call's output limit, or it refuses the call. False when no cap applies, and when the
-    cap is already reached (the call is refused whatever its size)."""
+    """Whether holding `tokens` prompt tokens costs this call something that a token-count request could save: the
+    count is over the model's price step, or it lowers the call's output limit. False when no cap applies, and when
+    the call does not fit in the cap at that count (it is refused without asking, so no request is made for a
+    prompt that is not then sent)."""
     if price is None or not usage.priced or _is_free(price) or _over_cap(usage, cap, price):
         return False
-    if price.for_prompt(tokens) is not price:
-        return True
     try:
-        return _affordable_output(price, tokens, usage, cap, wanted) < wanted
+        lowered = _affordable_output(price, tokens, usage, cap, wanted) < wanted
     except CostCapExceeded:
-        return True
+        return False
+    return lowered or price.for_prompt(tokens) is not price
 
 
 async def ask_count(model: str, system: str, user: str, schema: type[BaseModel], usage: Usage,
-                    settings: Settings | None = None, *, effort: str | None = "low", client: Any = None) -> int:
+                    settings: Settings | None = None, *, effort: str | None = "low", client: Any = None,
+                    step: str = "") -> int:
     """Ask Anthropic's token-count endpoint for the real size of this call's prompt (free: no model runs), keep
-    the answer plus the margin in `usage.counts`, and return the prompt tokens to hold (`held_tokens`). At most
-    one request per prompt: a prompt already asked about is not asked again, whatever the first answer was. For
-    any model but a Claude model on Anthropic's own API nothing is sent. If the request fails, times out
-    (`COUNT_SECONDS`) or returns nothing usable, the byte count stays."""
+    the answer plus the margin in `usage.counts`, and return the prompt tokens to hold (`held_tokens`). The request
+    carries what the model call would send except the output limit: the model id, the instructions (`system`), the
+    user text (`user`, the document text of the call), the answer format and the effort. At most one request per
+    prompt: a prompt already asked about is not asked again, whatever the first answer was. For any model but a
+    Claude model on Anthropic's own API nothing is sent. If the request fails, times out (`COUNT_SECONDS`) or
+    returns nothing usable, the byte count stays. Callers ask only for a prompt they then send (see
+    `_costs_something`). Each request made is handed to `usage`'s sink as its own call record, under `step`: status
+    `counted` (the endpoint's count in `response`) or `count_failed` (the error, type and status only), attempt 0,
+    no tokens, cost 0."""
     s = settings or Settings()
     prompt = f"{system}\n\n{user}"
     key = _count_key(model, prompt, schema)
@@ -802,29 +837,49 @@ async def ask_count(model: str, system: str, user: str, schema: type[BaseModel],
         return held_tokens(model, prompt, schema, usage, s)
     usage.counts[key] = None  # asked: whatever happens next, not again
     own = client is None
+    claude_effort = _claude_effort(effort)
+    entry: dict[str, Any] | None = None
+    t0 = time.monotonic()
     try:
         from anthropic import transform_schema
         output_config: dict[str, Any] = {"format": {"type": "json_schema", "schema": transform_schema(schema)}}
-        if claude_effort := _claude_effort(effort):
+        if claude_effort:
             output_config["effort"] = claude_effort
         if own:
             client = _client(model, s)
         usage.count_requests += 1
+        entry = {"step": step, "model": model, "reasoning_effort": claude_effort,
+                 "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(), "prompt_chars": len(prompt),
+                 "images": 0, "prompt_text": prompt if s.store_prompts else None, "attempt": 0,
+                 "status": COUNT_STATUSES[1], "error": None, "response": None, "input_tokens": 0,
+                 "cached_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0, "cost_usd": 0.0}
         async with asyncio.timeout(COUNT_SECONDS):
             answer = await client.messages.count_tokens(
                 model=model, system=system, messages=[{"role": "user", "content": user}], output_config=output_config)
         tokens = getattr(answer, "input_tokens", None)
         if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens > 0:
             usage.counts[key] = math.ceil(tokens * (1 + COUNT_MARGIN_SHARE)) + COUNT_MARGIN_TOKENS
+            entry["status"], entry["response"] = COUNT_STATUSES[0], {"input_tokens": tokens}
+        else:
+            entry["error"] = "no usable count in the answer"
     except Exception as exc:  # noqa: BLE001 - the byte count stays
         # Type and status only: an error can echo the request, which holds document text.
         logger.info("token count request failed, the byte count is used: %s", describe_error(exc))
+        if entry is not None:
+            entry["error"] = describe_error(exc)
+    except asyncio.CancelledError:
+        if entry is not None:
+            entry["error"] = CANCELLED
+        raise
     finally:
         if own and client is not None:
             try:
                 await client.close()
             except Exception:  # noqa: BLE001 - closing must never fail a run
                 pass
+        if entry is not None:
+            entry["latency_ms"] = int((time.monotonic() - t0) * 1000)
+            await usage.record(entry)
     return held_tokens(model, prompt, schema, usage, s)
 
 
@@ -1062,9 +1117,11 @@ async def _structured_anthropic(
     try:
         while True:
             if not asked and _costs_something(price, count, usage, cost_cap_usd, max_output_tokens):
-                # The byte count costs this call something: ask for the prompt's real size, once.
+                # The byte count costs this call something, and the call fits at it: ask for the prompt's real
+                # size, once. A call that does not fit at its byte count is refused below without asking.
                 asked = True
-                count = await ask_count(model, system, user, schema, usage, settings, effort=effort, client=client)
+                count = await ask_count(model, system, user, schema, usage, settings, effort=effort, client=client,
+                                        step=step)
             counted = _counted(price, usage, count)
             await _pause(retries, usage, cost_cap_usd, price, count, max_output_tokens)
             if _over_cap(usage, cost_cap_usd, price):  # re-checked before every paid attempt

@@ -1,6 +1,7 @@
 """Claude models on Anthropic's own API: the token-count endpoint is asked for a prompt's real size when the cap
-check's byte count would cost the call something, at most once per call, and never when it cannot help. No
-network: the real `anthropic` client runs over a mocked HTTP transport."""
+check's byte count would cost the call something, at most once per call, never when it cannot help, and never for a
+prompt that is not then sent. Every request is in the call records. No network: the real `anthropic` client runs over
+a mocked HTTP transport."""
 
 from __future__ import annotations
 
@@ -8,6 +9,7 @@ import asyncio
 import json
 import logging
 import math
+import re
 
 import pytest
 from pydantic import BaseModel
@@ -109,6 +111,12 @@ def api(monkeypatch):
     return install
 
 
+def _keep(records: list[dict]):
+    async def sink(entry: dict) -> None:
+        records.append(dict(entry))
+    return sink
+
+
 def _call(usage: llm.Usage, cap: float, user: str, *, model: str = HAIKU, settings: Settings | None = None):
     s = settings or Settings(api_key="sk-ant-made-up")
     return asyncio.run(llm.structured(model=model, system="sys", user=user, schema=Out, usage=usage,
@@ -123,9 +131,9 @@ BIG = "words and more words. " * 5_000  # 110,000 bytes: its byte count is over 
 def test_a_prompt_over_the_price_step_is_asked_about_once_and_held_at_its_real_size(api):
     fake = api(Api(count=60_000, bill=60_000))
     usage = llm.Usage()
-    # At the byte count this call needs about $0.056 before it may run at all; at its real size $0.03 pays for the
-    # whole output limit.
-    _call(usage, 0.03, BIG)
+    # At the byte count this call is priced at the long-prompt rate and $0.10 leaves it a lowered output limit; at
+    # its real size $0.10 pays for the whole output limit.
+    _call(usage, 0.10, BIG)
     assert [p.rsplit("/", 1)[-1] for p in fake.paths] == ["count_tokens", "messages"]
     assert usage.count_requests == 1
     held = math.ceil(60_000 * 1.01) + 64
@@ -135,7 +143,7 @@ def test_a_prompt_over_the_price_step_is_asked_about_once_and_held_at_its_real_s
     assert sent["model"] == HAIKU and sent["system"] == "sys" and sent["messages"][0]["content"] == BIG
     assert sent["output_config"] == fake.message_bodies[0]["output_config"]  # the same format and effort
     assert "max_tokens" not in sent
-    assert usage.cost_usd <= 0.03 and usage.undercounted == 0
+    assert usage.cost_usd <= 0.10 and usage.undercounted == 0
     assert "count_requests" not in usage.summary()
 
 
@@ -158,16 +166,27 @@ def test_a_lowered_output_limit_is_a_reason_to_ask(api):
     assert fake.message_bodies[0]["max_tokens"] > 20_000
 
 
-def test_a_refused_call_is_a_reason_to_ask_and_a_spent_cap_is_not(api):
+def test_a_call_the_byte_count_refuses_is_refused_without_asking(api):
+    # The case of the code review: 104,000 bytes of made-up text under a $0.004 cap, which even the real size
+    # (60,000 tokens) cannot pay for. Nothing at all is sent: no count request, no model call.
     fake = api(Api(count=60_000, bill=60_000))
     usage = llm.Usage()
-    _call(usage, 0.01, BIG)  # refused at the byte count, runs with a lowered limit at its real size
-    assert usage.count_requests == 1 and len(fake.message_bodies) == 1
-    assert fake.message_bodies[0]["max_tokens"] < llm.MAX_OUTPUT_TOKENS and usage.cost_usd <= 0.01
-    usage.cost_usd = 0.01  # the cap is reached: the next call is refused whatever its size, so nothing is asked
     with pytest.raises(CostCapExceeded):
-        _call(usage, 0.01, BIG + " again")
-    assert usage.count_requests == 1 and len(fake.paths) == 2
+        _call(usage, 0.004, "made up words for a test. " * 4_000)
+    assert fake.paths == [] and usage.count_requests == 0 and usage.counts == {}
+    # Also when the real size would have fitted: the byte count refuses the call, so it is not made and not asked.
+    with pytest.raises(CostCapExceeded):
+        _call(usage, 0.01, BIG)
+    assert fake.paths == [] and usage.count_requests == 0 and usage.cost_usd == 0
+
+
+def test_a_spent_cap_is_no_reason_to_ask(api):
+    fake = api(Api(count=60_000, bill=60_000))
+    usage = llm.Usage()
+    usage.cost_usd = 0.10  # the cap is reached: the call is refused whatever its size, so nothing is asked
+    with pytest.raises(CostCapExceeded):
+        _call(usage, 0.10, BIG)
+    assert usage.count_requests == 0 and fake.paths == []
 
 
 def test_one_count_request_for_a_call_with_two_attempts(api):
@@ -179,12 +198,41 @@ def test_one_count_request_for_a_call_with_two_attempts(api):
 
 def test_the_held_count_is_never_above_the_byte_count(api):
     worst = llm.prompt_tokens(HAIKU, f"sys\n\n{BIG}", Out, Settings(api_key="k"))
-    api(Api(count=worst * 3))
+    fake = api(Api(count=worst * 3, bill=60_000))
     usage = llm.Usage()
-    with pytest.raises(CostCapExceeded):
-        _call(usage, 0.03, BIG)
+    _call(usage, 0.10, BIG)  # fits at the byte count with a lowered limit: asked, and the count it gets is higher
     assert usage.count_requests == 1 and list(usage.counts.values()) == [worst * 3 + math.ceil(worst * 3 * 0.01) + 64]
     assert llm.held_tokens(HAIKU, f"sys\n\n{BIG}", Out, usage, Settings(api_key="k")) == worst
+    # The call runs with the limit the byte count leaves.
+    assert fake.message_bodies[0]["max_tokens"] == int((0.10 - worst * 0.50 / 1e6) * 1e6 / 2.50)
+
+
+# ── what the call records show ──
+
+def test_every_count_request_is_its_own_call_record_with_no_cost(api):
+    fake = api(Api(count=60_000, bill=60_000))
+    records: list[dict] = []
+    usage = llm.Usage(sink=_keep(records))
+    _call(usage, 0.10, BIG)
+    assert [r["status"] for r in records] == ["counted", "ok"]
+    count, call = records
+    assert count["attempt"] == 0 and call["attempt"] == 1
+    assert count["cost_usd"] == 0.0 and count["input_tokens"] == count["output_tokens"] == 0
+    assert count["response"] == {"input_tokens": 60_000}
+    assert count["step"] == call["step"] == "t" and count["model"] == call["model"] == HAIKU
+    assert count["prompt_sha256"] == call["prompt_sha256"] and count["prompt_chars"] == call["prompt_chars"]
+    assert count["prompt_text"] is None  # as for a model call, only with store_prompts
+    assert count.keys() == call.keys()  # the same fields, so a host that stores call records as rows takes it
+    assert count["seq"] < call["seq"] and usage.calls == 1 and len(fake.count_bodies) == 1
+    assert usage.summary()["cost_by_step"] == {"t": round(usage.cost_usd, 4)}
+
+
+def test_a_count_record_keeps_the_prompt_only_with_store_prompts(api):
+    api(Api(count=60_000, bill=60_000))
+    records: list[dict] = []
+    usage = llm.Usage(sink=_keep(records))
+    _call(usage, 0.10, BIG, settings=Settings(api_key="sk-ant-made-up", store_prompts=True))
+    assert records[0]["status"] == "counted" and records[0]["prompt_text"] == f"sys\n\n{BIG}"
 
 
 # ── when it cannot be reached ──
@@ -192,20 +240,23 @@ def test_the_held_count_is_never_above_the_byte_count(api):
 @pytest.mark.parametrize("how", ["404", "500", "html", "timeout", "zero"])
 def test_a_failed_count_leaves_the_byte_count(api, how, caplog):
     fake = api(Api(count=how, bill=60_000))
-    usage = llm.Usage()
+    records: list[dict] = []
+    usage = llm.Usage(sink=_keep(records))
     with caplog.at_level(logging.INFO, logger="section_anything.llm"):
-        with pytest.raises(CostCapExceeded):  # as without the endpoint: $0.03 cannot hold the byte count
-            _call(usage, 0.03, BIG)
-        assert fake.message_bodies == [] and usage.count_requests == 1 == len(fake.count_bodies)
+        _call(usage, 0.10, BIG)  # the count fails: the call runs at what the byte count leaves
+        assert len(fake.message_bodies) == 1 and usage.count_requests == 1 == len(fake.count_bodies)
         assert list(usage.counts.values()) == [None]
-        _call(usage, 0.10, BIG)  # with room for the byte count the call runs, and is not asked about again
-    assert usage.count_requests == 1 and len(fake.message_bodies) == 1
+        _call(usage, 0.20, BIG)  # the same prompt again: not asked about again
+    assert usage.count_requests == 1 and len(fake.message_bodies) == 2
     worst = llm.prompt_tokens(HAIKU, f"sys\n\n{BIG}", Out, Settings(api_key="k"))
     assert worst > STEP
     # The limit the byte count leaves, at the long-prompt price.
     assert fake.message_bodies[0]["max_tokens"] == int((0.10 - worst * 0.50 / 1e6) * 1e6 / 2.50) < llm.MAX_OUTPUT_TOKENS
-    assert usage.cost_usd <= 0.10
+    assert usage.cost_usd <= 0.30
     assert "words and more words" not in caplog.text  # no prompt text in the log
+    failed = [r for r in records if r["status"] == "count_failed"]
+    assert len(failed) == 1 and failed[0]["error"] and "words" not in failed[0]["error"]
+    assert failed[0]["response"] is None and failed[0]["cost_usd"] == 0.0
 
 
 def test_a_slow_count_is_given_up(api, monkeypatch):
@@ -312,3 +363,52 @@ def test_full_windows_are_read_one_at_a_time_when_the_endpoint_is_missing(api):
     # No two full windows together: at most one of them beside the short last window.
     assert max(r["in_flight_peak"] for r in usage.window_previous) <= 2 < n - 1
     assert usage.cost_usd <= 0.50
+
+
+def test_windows_the_cap_cannot_hold_at_their_byte_count_are_not_asked_about(api):
+    fake = api(Api(count=0.46, bill=0.46, answer='{"sections": []}'))
+    ext = _long_doc()
+    s = Settings(api_key="sk-ant-made-up", coverage_retry=False)
+    usage = llm.Usage()
+    ctx = Context(model=HAIKU, usage=usage, cost_cap_usd=0.05, settings=s, parallel_windows=True)
+    with pytest.raises(CostCapExceeded):  # a full window needs about $0.15 at its byte count
+        asyncio.run(LlmTextStrategy().run(ext, ctx))
+    assert fake.paths == [] and usage.count_requests == 0
+
+
+# ── the read-ahead beside a coverage re-read ──
+
+class Rereads(Api):
+    """A first reading lists no section; a coverage re-read lists every heading of its slice, so it is kept."""
+
+    def handler(self, request):
+        body = json.loads(request.content)
+        if request.url.path.endswith("/messages"):
+            user = body["messages"][0]["content"]
+            if "NOTE: an earlier reading" in user:
+                starts = [int(m) for m in re.findall(r"^(\d+)\| \S+ \d+ Topic number", user, flags=re.M)]
+                self.answer = json.dumps({"sections": [
+                    {"start_line": i, "level": 1, "title_from_text": True, "title": ""} for i in starts]})
+            else:
+                self.answer = '{"sections": []}'
+        return super().handler(request)
+
+
+def test_the_read_ahead_prompt_is_never_asked_about_and_every_asked_prompt_is_sent(api):
+    # The endpoint counts one token per byte, so two full windows do not fit together under $0.25 even at their
+    # real size, while each fits alone: the read-ahead does not start, the re-read's answer is kept, and the next
+    # window is then read with PREVIOUS SECTIONS from that answer. Before, the read-ahead's prompt (built from the
+    # first answer) was asked about here and never sent.
+    fake = api(Rereads(count=1.0, bill=0.46))
+    ext = _long_doc()
+    s = Settings(api_key="sk-ant-made-up")
+    records: list[dict] = []
+    usage = llm.Usage(sink=_keep(records))
+    ctx = Context(model=HAIKU, usage=usage, cost_cap_usd=0.25, settings=s)
+    asyncio.run(LlmTextStrategy().run(ext, ctx))
+    assert usage.coverage_retries and all(n["kept"] == "retry" for n in usage.coverage_retries)
+    sent = [b["messages"][0]["content"] for b in fake.message_bodies]
+    asked = [b["messages"][0]["content"] for b in fake.count_bodies]
+    assert asked and set(asked) <= set(sent)
+    assert usage.count_requests == len(asked) == len(set(asked))
+    assert [r["status"] for r in records].count("counted") == len(asked)
