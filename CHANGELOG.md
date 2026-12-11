@@ -110,6 +110,38 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   custom `base_url` get one call at a time. If one of these calls fails, the ones after it that are still running
   are cancelled; the provider may still bill a cancelled call.
 - The call record of an attempt stopped by the caller's cancel now says `cancelled` as its error.
+- **The per-document cost cap counts every prompt at its largest size.** Before a model call the library used
+  to estimate the prompt's tokens from its characters (3 characters per token, 1.5 for Claude models). A
+  provider that counted more tokens than that (text in other scripts, tables of numbers, and for OpenAI-style
+  models some ordinary English documents) could take the last call of a run past the cap: by the cost of that
+  call's extra prompt tokens, and with `parallel_windows` by that much for every window in flight. The check now
+  counts 1.13 tokens for every UTF-8 byte of the prompt (the densest made-up text measured against the provider's
+  own token counter, made only of combining marks, counted 1.10), plus the bytes of the answer format and 1,024
+  tokens, and
+  prices that count (for Claude Haiku 5.5 at the dearer rate when it is over 100,000 tokens). The output limit of
+  each call, the amount held while it runs, the windows gate of `parallel_windows`, the read-ahead beside a
+  coverage re-read and the sample-tuning writers all use the same count. The estimate made before a run is
+  unchanged, so which runs are downgraded before they start is unchanged.
+- **What it costs.** The check now holds two to three times the prompt tokens an ordinary document is billed, so
+  a call needs more room in the cap before it runs, and near the cap a call gets a lower output limit or is
+  refused earlier than before (the run then goes on in a cheaper mode, or stops with `over_budget="fail"`). At
+  the default cap ($0.50) this changed no request in a replay of `standard` on 200 development documents, on
+  gpt-6-luna and on Claude Haiku 5.5. It shows under small caps (a few cents) and with dearer models.
+- **Claude models: one free request for a prompt's real size, when the byte count would cost something.** Claude
+  Haiku 5.5 costs five times more per token for prompts over 100,000 tokens, and a full window of a long
+  document is over 100,000 bytes, so the byte count alone would hold every such window at the dearer rate. For
+  Claude models on Anthropic's own API the library therefore asks Anthropic's token-count endpoint (free: no
+  model runs) for the prompt's real size, and holds that number plus 1% and 64 tokens, when the byte count is
+  over the model's price step, would lower the call's output limit, would refuse the call, or would keep a
+  window waiting with `parallel_windows`. At most one such request per model call; none when the byte count
+  costs nothing, none for other providers, none with a custom `base_url`. If the endpoint cannot be reached,
+  errors or takes more than 20 seconds, the byte count stays (then long documents on Claude Haiku 5.5 need
+  about $0.15 of room in the cap for each full window, and with `parallel_windows` at the default cap such
+  windows are read one at a time). The request sends the same prompt to the same provider as the model call
+  that follows it. `Usage.count_requests` counts these requests.
+- **A watch on the count.** If a provider reports more prompt tokens for a call than the check counted, the
+  library logs one warning for the run, `Usage.undercounted` counts such calls and the run's usage summary gains
+  `undercounted_calls`. It is not expected to happen; when it does, the run may have passed its cap.
 
 ### Documentation
 
@@ -118,6 +150,18 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   without page information (one that Docling made from a Word, HTML or Markdown file) is not supported yet, and is
   refused with "the Docling document has no text". The entry for 0.1.6 below made the same claim and is left as it
   was written.
+- **Wording.** The README no longer calls the cap "hard". It says how the cap is checked, that costs are worked
+  out from the provider's token counts and the library's price list, and that a request which breaks off before
+  the provider answers is not counted.
+
+### Known gaps
+
+- **A small cap can now cut an answer short that used to fit.** Because the check counts every prompt at its
+  largest size, less of the cap is left for the answer near the cap. At a cap far below the default, a run that
+  used to finish can now have one answer cut short: in a replay of `standard` on development documents with
+  gpt-6-luna at a $0.05 cap, 1 of the 89 runs that finished within that cap before had one answer cut short.
+  At the default cap ($0.50) no run in that replay was refused or cut, and Claude Haiku 5.5 had no such run at
+  any cap tested.
 
 ## 0.1.18 (2026-12-06)
 

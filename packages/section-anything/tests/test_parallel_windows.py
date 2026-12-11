@@ -773,41 +773,44 @@ def _dense_run(monkeypatch, parallel: bool, cap: float, prices) -> tuple[float, 
 
 
 def test_a_provider_counting_more_prompt_tokens_cannot_make_the_option_spend_more_than_series(monkeypatch):
-    # The checker's probe: input-heavy made-up price, 9 windows (window 1, then 8 at once), the cap set to the
-    # calls' holds as the gate counted them before the margin (prompts at the cap check's 3.0 characters per token).
-    # Every attempt bills 2.39 characters per token and its whole output limit. Series itself passes this cap a
-    # little (the cap check's own margin, older than the option); with the gate's denser count the option spends no
-    # more than series, while with holds at 3.0 several attempts ran on too-small reservations and spent more.
+    # The checker's probe: input-heavy made-up price, 9 windows (window 1, then up to 8 at once), the cap set to the
+    # calls' cost with prompts at 3.0 characters per token. Every attempt bills 2.39 characters per token and its
+    # whole output limit. The cap check and the gate both count 1.13 tokens per byte, more than the provider bills,
+    # so neither path passes the cap. (Under a tight cap the two paths may stop at different calls, so within the
+    # cap either may spend a little more than the other.)
     prices = {"m": {"input": 2.0, "output": 0.05}}
     model = Model()
     _run(monkeypatch, model, _doc(9), parallel=True, cap=100.0, prices=prices, coverage_retry=False)
     ctx, _, _ = _context(100.0, prices)
     price = ctx.settings.price_for("m")
-    old = sum(2 * llm._worst_cost(price, len(f'{kw["messages"][0]["content"]}\n\n{kw["messages"][1]["content"]}'),
-                                  ctx.usage, llm.MAX_OUTPUT_TOKENS, 3.0) for kw in model.requests)
-    serial, _ = _dense_run(monkeypatch, False, old, prices)
-    parallel, fake = _dense_run(monkeypatch, True, old, prices)
-    assert parallel <= serial < old * 1.02
-    # Without the margin (the gate counting at the cap check's ratio) the same run passes the cap.
-    monkeypatch.setattr(llm_text, "GATE_CHARS_PER_TOKEN", {"openai": 3.0, "anthropic": 1.5})
-    monkeypatch.setattr(llm_text, "_gate_chars", lambda text, cpt: len(text))
-    before, fake_before = _dense_run(monkeypatch, True, old, prices)
-    assert before > serial * 1.05 and fake_before.peak >= 7
+    cap = sum(2 * llm._worst_cost(price, len(f'{kw["messages"][0]["content"]}\n\n{kw["messages"][1]["content"]}') / 3.0,
+                                  ctx.usage, llm.MAX_OUTPUT_TOKENS) for kw in model.requests)
+    serial, _ = _dense_run(monkeypatch, False, cap, prices)
+    parallel, fake = _dense_run(monkeypatch, True, cap, prices)
+    assert parallel <= cap and serial <= cap
+    assert fake.peak >= 2  # windows were read together
 
-def test_the_hold_counts_denser_than_the_cap_check_and_non_ascii_as_tokens():
+
+def test_the_hold_counts_bytes_as_the_cap_check_does():
     ctx, _, _ = _context(1.0, {"m": {"input": 1.0, "output": 0.0}})
     one = lambda text: llm_text._call_hold(ctx, text) / llm_text.CALL_ATTEMPTS  # noqa: E731
-    assert one("a" * 2000) == pytest.approx(1000 / 1e6)  # 2.0 characters per token
-    assert one("⟨" * 2000) == pytest.approx(2000 / 1e6)  # one token each
+    extra = llm.prompt_tokens("m", "", TextResult, ctx.settings)  # the answer format and the allowance
+    assert extra == llm._format_bytes(TextResult, False) + llm.COUNT_ALLOWANCE_TOKENS
+    assert one("a" * 2000) == pytest.approx((2260 + extra) / 1e6)  # 1.13 tokens per byte
+    assert one("⟨" * 2000) == pytest.approx((6780 + extra) / 1e6)  # three bytes each
     claude, _, _ = _context(1.0, {"claude-x": {"input": 1.0, "output": 0.0}})
     claude.model = "claude-x"
-    assert llm_text._call_hold(claude, "a" * 1300) / 2 == pytest.approx(1000 / 1e6)  # 1.3 for Claude
+    count = llm.prompt_tokens("claude-x", "a" * 1300, TextResult, claude.settings)
+    assert count == 1469 + llm._format_bytes(TextResult, True) + llm.COUNT_ALLOWANCE_TOKENS  # 1,300 bytes at 1.13
+    assert llm_text._call_hold(claude, "a" * 1300) / 2 == pytest.approx(count / 1e6)
 
 
-def test_full_claude_windows_stay_under_the_price_step_and_go_in_together_at_the_default_cap():
-    # Made-up document of 120,000-character windows (tagged heading lines, so non-ASCII tags count as tokens), Claude
-    # Haiku 5.5's own price table: a full window's hold is priced below its 100,000-token step, and at the default
-    # $0.50 cap the gate lets at least 7 such calls in together (with 1.2 it would be 1: the long-prompt price).
+@pytest.mark.parametrize(("cap", "together"), [(0.50, 1), (2.50, 8)])
+def test_full_claude_windows_are_held_at_the_long_prompt_price(cap, together):
+    # Made-up document of 120,000-character windows, Claude Haiku 5.5's own price table: counted at one token per
+    # byte a full window is over the 100,000-token price step, so its hold is priced at the long-prompt rate
+    # (about $0.29 for a call's two attempts). At the default $0.50 cap the gate lets one such call in at a time;
+    # at $2.50, eight.
     s = Settings(api_key="sk-ant-made-up")
     rows = []  # pages of about 3,000 characters, as the real documents' (a window ends at a page break)
     for n in range(1, 4501):
@@ -825,16 +828,16 @@ def test_full_claude_windows_stay_under_the_price_step_and_go_in_together_at_the
     price = s.price_for("claude-haiku-5-5")
     assert price.long_prompt_tokens == 100_000
     usage = llm.Usage()
-    ctx = Context(model="claude-haiku-5-5", usage=usage, cost_cap_usd=0.50, settings=s)
+    ctx = Context(model="claude-haiku-5-5", usage=usage, cost_cap_usd=cap, settings=s)
     for p in prompts:
-        tokens = llm_text._gate_chars(p, 1.3) / 1.3
-        assert tokens < price.long_prompt_tokens
-        assert llm_text._call_hold(ctx, p) == pytest.approx(2 * llm._worst_cost(price, llm_text._gate_chars(p, 1.3),
-                                                                                usage, llm.MAX_OUTPUT_TOKENS, 1.3))
-        assert llm_text._call_hold(ctx, p) < 0.06  # short-prompt price; the long-prompt one is about $0.26
+        tokens = llm.prompt_tokens("claude-haiku-5-5", p, TextResult, s)
+        assert tokens > price.long_prompt_tokens
+        assert llm_text._call_hold(ctx, p) == pytest.approx(2 * llm._worst_cost(price, tokens, usage,
+                                                                                llm.MAX_OUTPUT_TOKENS))
+        assert 0.26 < llm_text._call_hold(ctx, p) < 0.32  # the long-prompt price; the short-prompt one is under $0.06
 
     async def admitted() -> int:
-        gate = llm_text._Gate(8, usage, 0.50)
+        gate = llm_text._Gate(8, usage, cap)
         release = asyncio.Event()
 
         async def call(k: int, p: str) -> None:
@@ -849,7 +852,7 @@ def test_full_claude_windows_stay_under_the_price_step_and_go_in_together_at_the
         await asyncio.gather(*tasks)
         return n
 
-    assert asyncio.run(admitted()) >= 7
+    assert asyncio.run(admitted()) == together
 
 
 # ── Cancelling and cleanup ──────────────────────────────────────────────────

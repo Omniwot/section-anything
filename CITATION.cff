@@ -10,7 +10,7 @@ repository-code: "https://github.com/Omniwot/section-anything"
 abstract: >-
   A Python library that finds the sections of a PDF (headings, levels, page spans and text
   ranges) using the PDF outline, typography and numbering rules, and optionally an LLM, with a
-  hard cost cap. Benchmarked on READoc with READoc's own heading-tree TEDS.
+  per-document cost cap. Benchmarked on READoc with READoc's own heading-tree TEDS.
 keywords:
   - PDF
   - document structure

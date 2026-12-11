@@ -4,7 +4,7 @@
 
 Find the sections of a PDF: every heading, its level, the pages it spans and its exact
 character range in the extracted text. One call, with a dial from free rules to an LLM that
-reads the whole document, and a hard cost cap on every paid run.
+reads the whole document, and a per-document cost cap that is checked before every model call.
 
 ```python
 import section_anything
@@ -724,7 +724,7 @@ Arguments win over the environment. **No `.env` file is read, and nothing is eve
 | `SECTIONANY_LOCAL_MODEL` | (none) | Ollama tag for `local` |
 | `SECTIONANY_OLLAMA_BASE_URL` | `http://localhost:11434/v1` | |
 | `SECTIONANY_PRICES` / `prices=` | built-in list | JSON `{"model": {"input": 2.0, "output": 10.0, "cached": 0.1}}`, USD per 1M tokens, merged over the built-in list. Optional: `cache_write`, `cache_write_1h`, and `long_prompt_tokens` with a `long_prompt` price for longer prompts |
-| `SECTIONANY_MAX_USD_PER_DOC` / `max_usd=` | `0.50` | hard per-document cap |
+| `SECTIONANY_MAX_USD_PER_DOC` / `max_usd=` | `0.50` | per-document cost cap |
 | `SECTIONANY_OVER_BUDGET` / `over_budget=` | `downgrade` | or `fail` |
 | `SECTIONANY_MAX_MB` / `max_mb=` / `--max-mb` | 100 | file size in MB; a larger file is refused before anything is parsed. The four input limits (this one and the three below) are checked in this order, and each refusal says how to raise its limit and names the ones checked after it |
 | `SECTIONANY_MAX_PAGES` / `max_pages=` / `--max-pages` | 500 | pages; counted from the page tree, without parsing page content |
@@ -842,9 +842,33 @@ differently. If you run one, results are welcome in an issue.
   `max_usd`, the run is downgraded (standard -> quick -> free) and the downgrade is reported in
   `tree.downgraded`, or refused with `CostCapExceeded` when `over_budget="fail"`. A model you pass
   (`model=`, `--model`) stays with the run: Standard on it goes to Quick on it.
-- **Hard cap while running.** The cap is re-checked before every model call, and each call's
-  output tokens are limited to what the remaining budget can pay for. A downgrade continues the
-  same budget. The SDK's own retries are off; one retry on an unusable answer is counted.
+- **The cap while running.** Before every model call the library counts the prompt at a little
+  more than one token per byte of text, far more than ordinary text needs, plus an allowance for
+  the answer format (for Claude models it may ask Anthropic's free token-count endpoint for the
+  real size instead),
+  and limits the length of the answer so that the call fits in what is left of the cap. A call
+  that cannot fit is not made. A downgrade continues the same budget. The SDK's own retries are
+  off; one retry on an unusable answer is counted. Costs are worked out from the token counts the
+  provider returns and the prices in the library's list, so check that list against your
+  provider's prices; a request that breaks off before the provider answers is not counted. The
+  cap limits what this library sends; it is not a spending limit on your provider account.
+- **What you may notice near the cap.** Because each prompt is counted at its largest size, a call
+  needs more room in the cap before it runs than in 0.1.18. Near the cap a call gets a shorter
+  answer limit or is not made sooner than before, and the run goes on in a cheaper mode (or stops
+  with `over_budget="fail"`). At a cap far below the default (a few cents) an answer that used to
+  fit can now be cut short. At the default cap ($0.50) a replay of `standard` on 200 development
+  documents changed no request.
+- **The token-count request (Claude models).** On Anthropic's own API, when the byte count would
+  lower a call's answer limit, refuse it, price it at the long-prompt rate or keep a window
+  waiting, the library first asks Anthropic's token-count endpoint for the prompt's real size: at
+  most one free request per model call, with the same prompt the call then sends. None is made
+  for other providers or with a custom `base_url`. If the request fails or takes more than 20
+  seconds, the byte count is used. `Usage.count_requests` counts these requests. There is no
+  setting for it.
+- **A warning if the count was too low.** If the provider reports more prompt tokens for a call
+  than the check counted, one warning is logged for the run ("this run may pass its cost cap"),
+  `Usage.undercounted` counts such calls and `tree.usage` gains `undercounted_calls`. It is not
+  expected to happen.
 - **A total for many PDFs.** `section_many(..., max_usd_total=)` and `--max-usd-total` lower each
   PDF's cap to what is left of the total (see [Many PDFs](#many-pdfs)).
 - The built-in prices are list prices from October 2026. Check your provider's prices and

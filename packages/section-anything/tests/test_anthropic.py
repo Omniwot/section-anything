@@ -61,8 +61,12 @@ class Api:
         self.answers = list(answers)
         self.requests: list[httpx2.Request] = []
         self.client_kwargs: list[dict] = []
+        self.count_requests = 0
 
     def handler(self, request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.endswith("/count_tokens"):  # no token-count endpoint here: the byte count stays
+            self.count_requests += 1
+            return httpx2.Response(404, json={"type": "error", "error": {"type": "not_found_error", "message": "x"}})
         self.requests.append(request)
         body = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
         return httpx2.Response(200, headers={"content-type": "text/event-stream", "request-id": "req_test"},
@@ -461,12 +465,16 @@ def test_extraction_worker_gets_no_anthropic_key(paper_pdf, monkeypatch):
 
 
 @needs_sdk
-def test_claude_budget_assumes_more_tokens_per_character(claude_api):
-    # Claude counted 1.86 characters per token on a tagged, line-numbered prompt, so the cap reserves
-    # input cost at 1.5 characters per token (OpenAI-compatible models keep 3).
+def test_claude_budget_counts_a_little_more_than_one_token_per_byte(claude_api):
+    # The cap check counts the prompt at 1.13 tokens per UTF-8 byte, plus the answer format's bytes and the
+    # allowance (`llm.prompt_tokens`), whatever the provider.
     fake = claude_api(sse('{"answer": "ok"}'))
     s = Settings(api_key="sk-ant-k", prices={HAIKU: {"input": 10.0, "output": 100.0}})
-    asyncio.run(llm.structured(model=HAIKU, system="", user="x" * 29_998, schema=Out, usage=llm.Usage(),
+    user = "x" * 19_998
+    asyncio.run(llm.structured(model=HAIKU, system="", user=user, schema=Out, usage=llm.Usage(),
                                cost_cap_usd=0.5, step="t", settings=s))
-    # $0.50 - 30,000 / 1.5 tokens at $10 per 1M = $0.30 left for output at $100 per 1M: 3,000 tokens.
-    assert fake.bodies()[0]["max_tokens"] == 3_000
+    count = llm.prompt_tokens(HAIKU, f"\n\n{user}", Out, s)
+    assert count == 22_600 + llm._format_bytes(Out, True) + llm.COUNT_ALLOWANCE_TOKENS  # 20,000 bytes at 1.13
+    # What $0.50 leaves after the count at $10 per 1M pays for output at $100 per 1M.
+    assert fake.bodies()[0]["max_tokens"] == int((0.5 - count * 10.0 / 1e6) * 1e6 / 100.0)
+    assert 2_500 < fake.bodies()[0]["max_tokens"] < 2_700
