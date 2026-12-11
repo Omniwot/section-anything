@@ -122,6 +122,9 @@ Claude models (the `anthropic` extra). The whole job is estimated first and refu
 estimate is over `max_usd` (default the per-document cap, $0.50); each call is checked against the
 cap again. Fewer than two samples log a warning. **The samples must represent the documents you
 will run the sheet on**, including their less common parts (appendices, annexes, back matter).
+The samples are read one at a time; `write_guidance(..., parallel_reads=True)` reads two at a time,
+which is faster on several long samples but needs up to twice the memory (each read runs its own
+PDF worker process). Off by default; samples given as streams are always read one at a time.
 
 These are the prompts measured in our tests: a model read the full text of two to five sample
 documents of one type and wrote the sheet (at most about 1,400 words). Measured with
@@ -142,6 +145,22 @@ wrote from a prompt that did not say untitled numbered paragraphs are sections l
 F1 (-0.034, CI -0.064 to -0.006, 40 documents). Write a sheet from samples that represent the
 documents you will run it on, check it on a few documents you know before relying on it, and
 keep it general (no titles copied from the samples). It adds its length to every call's input, and the cost estimate counts it.
+
+### Long documents in `standard`: windows read together (`parallel_windows`, off by default)
+
+`standard` reads a long document in windows of about 120,000 characters, one after another, each
+told the sections found before it. With `section(pdf, "standard", parallel_windows=True)`
+(`--parallel-windows`), window 1 is read alone first, then the other windows are read at the same
+time, each told the sections of window 1, so a long document takes less time.
+
+- It applies only to documents of three or more windows read by a hosted model. The windows are
+  read one after another as before with a local or browser model, a custom `base_url`, and in
+  `section_many` with `workers` above 1 (a warning says so).
+- The windows share the per-document cap: a window waits while the cap could not pay for it beside
+  the ones already running, so under a tight cap they go one at a time.
+- If a window fails, the windows after it are stopped; calls already sent may be billed.
+- Measured on one model only (Claude Haiku 5.5, on long documents): faster, with no change detected
+  in the sections found. Other models may differ.
 
 ## Command line
 
@@ -182,12 +201,12 @@ for r in section_many(["a.pdf", "b.pdf", "c.pdf"], "quick", max_usd_total=2.00, 
         print(r.path, type(r.error).__name__, r.error)
 ```
 
-- `section_many(pdfs, mode, *, max_usd_total=None, on_error="record", progress=None, **options)`
-  takes paths and returns an iterator of `DocumentResult`: `path`, `tree` (or `None`), `error` (the
-  exception, or `None`), `cost_usd` and `max_usd` (the cap the document ran with). Each PDF is read
-  when its result is asked for, so outputs can be written as the run goes and breaking the loop stops
-  it; `list(...)` collects them all. Other options go to `section` (`model`, `max_usd`,
-  `over_budget`, `settings`, ...). `asection_many` is the async form.
+- `section_many(pdfs, mode, *, max_usd_total=None, on_error="record", progress=None, workers=1,
+  extract_workers=1, **options)` takes paths and returns an iterator of `DocumentResult`: `path`,
+  `tree` (or `None`), `error` (the exception, or `None`), `cost_usd` and `max_usd` (the cap the
+  document ran with). Each PDF is read when its result is asked for, so outputs can be written as
+  the run goes and breaking the loop stops it; `list(...)` collects them all. Other options go to
+  `section` (`model`, `max_usd`, `over_budget`, `settings`, ...). `asection_many` is the async form.
 - **Total budget.** With `max_usd_total`, each PDF's cap is the smaller of its own (`max_usd` or
   `SECTIONANY_MAX_USD_PER_DOC`) and what is left of the total. As the total runs out, paid runs are
   downgraded (standard -> quick -> free), or refused with `CostCapExceeded` when
@@ -197,9 +216,21 @@ for r in section_many(["a.pdf", "b.pdf", "c.pdf"], "quick", max_usd_total=2.00, 
 - **Errors.** `on_error="record"` (the default) keeps going and records a `SectionAnythingError` in
   the PDF's result; `"raise"` raises the first one. A `ConfigError` (unknown mode, no API key, a
   model with no price) is always raised, before any PDF is read: it would fail every PDF the same way.
-- PDFs run one at a time, in the order given. Extraction already runs in a worker process, and one at
-  a time keeps a laptop usable and the total budget exact. `progress(fraction, message)` reports on
-  the whole run.
+- By default PDFs run one at a time, in the order given. Extraction already runs in a worker
+  process, and one at a time keeps a laptop usable and the total budget exact. `progress(fraction,
+  message)` reports on the whole run.
+- **Several at once (`workers`, `extract_workers`, both 1 by default).** With `section_many(...,
+  workers=4)` (`--workers 4`; at most 16), up to that many `quick` or `standard` PDFs wait on their
+  model calls at the same time, so a batch takes less time as far as the provider's rate limits
+  allow. Results still come in input order, and each PDF starts with its own cap and options. Only
+  the waiting overlaps: reading the PDFs runs for `extract_workers` PDFs at a time
+  (`--extract-workers`; at most 4; it counts only with `workers` above 1; each runs a worker process
+  that can take a lot of memory, so raise it only with memory to spare), and the rules run one PDF
+  at a time, so in `free` mode `workers` gains little. A PDF's result is the same as one at a time
+  unless one of its calls nears its time limit: another PDF's rule work pauses the reading of its
+  answer, so the call can be cut and sent again (an extra attempt, which the provider may bill) or,
+  with a short time limit, fail. PDFs run one at a time anyway, with a warning, when `max_usd_total`
+  or `llm_stall_seconds` is set, and for local and browser models and a custom `base_url`.
 
 On the command line, a folder or several PDFs run in folder mode, with one output per PDF in
 `-o DIR`:
@@ -219,8 +250,8 @@ section-anything a.pdf b.pdf -o out/                          # several files
   be resumed with `--skip-existing`. A PDF that failed leaves no output and is retried.
 - One line per PDF and a total (PDFs done, failed and skipped, model calls, cost) go to stderr,
   unless `-q`.
-- `--recursive`, `--skip-existing` and `--max-usd-total` are for folder mode only; with a single
-  file they exit with code 2. A single file works exactly as before.
+- `--recursive`, `--skip-existing`, `--max-usd-total`, `--workers` and `--extract-workers` are for
+  folder mode only; with a single file they exit with code 2. A single file works exactly as before.
 
 ## PDFs as bytes
 
@@ -336,6 +367,10 @@ section-anything report.json --separate-footnotes --format json
 - `tree.to_markdown()`: the document title as `#`, every other heading as `#` x (level + 1),
   capped at six. `to_markdown(body=True)` adds each section's text, reflowed into paragraphs,
   with running headers and footers removed.
+- `tree.section_bodies()`: each section's body as a list of paragraphs, in the order of
+  `tree.sections`, without the heading lines and the running headers and footers. It is the text
+  that `to_markdown(body=True)`, `chunks()`, the exports, the MCP server and the integrations give;
+  with `separate_footnotes=True` the notes are left out. Empty for a tree built by hand.
 - `tree.to_json()` / `tree.to_dict()`: the sections plus mode, model, pages, calls, tokens,
   cost, any downgrades and, for `auto`, `auto`: the mode it took (`path`), why (`reason`), Free's
   document `confidence` and the `threshold`. With `text=True` (`--format json --body` on the
@@ -745,6 +780,7 @@ Arguments win over the environment. **No `.env` file is read, and nothing is eve
 | `SECTIONANY_EXTRACT_MEMORY_MB` | 4096 | worker memory limit (Linux only; 0 = none) |
 | `SECTIONANY_ISOLATE_EXTRACTION` | `true` | run extraction in a separate process |
 | `SECTIONANY_LLM_TIMEOUT_SECONDS`, `SECTIONANY_LOCAL_TIMEOUT_SECONDS` | 300, 600 | total time per call, including streaming (cloud models, local models); a call past it is stopped and retried once like any timeout, so one call can take up to twice this |
+| `SECTIONANY_LLM_STALL_SECONDS` / `Settings(llm_stall_seconds=...)` | (none: off) | Claude models: end an attempt when no data at all (no event, no ping) has arrived for this many seconds, then retry it. Off by default because a healthy call can be quiet for a long time while the model thinks; set it only from measured quiet times (`longest_quiet_ms` in `Usage.attempt_stats`, which has each attempt's timings, waits and rate-limit headers). With it set, `section_many` runs PDFs one at a time even with `workers` above 1 |
 | `SECTIONANY_STORE_PROMPTS` | `false` | keep prompt text in call records passed to a `Usage(sink=...)` |
 | `SECTIONANY_LANGFUSE` | `false` | trace calls with Langfuse (needs the `langfuse` extra and Langfuse's own keys); OpenAI-client calls only, Claude calls are not traced |
 
