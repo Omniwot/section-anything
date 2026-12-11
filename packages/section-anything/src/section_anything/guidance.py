@@ -561,8 +561,9 @@ def write_guidance(samples: Sequence[PdfInput], **opts: Any) -> str:
     it that are still running are cancelled; the provider may still bill a cancelled call for work done
     before the cancel, and that is not in the reported cost.
 
-    The samples are read one at a time. `parallel_reads=True` reads two at a time: faster on several
-    long samples, but each read runs its own PDF worker process, so it needs up to twice the memory. It
+    The samples are read one at a time. `parallel_reads=True` reads two at a time (meant for several
+    long samples; its time was not measured), but each read runs its own PDF worker process, so it
+    needs up to twice the memory. It
     is off by default, and samples given as streams (file-like objects) are always read one at a time.
     A value other than True or False is refused with `ConfigError`.
     """

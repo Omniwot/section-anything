@@ -793,8 +793,9 @@ def section(
     the windows go one at a time.
     The answers are joined in document order. If a window fails, the windows after it are stopped,
     and calls already sent may be billed. It has been measured on one model only (Claude Haiku
-    5.5, on long documents): faster, with no change detected in the sections found; other models
-    may differ.
+    5.5) and 14 long documents of 3 to 7 windows that were also used to choose the design: 37.4 s
+    against 71.2 s a document on average, and section F1 0.841 against 0.829 (difference +0.012,
+    95% interval -0.003 to +0.030, so no change detected); other models may differ.
 
     `separate_footnotes` (experimental, off by default; the option, its field names and where a
     note is placed may change) works when `pdf_path` is a Docling document: the items

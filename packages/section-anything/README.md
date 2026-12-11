@@ -78,7 +78,7 @@ run again). Compare the three modes within this paragraph and not with the
 76.3 on those READMEs). Other kinds of documents (manuals, reports and more) have
 not been tested on held-out documents yet.
 
-**We recommend `auto`** when a model may be called. In a test on 145 fresh arXiv papers (release
+**`auto` is the recommended mode** when a model may be called. In a test on 145 fresh arXiv papers (release
 0.1.18, Claude Haiku 5.5, one run per paper, heading-tree TEDS x100), `free` scored 68.60, `auto`
 72.56 and `quick` 73.23. `auto` scored 3.95 above `free` (95% interval 2.19 to 5.97) and called the
 model on 22 of the 145 papers, 11.2% of `quick`'s spend; against `quick` it was -0.67 (95% interval
@@ -123,8 +123,9 @@ estimate is over `max_usd` (default the per-document cap, $0.50); each call is c
 cap again. Fewer than two samples log a warning. **The samples must represent the documents you
 will run the sheet on**, including their less common parts (appendices, annexes, back matter).
 The samples are read one at a time; `write_guidance(..., parallel_reads=True)` reads two at a time,
-which is faster on several long samples but needs up to twice the memory (each read runs its own
-PDF worker process). Off by default; samples given as streams are always read one at a time.
+meant for several long samples (its time was not measured); it needs up to twice the memory (each
+read runs its own PDF worker process). Off by default; samples given as streams are always read one
+at a time.
 
 These are the prompts measured in our tests: a model read the full text of two to five sample
 documents of one type and wrote the sheet (at most about 1,400 words). Measured with
@@ -159,8 +160,12 @@ time, each told the sections of window 1, so a long document takes less time.
 - The windows share the per-document cap: a window waits while the cap could not pay for it beside
   the ones already running, so under a tight cap they go one at a time.
 - If a window fails, the windows after it are stopped; calls already sent may be billed.
-- Measured on one model only (Claude Haiku 5.5, on long documents): faster, with no change detected
-  in the sections found. Other models may differ.
+- Measured on one model only (Claude Haiku 5.5), on 14 long public documents of 3 to 7 windows, 2
+  runs each: 71.2 s a document one window after another, 37.4 s with the option (geometric mean of
+  the ratios 0.65, 95% interval 0.53 to 0.79; one document was slower); section F1 against reference
+  keys 0.829 and 0.841 (difference +0.012, 95% interval -0.003 to +0.030); cost a document $0.0313
+  and $0.0314. These documents were also used to choose the design, so this is not a held-out
+  result. Other models may differ.
 
 ## Command line
 
@@ -221,8 +226,8 @@ for r in section_many(["a.pdf", "b.pdf", "c.pdf"], "quick", max_usd_total=2.00, 
   message)` reports on the whole run.
 - **Several at once (`workers`, `extract_workers`, both 1 by default).** With `section_many(...,
   workers=4)` (`--workers 4`; at most 16), up to that many `quick` or `standard` PDFs wait on their
-  model calls at the same time, so a batch takes less time as far as the provider's rate limits
-  allow. Results still come in input order, and each PDF starts with its own cap and options. Only
+  model calls at the same time, so a batch can take less time as far as the provider's rate limits
+  allow (not yet timed with a real model). Results still come in input order, and each PDF starts with its own cap and options. Only
   the waiting overlaps: reading the PDFs runs for `extract_workers` PDFs at a time
   (`--extract-workers`; at most 4; it counts only with `workers` above 1; each runs a worker process
   that can take a lot of memory, so raise it only with memory to spare), and the rules run one PDF

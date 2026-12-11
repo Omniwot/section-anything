@@ -186,7 +186,7 @@ errata targets, which 0.1.15 was developed on, it scores 99.7% in the publisher'
 | `local:<model>` | `quick`, answered by a local Ollama model | nothing leaves the machine | $0 |
 | `auto` | `free`, then `quick` only for documents where Free is unsure of its headings | nothing, or what `quick` sends | $0 for documents Free is sure of; `quick`'s cost for the rest |
 
-**We recommend `auto`** when a model may be called. In a test on 145 fresh arXiv papers (release
+**`auto` is the recommended mode** when a model may be called. In a test on 145 fresh arXiv papers (release
 0.1.18, Claude Haiku 5.5, one run per paper, heading-tree TEDS x100), `free` scored 68.60, `auto`
 72.56 and `quick` 73.23. `auto` scored 3.95 above `free` (95% interval 2.19 to 5.97) and called the
 model on 22 of the 145 papers, 11.2% of `quick`'s spend; against `quick` it was -0.67 (95% interval

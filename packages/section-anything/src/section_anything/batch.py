@@ -626,7 +626,7 @@ def _threaded(batch: _Batch, workers: int, extract_limit: int) -> Iterator[Docum
                 if not job.done() and not thread.is_alive():
                     coro.close()  # never started, or left suspended by the dead loop: no "never awaited" warning
                     raise gone()
-            if job.cancelled():  # not by us: the loop stopped and cancelled what was left
+            if job.cancelled():  # not by this code: the loop stopped and cancelled what was left
                 raise gone()
             return job.result()
         except _Escaped as wrapped:
