@@ -948,3 +948,10 @@ def test_a_rate_limited_writer_call_waits_and_the_job_sends_what_one_at_a_time_s
     # One at a time: four 1 s writer calls, the 7 s wait and the 1 s retry (the merge answers at once): 12 s.
     # Overlapped: all four in the first second, then part 2's wait and retry: 9 s.
     assert s_seconds == pytest.approx(12.0, abs=0.01) and p_seconds == pytest.approx(9.0, abs=0.01)
+
+
+@pytest.mark.parametrize("value", [1, 0, "yes", "no", None, 2.0])
+def test_parallel_reads_refuses_a_value_other_than_true_or_false(value):
+    # Refused before any sample is read or any call is made, as `section` refuses parallel_windows.
+    with pytest.raises(ConfigError, match="parallel_reads must be True or False"):
+        g.write_guidance(["made-up.pdf", "made-up-too.pdf"], model="gpt-6-luna", api_key="k", parallel_reads=value)

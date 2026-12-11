@@ -35,7 +35,7 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   arrived for that many seconds, then retries it. `Usage.attempt_stats` has each attempt's timings, waits and
   rate-limit headers.
 - `write_guidance(parallel_reads=True)` reads two samples at a time (off by default; it needs up to twice the
-  memory).
+  memory). A value other than True or False is refused.
 - **Experimental: `separate_footnotes` (`--separate-footnotes`), off by default, for a Docling document as the
   input.** With `separate_footnotes=True` on `section`, `asection` and `section_many`, the items Docling labels as
   footnotes are taken out of the text that chunks, Markdown bodies and the exports use, so a sentence that runs

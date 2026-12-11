@@ -519,6 +519,8 @@ async def awrite_guidance(
 ) -> str:
     """Async form of `write_guidance`. `_writers` (private): writer calls at once; 1 runs them one at a time,
     as before; default one per call, at most `WRITERS_MAX` (see `_writer_pool` for when it falls to 1)."""
+    if not isinstance(parallel_reads, bool):  # as `section` refuses parallel_windows: 1, "no" or None are refused
+        raise ConfigError(f"parallel_reads must be True or False, not {parallel_reads!r}")
     s = _settings_for(settings, api_key=api_key, base_url=base_url, provider=provider, max_usd_per_doc=max_usd,
                       prices=prices, max_pages=max_pages, max_mb=max_mb, max_chars=max_chars)
     model = (model or s.standard_model).strip()
@@ -562,6 +564,7 @@ def write_guidance(samples: Sequence[PdfInput], **opts: Any) -> str:
     The samples are read one at a time. `parallel_reads=True` reads two at a time: faster on several
     long samples, but each read runs its own PDF worker process, so it needs up to twice the memory. It
     is off by default, and samples given as streams (file-like objects) are always read one at a time.
+    A value other than True or False is refused with `ConfigError`.
     """
     coro = awrite_guidance(samples, **opts)
     try:
