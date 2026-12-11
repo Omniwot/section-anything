@@ -147,9 +147,9 @@ covered by unit tests with a fake provider.
   coverage re-read and the sample-tuning writers all use the same count. The estimate made before a run is
   unchanged, so which runs are downgraded before they start is unchanged.
 - **What it costs.** The check now holds about two to three and a half times the prompt tokens an ordinary
-  document is billed (ordinary English text was billed at 0.33 to 0.52 tokens per byte in the checks), so
-  a call needs more room in the cap before it runs, and near the cap a call gets a lower output limit or is
-  refused earlier than before (the run then goes on in a cheaper mode, or stops with `over_budget="fail"`). At
+  document is billed (English prose, a `standard` window and a `quick` batch counted 0.33 to 0.52 tokens per byte
+  on Anthropic's token counter), so a call needs more room in the cap before it runs, and near the cap a call
+  gets a lower output limit or is refused earlier than before (the run then goes on in a cheaper mode, or stops with `over_budget="fail"`). At
   the default cap ($0.50) this changed no request in a replay of `standard` on 200 development documents, on
   gpt-6-luna and on Claude Haiku 5.5. It shows under small caps (a few cents) and with dearer models.
 - **Claude models: one free request for a prompt's real size, when the byte count would cost something.** Claude
