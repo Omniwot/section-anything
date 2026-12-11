@@ -683,9 +683,14 @@ class _StreamWatch:
 async def _watchdog(watch: _StreamWatch, limit: asyncio.Timeout) -> None:
     while True:
         await asyncio.sleep(watch.poll)
+        if limit.expired():  # the attempt's own deadline came first: it ends as a timeout, not as a stall
+            return
         if watch.quiet() >= (watch.stall if watch.stall is not None else math.inf):
+            try:
+                limit.reschedule(asyncio.get_running_loop().time())  # ends the attempt now, as its deadline would
+            except RuntimeError:  # the limit is no longer entered: the attempt has ended already
+                return
             watch.stalled = True
-            limit.reschedule(asyncio.get_running_loop().time())  # ends the attempt now, as its deadline would
             return
 
 

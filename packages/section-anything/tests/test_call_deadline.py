@@ -281,3 +281,21 @@ def test_deadline_works_from_a_worker_thread_loop(monkeypatch):
             return pool.submit(asyncio.run, coro).result()
 
     assert _run(inside_a_loop()).answer == "ok" and fake.cancelled == 1
+
+
+def test_the_stall_watchdog_leaves_an_attempt_its_own_deadline_has_ended():
+    """When the attempt's deadline has fired before the watchdog looks, the watchdog ends quietly: no error from
+    rescheduling a limit that is no longer running, and the attempt is not reported as a stall."""
+
+    async def main() -> llm._StreamWatch:
+        limit = asyncio.timeout(10)
+        with pytest.raises(TimeoutError):
+            async with limit:
+                limit.reschedule(asyncio.get_running_loop().time())  # the deadline fires
+                await asyncio.sleep(1)
+        watch = llm._StreamWatch(0.01)
+        watch.last_data -= 100  # long quiet: past the stall limit too
+        await asyncio.wait_for(llm._watchdog(watch, limit), 1)
+        return watch
+
+    assert asyncio.run(main()).stalled is False
