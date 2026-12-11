@@ -53,7 +53,7 @@ counts as the match and the other as false, so "found" does not say which of the
 Free mode (no model, no API key), 11 gold sections per file, one run (Free is deterministic). Each cell is found /
 parent path right / page span right, then the number of false sections.
 
-| PDF | 0.1.15 and 0.1.16 | 0.1.17 and 0.1.18 |
+| PDF | 0.1.15 and 0.1.16 | 0.1.17 to 0.1.19 |
 |---|---|---|
 | `01_control` | 11 / 11 / 11, 0 false | 11 / 11 / 11, 0 false |
 | `02_header_plain` | 11 / 11 / 9, 0 false | 11 / 11 / 9, 0 false |
@@ -65,8 +65,9 @@ parent path right / page span right, then the number of false sections.
 | `07_all_three` | 11 / 11 / 9, 4 false | 11 / 11 / 10, 0 false |
 
 Every row and every false section is in `results/0.1.15.json`, `results/0.1.16.json` (the two releases give the
-same results), `results/0.1.17.json` and `results/0.1.18.json` (0.1.18 gives the same rows as 0.1.17: its changes
-are about bookmarks and first-page title blocks, which these PDFs do not have).
+same results), `results/0.1.17.json`, `results/0.1.18.json` (0.1.18 gives the same rows as 0.1.17: its changes
+are about bookmarks and first-page title blocks, which these PDFs do not have) and `results/0.1.19.json` (the same
+rows again; the files differ only in the version they name).
 
 How often each gap occurs was counted on about 2,900 real documents before any rule was changed (909 READoc arXiv
 papers, 1,124 READoc READMEs, the 641 RFCs of `benchmarks/rfc-errata-lookup`, and two smaller mixed sets of 26 and
