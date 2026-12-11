@@ -75,7 +75,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Docling's output of the same PDF (saved as JSON) as hints: its section headers, page "
                         "headers and footers (one PDF only)")
     p.add_argument("--separate-footnotes", action="store_true",
-                   help="with Docling's JSON as the input: take the notes Docling labels footnote out of the text "
+                   help="experimental, may change; with Docling's JSON as the input: take the notes Docling labels footnote out of the text "
                         "(--body), so sentences over page breaks read whole, and list each note under the section "
                         "that refers to it (json: `footnotes`); only Docling's labels count: notes it did not label "
                         "footnote stay in the text, and text it wrongly labels footnote (body text, a definition, a "

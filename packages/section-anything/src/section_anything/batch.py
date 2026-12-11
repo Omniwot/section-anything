@@ -158,7 +158,8 @@ def section_many(
 
     `section_kwargs` go to `section` (`model`, `max_usd`, `over_budget`, `settings`, `api_key`,
     `separate_footnotes`, ...). The paths can be Docling documents saved as JSON; then
-    ``separate_footnotes=True`` sets their notes apart (see `section`).
+    ``separate_footnotes=True`` sets their notes apart (see `section`). That option is experimental:
+    it, its field names and where a note is placed may change.
     `max_usd_total` caps the whole run: each document's cap is the smaller of its own (`max_usd` or
     the configured one) and what is left of the total, so a paid mode is downgraded (standard ->
     quick -> free) or, with ``over_budget="fail"``, refused with `CostCapExceeded` as the budget runs

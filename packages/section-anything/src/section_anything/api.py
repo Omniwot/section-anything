@@ -792,7 +792,8 @@ def section(
     5.5, on long documents): faster, with no change detected in the sections found; other models
     may differ.
 
-    `separate_footnotes` (off by default) works when `pdf_path` is a Docling document: the items
+    `separate_footnotes` (experimental, off by default; the option, its field names and where a
+    note is placed may change) works when `pdf_path` is a Docling document: the items
     Docling labels ``footnote`` (page footnotes, and the notes of tables and pictures) are taken
     out of the text that `chunks()`, `to_markdown(body=True)` and the exports use, so a sentence
     that runs over a page break is no longer cut by the notes printed between its two halves.

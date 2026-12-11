@@ -1,9 +1,9 @@
-"""Numbered headings in a type other than the body's (research finding F293): a short line that opens with a single
+"""Numbered headings in a type other than the body's: a short line that opens with a single
 label ("II.", "A.", "3.") counts as a heading in small, italic or under-size bold type when it stands alone over body
 text and continues a numbering run spread through the text. Papers set their sections in small capitals ("II. RELATED
 WORK" at 8 pt under a 10 pt body) and their subsections in italics at the body size ("A. Datasets"); the strict rule
 counted neither. Footnotes, references, numbered lists and a run kept to a few pages of a long document stay out, and
-so do a book's running heads (research finding F302)."""
+so do a book's running heads."""
 
 from __future__ import annotations
 
@@ -102,7 +102,7 @@ def test_references_in_small_type_stay_out():
     # The line under a reference is more small type (its next line or the next reference), not body text.
     refs = []
     for k in range(1, 7):
-        refs += [(f"{k}. Smith J and Jones K {2000 + k} A Study of Things", 8, False, False, 10),
+        refs += [(f"{k}. Alder J and Birch K {2000 + k} A Study of Things", 8, False, False, 10),
                  ("Journal of Results 12 345-367", 8, False, True, 9)]
     ext = _ext([[*_body(20)], [*_body(4), ("REFERENCES", 8, False, False, 2 * PITCH), *refs]])
     assert not _typed_runs(ext)
@@ -111,7 +111,7 @@ def test_references_in_small_type_stay_out():
 def test_an_italic_numbered_list_at_the_line_pitch_stays_out():
     # List items in italics, each running on into body type at the line pitch: no space sets them apart.
     items = []
-    for k, t in enumerate(("Map each type to its scheme", "Audit the negative class", "Construct matched negatives"), start=1):
+    for k, t in enumerate(("Fold the paper in two again", "Paint the left side blue", "Hang it up in a sunny place"), start=1):
         items += [(f"{k}. {t}", 10, False, True, PITCH), *_body(3)]
     ext = _ext([[*_body(10), *items], [*_body(10)]])
     assert not _typed_runs(ext)
@@ -119,13 +119,13 @@ def test_an_italic_numbered_list_at_the_line_pitch_stays_out():
 
 def test_a_run_kept_to_a_few_pages_of_a_long_document_stays_out():
     pages = [[*_body(25)] for _ in range(30)]
-    pages[20] = [*_small_caps("1. SCOPE"), *_body(6), *_small_caps("2. DEFINITIONS"), *_body(6)]
-    pages[21] = [*_small_caps("3. LIMITS"), *_body(6), *_small_caps("4. REPORTS"), *_body(6)]
+    pages[20] = [*_small_caps("1. OCEAN"), *_body(6), *_small_caps("2. WEATHERVANE"), *_body(6)]
+    pages[21] = [*_small_caps("3. GARDEN"), *_body(6), *_small_caps("4. HARBOUR"), *_body(6)]
     assert not _typed_runs(_ext(pages))
     # The same run spread through a short document is its numbering.
-    short = [[*_small_caps("1. SCOPE"), *_body(8)], [*_small_caps("2. DEFINITIONS"), *_body(8)],
-             [*_small_caps("3. LIMITS"), *_body(8)], [*_small_caps("4. REPORTS"), *_body(8)]]
-    assert {"1. SCOPE", "2. DEFINITIONS", "3. LIMITS", "4. REPORTS"} <= _texts(_ext(short))
+    short = [[*_small_caps("1. OCEAN"), *_body(8)], [*_small_caps("2. WEATHERVANE"), *_body(8)],
+             [*_small_caps("3. GARDEN"), *_body(8)], [*_small_caps("4. HARBOUR"), *_body(8)]]
+    assert {"1. OCEAN", "2. WEATHERVANE", "3. GARDEN", "4. HARBOUR"} <= _texts(_ext(short))
 
 
 def test_running_heads_that_copy_a_larger_heading_stay_out():
@@ -144,7 +144,7 @@ def test_running_heads_that_copy_a_larger_heading_stay_out():
 # Books set a running head in small italics at the top of each page: a section's label and title on one line ("B. Second
 # Topic") over the pages after the section's heading, whose label and title the book sets apart ("B." and "Second Topic"
 # on one row), so no line copies the running head in a larger size. Such a head stands alone over body text and its
-# labels run on from page to page like a heading's (research finding F302).
+# labels run on from page to page like a heading's.
 HEAD_Y, TOP, PITCH_B = 700.0, 672.0, 13.0  # a book page: running head, top of the text block, line pitch
 
 

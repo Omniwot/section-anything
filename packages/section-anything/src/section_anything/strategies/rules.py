@@ -912,7 +912,7 @@ def _in_head_place(ext: Extraction, ln: Line) -> bool:
 
 def _typed_runs(ext: Extraction) -> set[int]:
     """Numbered headings set in a type other than the body's, which the strict test for numbered lines leaves out
-    (research finding F293): a short line (at most 12 words, not ending like a sentence) that opens with a single
+    (papers set their sections in small capitals and their subsections in italics): a short line (at most 12 words, not ending like a sentence) that opens with a single
     section label ("II.", "A.", "3." or "3") and a capitalised title, set small (0.7 pt or more under the body size:
     small capitals), in italics, or bold under the body size; that stands alone over body text (`_stands_alone`); and
     that continues a numbering run spread through the text. A run is a series of such lines with one label form (roman,
@@ -927,8 +927,8 @@ def _typed_runs(ext: Extraction) -> set[int]:
     another line prints 1 pt larger or more (`RUNNING_HEAD_SMALLER`) is a running head copying that heading.
 
     A book's running head prints a section's label and title on one line in small or italic type at the top of a
-    page, and copies no larger line when the heading itself is split ("B." beside "Second Topic") or longer (research
-    finding F302). Three more checks keep such lines out, none of them reading the furniture marks: a line across
+    page, and copies no larger line when the heading itself is split ("B." beside "Second Topic") or longer, so the
+    test above misses it. Three more checks keep such lines out, none of them reading the furniture marks: a line across
     which a sentence runs on from the page before (`_sentence_spans`) is no heading; a line whose number and title are
     printed on two pages or more repeats like a running head and joins no run; and neither does a line that stands
     where a running head stands (`_in_head_place`)."""
