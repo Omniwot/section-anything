@@ -2419,7 +2419,7 @@ def reopened_levels(sections: list[dict], ext: Extraction, sources: dict[int, in
         closing = [k for k in range(src + 1, d) if k not in drop and sections[k]["level"] <= top]
         if any({"front_matter", "doc_title"} & set(sections[k]["flags"])
                or lines[sections[k]["first_line"]].size > copied.size + 0.5
-               or _same_type(lines[sections[k]["first_line"]], copied)
+               or _set_alike(lines[sections[k]["first_line"]], copied)
                or not _within(number_parts(sections[k].get("number") or ""), numbers) for k in closing):
             continue
         for k in closing:
@@ -2427,7 +2427,7 @@ def reopened_levels(sections: list[dict], ext: Extraction, sources: dict[int, in
     return out
 
 
-def _same_type(a: Line, b: Line) -> bool:
+def _set_alike(a: Line, b: Line) -> bool:
     """Two lines set in one type, as far as a heading's rank goes: the same size, within half a point, and the same
     weight."""
     return abs(a.size - b.size) <= 0.5 and a.bold == b.bold
