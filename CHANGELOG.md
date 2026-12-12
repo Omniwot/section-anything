@@ -14,8 +14,10 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   still open on its page. When a line between that section's heading and the head was set at the heading's level or
   above (a bold line of code, another running head), it is now placed inside the repeated section, so the sections
   the head held go back to that section. Nothing changes for that head when a line in between is numbered outside
-  the repeated section, is set larger than its heading, or is the title or the front matter. Documents without such
-  a head are not changed.
+  the repeated section, is set larger than its heading or in its heading's own size and weight (a sibling heading),
+  or is the title or the front matter. The repeated section is the latest one before the head with the same words;
+  when the head is not set plainer than that one, nothing changes for it. Documents without such a head are not
+  changed.
 
 ## 0.1.19 (2026-12-11)
 
