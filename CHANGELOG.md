@@ -3,6 +3,20 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Changed
+
+- **`free` mode drops a running head printed on a single page.** A line at the top of a page, above the text, that
+  repeats the number and title of a section starting on an earlier page in plainer type is no longer a section of
+  its own; its text stays in the section it is printed in.
+- **The sections under such a head go to the section it repeats.** The head shows that the repeated section is
+  still open on its page. When a line between that section's heading and the head was set at the heading's level or
+  above (a bold line of code, another running head), it is now placed inside the repeated section, so the sections
+  the head held go back to that section. Nothing changes for that head when a line in between is numbered outside
+  the repeated section, is set larger than its heading, or is the title or the front matter. Documents without such
+  a head are not changed.
+
 ## 0.1.19 (2026-12-11)
 
 `free` mode finds numbered headings set in small, italic or under-size type, and its structure step takes about

@@ -185,3 +185,74 @@ def test_too_few_pages_of_running_text_to_place_the_block():
 def test_free_sections_drops_the_head_too():
     sections = asyncio.run(pipeline.free_sections(_handbook()))
     assert [f"{s['number']} {s['title']}".strip() for s in sections] == PLAIN
+
+
+# The sections a dropped head held: they go to the section whose heading it copies.
+
+
+def _held(line: Row | None, head: bool = True) -> Extraction:
+    """A manual whose section 2.1 runs over pages 2 to 4. Page 3 carries `line` (set like a heading, between 2.1 and
+    the head); page 4 opens with a running head that copies 2.1 in body type, and 2.1.1 starts under it."""
+    rows: list[Row] = [(1, "1 Outline", 16.0, True, 72, 720), *_prose(1, 690, 8),
+                       (1, "1.1 Parts of the unit", 13.0, True, 72, 560), *_prose(1, 535, 20),
+                       (2, "2 Routine checks", 16.0, True, 72, 720), *_prose(2, 690, 8),
+                       (2, "2.1 Weekly round", 13.0, True, 72, 560), *_prose(2, 535, 20), *_prose(3, 730, 8)]
+    if line is not None:
+        rows.append(line)
+    rows += _prose(3, 575, 20)
+    if head:
+        rows.append((4, "2.1 Weekly round", BODY, False, 72, HEAD_Y))
+    rows += [(4, "2.1.1 Spring tasks", BODY, True, 72, 730), *_prose(4, 705, 30),
+             (5, "3 Faults", 16.0, True, 72, 720), *_prose(5, 690, 30)]
+    return _ext(rows)
+
+
+def _tree(ext: Extraction) -> list[tuple[str, int, str | None]]:
+    from section_anything.api import link_sections
+
+    sections = _run(ext)[0]
+    link_sections(sections)
+    name = [f"{s['number']} {s['title']}".strip() for s in sections]
+    return [(n, s["level"], name[s["parent"]] if s["parent"] is not None else None) for n, s in zip(name, sections)]
+
+
+CODE = (3, "Valve := Open", 13.0, True, 72, 600)  # a bold line of code that Free reads as a heading of 2.1's rank
+
+
+def test_a_line_set_as_high_as_the_copied_heading_does_not_take_the_held_sections():
+    tree = _tree(_held(CODE))
+    assert [n for n, _lv, _p in tree].count("2.1 Weekly round") == 1  # the head is gone
+    assert ("2.1.1 Spring tasks", 3, "2.1 Weekly round") in tree
+    # The line stays a section, inside the section it is printed in.
+    assert ("Valve := Open", 4, "2.1 Weekly round") in tree
+
+
+def test_without_the_head_the_levels_are_as_free_sets_them():
+    tree = _tree(_held(CODE, head=False))
+    assert ("Valve := Open", 2, "2 Routine checks") in tree
+    assert ("2.1.1 Spring tasks", 3, "Valve := Open") in tree
+
+
+def test_without_a_line_in_between_the_held_sections_go_to_the_copied_section():
+    assert ("2.1.1 Spring tasks", 3, "2.1 Weekly round") in _tree(_held(None))
+
+
+def test_a_section_numbered_outside_the_copied_heading_keeps_its_level():
+    # "2.2" between 2.1 and a head that copies 2.1: the head cannot be trusted there, so nothing moves.
+    tree = _tree(_held((3, "2.2 Monthly round", 13.0, True, 72, 600)))
+    assert ("2.2 Monthly round", 2, "2 Routine checks") in tree
+    assert ("2.1.1 Spring tasks", 3, "2.2 Monthly round") in tree
+
+
+def test_a_section_set_larger_than_the_copied_heading_keeps_its_level():
+    tree = _tree(_held((3, "Valve settings", 16.0, True, 72, 600)))
+    assert ("Valve settings", 1, None) in tree
+    assert ("2.1.1 Spring tasks", 3, "Valve settings") in tree
+
+
+def test_numbers_within_a_heading_numbering():
+    from section_anything.strategies.rules import _within
+
+    assert _within([], ["2", "1"]) and _within(["2"], ["2", "1"]) and _within(["2", "1", "3"], ["2", "1"])
+    assert not _within(["2", "2"], ["2", "1"]) and not _within(["3"], ["2", "1"])
+    assert _within([], []) and not _within(["4"], [])
