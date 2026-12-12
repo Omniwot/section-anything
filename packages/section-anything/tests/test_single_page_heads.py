@@ -213,7 +213,8 @@ def _tree(ext: Extraction) -> list[tuple[str, int, str | None]]:
     sections = _run(ext)[0]
     link_sections(sections)
     name = [f"{s['number']} {s['title']}".strip() for s in sections]
-    return [(n, s["level"], name[s["parent"]] if s["parent"] is not None else None) for n, s in zip(name, sections)]
+    return [(n, s["level"], name[s["parent"]] if s["parent"] is not None else None)
+            for n, s in zip(name, sections, strict=True)]
 
 
 CODE = (3, "Valve := Open", 13.0, True, 72, 600)  # a bold line of code that Free reads as a heading of 2.1's rank
