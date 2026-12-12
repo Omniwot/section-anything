@@ -217,7 +217,10 @@ def _tree(ext: Extraction) -> list[tuple[str, int, str | None]]:
             for n, s in zip(name, sections, strict=True)]
 
 
-CODE = (3, "Valve := Open", 13.0, True, 72, 600)  # a bold line of code that Free reads as a heading of 2.1's rank
+# A line of code in a type of its own, which Free ranks with 2.1 when the head is there.
+CODE = (3, "Valve := Open", 13.5, False, 72, 600)
+# A bold line of code set like 2.1's heading: by its type alone it is a sibling of 2.1.
+BOLD_CODE = (3, "Valve := Open", 13.0, True, 72, 600)
 
 
 def test_a_line_set_as_high_as_the_copied_heading_does_not_take_the_held_sections():
@@ -229,7 +232,15 @@ def test_a_line_set_as_high_as_the_copied_heading_does_not_take_the_held_section
 
 
 def test_without_the_head_the_levels_are_as_free_sets_them():
-    tree = _tree(_held(CODE, head=False))
+    tree = _tree(_held(BOLD_CODE, head=False))
+    assert ("Valve := Open", 2, "2 Routine checks") in tree
+    assert ("2.1.1 Spring tasks", 3, "Valve := Open") in tree
+
+
+def test_a_line_set_in_the_copied_heading_type_keeps_its_level():
+    # Set like the copied heading, the line reads as its sibling: the head cannot be trusted past it, so nothing moves.
+    tree = _tree(_held(BOLD_CODE))
+    assert [n for n, _lv, _p in tree].count("2.1 Weekly round") == 1
     assert ("Valve := Open", 2, "2 Routine checks") in tree
     assert ("2.1.1 Spring tasks", 3, "Valve := Open") in tree
 
@@ -257,3 +268,79 @@ def test_numbers_within_a_heading_numbering():
     assert _within([], ["2", "1"]) and _within(["2"], ["2", "1"]) and _within(["2", "1", "3"], ["2", "1"])
     assert not _within(["2", "2"], ["2", "1"]) and not _within(["3"], ["2", "1"])
     assert _within([], []) and not _within(["4"], [])
+
+
+# Without section numbers the numbering says nothing about the lines between the copied heading and the head.
+
+
+def _unnumbered(head: bool = True) -> Extraction:
+    """A manual without section numbers: "Weekly round" and "Monthly round" are sibling headings set in one type
+    under "Routine checks". Page 4 opens with a running head that copies "Weekly round" in plainer type, and "Spring
+    tasks" starts under it."""
+    rows: list[Row] = [(1, "Outline", 16.0, True, 72, 720), *_prose(1, 690, 8),
+                       (1, "Parts of the unit", 13.0, True, 72, 560), *_prose(1, 535, 20),
+                       (2, "Routine checks", 16.0, True, 72, 720), *_prose(2, 690, 8),
+                       (2, "Weekly round", 13.0, True, 72, 560), *_prose(2, 535, 20),
+                       *_prose(3, 730, 8), (3, "Monthly round", 13.0, True, 72, 600), *_prose(3, 575, 20)]
+    if head:
+        rows.append((4, "Weekly round", 12.0, False, 72, HEAD_Y))
+    rows += [(4, "Spring tasks", BODY, True, 72, 730), *_prose(4, 705, 30),
+             (5, "Faults", 16.0, True, 72, 720), *_prose(5, 690, 30)]
+    return _ext(rows)
+
+
+def test_a_sibling_set_like_the_copied_heading_is_not_put_inside_it():
+    tree = _tree(_unnumbered())
+    assert [n for n, _lv, _p in tree].count("Weekly round") == 1  # the head is gone
+    assert ("Monthly round", 2, "Routine checks") in tree
+    assert ("Weekly round", 2, "Routine checks") in tree
+
+
+def test_a_sibling_is_left_in_place_without_the_head_too():
+    tree = _tree(_unnumbered(head=False))
+    assert ("Monthly round", 2, "Routine checks") in tree
+
+
+# Which earlier section a head copies.
+
+
+def _sections(ext: Extraction, heads: dict[int, tuple[str, str]]) -> list[dict]:
+    return [{"flags": [], "first_line": i, "number": num, "title": title, "level": 2}
+            for i, (num, title) in sorted(heads.items())]
+
+
+def test_the_source_is_the_latest_section_with_the_same_words():
+    # A contents line in large bold on page 1, the real heading in body type on page 2, and a head in body type on
+    # page 4. The head is plainer than the contents line only, so it is still a head, but the section it repeats is
+    # the real one, which it is not plainer than: no source, so no level is changed for it.
+    from section_anything.strategies.rules import copied_heads, head_sources
+
+    rows: list[Row] = [(1, "2.1 Weekly round", 13.0, True, 72, 720), *_prose(1, 690, 40),
+                       *_prose(2, 730, 12), (2, "2.1 Weekly round", BODY, False, 72, 560), *_prose(2, 535, 30),
+                       *_prose(3, 730, 40),
+                       (4, "2.1 Weekly round", BODY, False, 72, HEAD_Y), *_prose(4, 730, 40)]
+    ext = _ext(rows)
+    at = [i for i, ln in enumerate(ext.lines) if ln.text == "2.1 Weekly round"]
+    sections = _sections(ext, {i: ("2.1", "Weekly round") for i in at})
+    assert head_sources(sections, ext) == {2: None}
+    assert copied_heads(sections, ext) == {2}
+
+
+def test_the_source_is_the_latest_section_when_the_head_is_plainer_than_it():
+    from section_anything.strategies.rules import head_sources
+
+    rows: list[Row] = [(1, "2.1 Weekly round", 13.0, True, 72, 720), *_prose(1, 690, 40),
+                       *_prose(2, 730, 12), (2, "2.1 Weekly round", 13.0, True, 72, 560), *_prose(2, 535, 30),
+                       *_prose(3, 730, 40),
+                       (4, "2.1 Weekly round", BODY, False, 72, HEAD_Y), *_prose(4, 730, 40)]
+    ext = _ext(rows)
+    at = [i for i, ln in enumerate(ext.lines) if ln.text == "2.1 Weekly round"]
+    assert head_sources(_sections(ext, {i: ("2.1", "Weekly round") for i in at}), ext) == {2: 1}
+
+
+def test_no_lines_no_heads():
+    from section_anything.strategies.rules import head_sources, reopened_levels
+
+    ext = Extraction([], [], "")
+    assert head_sources([], ext) == {}
+    assert reopened_levels([], ext, head_sources([], ext), set()) == {}

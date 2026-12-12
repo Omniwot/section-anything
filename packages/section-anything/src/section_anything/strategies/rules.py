@@ -2322,8 +2322,9 @@ def copied_heads(sections: list[dict], ext: Extraction) -> set[int]:
 def head_sources(sections: list[dict], ext: Extraction) -> dict[int, int | None]:
     """The resolved sections that are a running head printed on a single page, which the rules for repeated lines
     cannot see and `running_heads` misses when its measure of the text block is off: index -> the index of the
-    section whose heading it copies (the latest one before it that is not such a head itself; None when there is
-    none).
+    section whose heading it copies: the latest one before it with the same words that is not such a head itself,
+    when the head is set plainer than it; None when there is none, or when the head is not plainer than that latest
+    one and is a head only by an older one (a line in a contents list, say).
 
     Such a section's heading is one line that is the first text on its page (no line above it, furniture aside) and
     stands above the text block, where the block begins at the height running text reaches on several pages
@@ -2337,7 +2338,7 @@ def head_sources(sections: list[dict], ext: Extraction) -> dict[int, int | None]
     are never such a line."""
     lines, furniture, hints = ext.lines, furniture_of(ext), hints_of(ext)
     if not lines:
-        return set()
+        return {}
     pages = {p.n: p for p in ext.pages}
     tops = _block_tops(ext)
     highest: dict[int, float] = {}  # page -> the bottom edge of its highest line
@@ -2361,14 +2362,17 @@ def head_sources(sections: list[dict], ext: Extraction) -> dict[int, int | None]
         if (top is not None and "doc_title" not in sec["flags"] and ln.y1 >= highest.get(ln.page, ln.y0)
                 and ln.y0 - pg.origin_y >= top and not (hints is not None and ln.i in hints.headers)
                 and len(canon(f"{sec.get('number') or ''} {sec.get('title') or ''}")) >= HEAD_COPY_MIN):
-            found, source = False, None
+            found, latest, source = False, False, None
             for j in reversed(earlier[title]):  # the latest first; a head that copies another head is passed over
                 head = lines[sections[j]["first_line"]]
-                if head.page < ln.page and _same_heading(sec, sections[j]) and plainer(ln, head):
-                    found = True
-                    if j not in out:
-                        source = j
-                        break
+                if head.page >= ln.page or not _same_heading(sec, sections[j]):
+                    continue
+                near = plainer(ln, head)
+                found = found or near
+                if j not in out and not latest:  # only the latest section with these words can be the source
+                    latest, source = True, (j if near else None)
+                if found and latest:
+                    break
             if found:
                 out[k] = source
         earlier[title].append(k)
@@ -2387,8 +2391,10 @@ def reopened_levels(sections: list[dict], ext: Extraction, sources: dict[int, in
     (a line of code set in bold, another running head) is put inside the copied section, one level under the
     sections the head held, so they go to the copied section and it stands in the one it is printed in. A section
     whose number is not part of the copied heading's numbering ("7.5" between "7.4" and a head "7.4"), one set
-    larger than the copied heading, the document's title or the front matter means the head's word cannot be
-    trusted there, and nothing is changed for that head. Every other section keeps its level."""
+    larger than the copied heading, one set in the copied heading's own type (its size within half a point and its
+    weight: a sibling heading, which numbers cannot show in a document without them), the document's title or the
+    front matter means the head's word cannot be trusted there, and nothing is changed for that head. Every other
+    section keeps its level."""
     lines = ext.lines
     parent: list[int | None] = []
     open_: list[tuple[int, int]] = []
@@ -2409,15 +2415,22 @@ def reopened_levels(sections: list[dict], ext: Extraction, sources: dict[int, in
             continue
         inner = min(sections[k]["level"] for k in held) + 1
         numbers = number_parts(sections[src].get("number") or "")
-        size = lines[sections[src]["first_line"]].size
+        copied = lines[sections[src]["first_line"]]
         closing = [k for k in range(src + 1, d) if k not in drop and sections[k]["level"] <= top]
         if any({"front_matter", "doc_title"} & set(sections[k]["flags"])
-               or lines[sections[k]["first_line"]].size > size + 0.5
+               or lines[sections[k]["first_line"]].size > copied.size + 0.5
+               or _same_type(lines[sections[k]["first_line"]], copied)
                or not _within(number_parts(sections[k].get("number") or ""), numbers) for k in closing):
             continue
         for k in closing:
             out[k] = max(out.get(k, 0), inner)
     return out
+
+
+def _same_type(a: Line, b: Line) -> bool:
+    """Two lines set in one type, as far as a heading's rank goes: the same size, within half a point, and the same
+    weight."""
+    return abs(a.size - b.size) <= 0.5 and a.bold == b.bold
 
 
 def _within(parts: list[str], of: list[str]) -> bool:
