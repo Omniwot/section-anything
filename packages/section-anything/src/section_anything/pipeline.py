@@ -40,7 +40,8 @@ from section_anything.outline_check import demote_unlisted_headings, rebound
 from section_anything.possible_misses import possible_misses
 from section_anything.strategies.base import Context, RawSection, Strategy
 from section_anything.strategies.llm_text import LlmReviewStrategy, LlmTextStrategy
-from section_anything.strategies.rules import RulesStrategy, copied_heads, running_heads, title_block_lines
+from section_anything.strategies.rules import (RulesStrategy, head_sources, reopened_levels, running_heads,
+                                               title_block_lines)
 from section_anything.structure import Toc, toc_of
 from section_anything.titles import tidy_title
 
@@ -303,18 +304,22 @@ async def run(
 
 def drop_running_heads(sections: list[dict], ext: Extraction, dropped: list[dict] | None = None) -> list[dict]:
     """Free's sections without the running heads that repeat a heading (`rules.running_heads`, and
-    `rules.copied_heads` for a head printed on a single page); their lines stay in the text of the section they
+    `rules.head_sources` for a head printed on a single page); their lines stay in the text of the section they
     stand in. Last of Free's steps, after the outline check: every other section, its level included, is as it was
-    with them. Text that a dropped first section leaves before the first heading becomes the front matter, as text
-    before the first heading always does. `dropped` takes the single-page heads that `running_heads` does not
-    drop itself, for `possible_misses`."""
-    repeated, single = running_heads(sections, ext), copied_heads(sections, ext)
+    with them, except where a dropped single-page head shows that sections between the heading it copies and the
+    head are set too high (`rules.reopened_levels`): those are put inside the copied section, so the sections the
+    head held go to it. Text that a dropped first section leaves before the first heading becomes the front matter,
+    as text before the first heading always does. `dropped` takes the single-page heads that `running_heads` does
+    not drop itself, for `possible_misses`."""
+    repeated, sources = running_heads(sections, ext), head_sources(sections, ext)
+    single = set(sources)
     if dropped is not None:
         dropped.extend(sections[k] for k in sorted(single - repeated))
     drop = repeated | single
     if not drop:
         return sections
-    kept = [s for k, s in enumerate(sections) if k not in drop]
+    levels = reopened_levels(sections, ext, sources, drop)
+    kept = [dict(s, level=levels[k]) if k in levels else s for k, s in enumerate(sections) if k not in drop]
     if 0 in drop and kept[0]["start"] >= FRONT_MATTER_MIN_CHARS and ext.text[: kept[0]["start"]].strip():
         kept.insert(0, dict(sections[0], number="", title="Front matter", title_from_text=False,
                             level=min(s["level"] for s in sections), start=0, first_line=0,

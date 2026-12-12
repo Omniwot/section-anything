@@ -2315,8 +2315,15 @@ def _block_tops(ext: Extraction) -> dict[int, float]:
 
 
 def copied_heads(sections: list[dict], ext: Extraction) -> set[int]:
-    """Indexes of the resolved sections that are a running head printed on a single page, which the rules for
-    repeated lines cannot see and `running_heads` misses when its measure of the text block is off.
+    """Indexes of the resolved sections that are a running head printed on a single page (`head_sources`)."""
+    return set(head_sources(sections, ext))
+
+
+def head_sources(sections: list[dict], ext: Extraction) -> dict[int, int | None]:
+    """The resolved sections that are a running head printed on a single page, which the rules for repeated lines
+    cannot see and `running_heads` misses when its measure of the text block is off: index -> the index of the
+    section whose heading it copies (the latest one before it that is not such a head itself; None when there is
+    none).
 
     Such a section's heading is one line that is the first text on its page (no line above it, furniture aside) and
     stands above the text block, where the block begins at the height running text reaches on several pages
@@ -2342,8 +2349,8 @@ def copied_heads(sections: list[dict], ext: Extraction) -> set[int]:
         a, b = round(ln.size, 1), round(head.size, 1)
         return not ln.bold and a <= b and (a < b or head.bold)
 
-    earlier: dict[str, list[dict]] = defaultdict(list)  # a title's words -> the sections before this one that carry it
-    out: set[int] = set()
+    earlier: dict[str, list[int]] = defaultdict(list)  # a title's words -> the sections before this one that carry it
+    out: dict[int, int | None] = {}
     for k, sec in enumerate(sections):
         if "front_matter" in sec["flags"]:
             continue
@@ -2353,12 +2360,73 @@ def copied_heads(sections: list[dict], ext: Extraction) -> set[int]:
         top = tops.get(round(pg.height)) if pg is not None else None
         if (top is not None and "doc_title" not in sec["flags"] and ln.y1 >= highest.get(ln.page, ln.y0)
                 and ln.y0 - pg.origin_y >= top and not (hints is not None and ln.i in hints.headers)
-                and len(canon(f"{sec.get('number') or ''} {sec.get('title') or ''}")) >= HEAD_COPY_MIN
-                and any(lines[o["first_line"]].page < ln.page and _same_heading(sec, o)
-                        and plainer(ln, lines[o["first_line"]]) for o in earlier[title])):
-            out.add(k)
-        earlier[title].append(sec)
+                and len(canon(f"{sec.get('number') or ''} {sec.get('title') or ''}")) >= HEAD_COPY_MIN):
+            found, source = False, None
+            for j in reversed(earlier[title]):  # the latest first; a head that copies another head is passed over
+                head = lines[sections[j]["first_line"]]
+                if head.page < ln.page and _same_heading(sec, sections[j]) and plainer(ln, head):
+                    found = True
+                    if j not in out:
+                        source = j
+                        break
+            if found:
+                out[k] = source
+        earlier[title].append(k)
     return out
+
+
+def reopened_levels(sections: list[dict], ext: Extraction, sources: dict[int, int | None],
+                    drop: set[int]) -> dict[int, int]:
+    """New levels for sections that a dropped single-page running head shows to be inside the section it copies:
+    index -> level.
+
+    A running head that copies a heading says that heading's section is still open on the head's page. Where the
+    head held sections of its own (they followed it at deeper levels), dropping it hands them to the nearest earlier
+    section at a higher level. When a section between the copied heading and the head sits at the copied heading's
+    level or above, it would take them, though the head says the copied section has not ended there: such a section
+    (a line of code set in bold, another running head) is put inside the copied section, one level under the
+    sections the head held, so they go to the copied section and it stands in the one it is printed in. A section
+    whose number is not part of the copied heading's numbering ("7.5" between "7.4" and a head "7.4"), one set
+    larger than the copied heading, the document's title or the front matter means the head's word cannot be
+    trusted there, and nothing is changed for that head. Every other section keeps its level."""
+    lines = ext.lines
+    parent: list[int | None] = []
+    open_: list[tuple[int, int]] = []
+    for k, sec in enumerate(sections):  # the enclosing sections, read from the levels as the result reads them
+        if {"front_matter", "doc_title"} & set(sec["flags"]):
+            parent.append(None)
+            continue
+        open_ = [p for p in open_ if p[0] < sec["level"]]
+        parent.append(open_[-1][1] if open_ else None)
+        open_.append((sec["level"], k))
+    out: dict[int, int] = {}
+    for d, src in sources.items():
+        if src is None or src in drop or d not in drop:
+            continue
+        held = [k for k in range(d + 1, len(sections)) if parent[k] == d and k not in drop]
+        top = sections[src]["level"]
+        if not held or min(sections[k]["level"] for k in held) <= top:
+            continue
+        inner = min(sections[k]["level"] for k in held) + 1
+        numbers = number_parts(sections[src].get("number") or "")
+        size = lines[sections[src]["first_line"]].size
+        closing = [k for k in range(src + 1, d) if k not in drop and sections[k]["level"] <= top]
+        if any({"front_matter", "doc_title"} & set(sections[k]["flags"])
+               or lines[sections[k]["first_line"]].size > size + 0.5
+               or not _within(number_parts(sections[k].get("number") or ""), numbers) for k in closing):
+            continue
+        for k in closing:
+            out[k] = max(out.get(k, 0), inner)
+    return out
+
+
+def _within(parts: list[str], of: list[str]) -> bool:
+    """A section number that belongs to the numbering of `of`: none, `of` or a number above it ("7" or "7.4" for
+    "7.4"), or a number under it ("7.4.2"). Under a heading without a number, only no number."""
+    if not of:
+        return not parts
+    n = min(len(parts), len(of))
+    return parts[:n] == of[:n]
 
 
 OUTLINE_DEPTH_SHARE = 0.8  # of the outline's dotted-numbered entries that must agree on how deep a number sits
