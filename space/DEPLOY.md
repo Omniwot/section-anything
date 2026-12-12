@@ -100,6 +100,7 @@ Then open `https://huggingface.co/spaces/<HF_USERNAME>/section-anything` and che
    note, a table of the three saved runs and a JSON file. From 0.1.18 the status line also ends
    with "The saved Free run found N sections" (19, 26 and 61): the live run no longer matches the
    saved 0.1.11 one in numbers, levels or, on "Knowledge Is Flat", the page-1 author line.
+   0.1.19 gives the same Free sections and text as 0.1.18 on all three papers, so these counts hold.
 2. Switch Mode to Quick check and to Standard on each example. The status line starts with
    "Saved run, section-anything 0.1.11, gpt-6-luna, 2026-11-13, cost $..." and the section counts
    are 19 and 20, 29 and 20, 62 and 70. The section text box shows text. If the status line says
