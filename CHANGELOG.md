@@ -130,6 +130,8 @@ covered by unit tests with a fake provider.
   custom `base_url` get one call at a time. If one of these calls fails, the ones after it that are still running
   are cancelled; the provider may still bill a cancelled call.
 - The call record of an attempt stopped by the caller's cancel now says `cancelled` as its error.
+- The warning logged when `heading_guidance` is set for quick check no longer names an internal note; it ends
+  "With sheets, quick check dropped real sections in tests."
 - The text of `LlmCallFailed` now reads "model call failed after N attempt(s): ...", N being the attempts actually
   made (turned-away ones included). Code that matched the old text may need a change. The module-level
   `llm.CHARS_PER_TOKEN` is gone and `llm.fits_together` takes token counts; neither was part of the public API.

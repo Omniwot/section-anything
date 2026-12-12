@@ -65,7 +65,7 @@ GUIDANCE_HEADER = (
 # -0.059). Quick check (also auto's quick step and local mode) ignores it.
 QUICK_IGNORES_GUIDANCE = (
     "heading_guidance is set but ignored by quick check (modes quick, auto and local): it applies to standard "
-    "only. With sheets, quick check dropped real sections in tests (research finding F069)."
+    "only. With sheets, quick check dropped real sections in tests."
 )
 _quick_guidance_warned = False
 
