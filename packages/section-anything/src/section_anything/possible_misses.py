@@ -96,7 +96,8 @@ def features(sections: list[dict], ext: Extraction, skip: list[dict] | None = No
     lines = ext.lines
     body = [s for s in [*sections, *(skip or [])]
             if "front_matter" not in s["flags"] and 0 <= s.get("first_line", -1) < len(lines)]
-    body.sort(key=lambda s: s["first_line"])
+    if skip:  # the dropped sections join in line order; sections given out of order are read as given otherwise
+        body.sort(key=lambda s: s["first_line"])
     starts = sorted(s["first_line"] for s in body)
     hints = hints_of(ext)
     side = side_notes(ext)
