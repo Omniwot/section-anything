@@ -602,6 +602,7 @@ async def asection(
     max_mb: float | None = None,
     max_chars: int | None = None,
     extract_timeout: float | None = None,
+    page_workers: int | None = None,
     progress: Progress | None = None,
     docling: DoclingDocument | Mapping[str, Any] | str | os.PathLike[str] | None = None,
     parallel_windows: bool = False,
@@ -621,7 +622,7 @@ async def asection(
         raise ConfigError(f"separate_footnotes must be True or False, not {separate_footnotes!r}")
     s = _settings_for(settings, api_key=api_key, base_url=base_url, provider=provider, max_usd_per_doc=max_usd,
                       prices=prices, over_budget=over_budget, max_pages=max_pages, max_mb=max_mb,
-                      max_chars=max_chars, extract_timeout_seconds=extract_timeout)
+                      max_chars=max_chars, extract_timeout_seconds=extract_timeout, page_workers=page_workers)
     override = model  # an explicit model stays with the run through a downgrade (`_next_mode`)
     mode, model = resolve_mode(mode, s, model)
     _require_price(mode, model, s)  # before the PDF is read: a refused run costs nothing
@@ -780,6 +781,11 @@ def section(
     `max_pages`, `max_chars` (characters of text) and `extract_timeout` (seconds), which are checked
     in that order and whose refusals say how to raise them, `progress` (callback(fraction, message))
     and `settings` (a `Settings` object).
+
+    `page_workers` (1 to 4, default 1) reads the pages of one PDF in that many worker processes at
+    once and joins the results into the same extraction one worker makes. It applies only to PDFs of
+    32 pages or more and only when extraction runs in a worker process (the default); each worker may
+    use up to the extraction memory limit, so raise it only with memory to spare.
 
     `parallel_windows` (default False: off) applies to `standard`, which reads a long document in
     windows of about 120,000 characters, one after another, each with the sections found before
