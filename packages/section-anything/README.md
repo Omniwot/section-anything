@@ -1091,13 +1091,28 @@ The table is release 0.1.11, run end to end from the PDFs on 13 November 2026 (o
 | Section Anything `quick` (gpt-6-luna) | 905 | **69.9** |
 | Section Anything `standard` (gpt-6-luna) | 905 | 68.0 |
 | Section Anything `free` | 905 | 61.7 |
-| Docling 2.140 (heading hierarchy on; measured October 2026) | 905 | 49.4 |
+| Docling 2.140 (heading hierarchy on; measured October 2026; newer version below) | 905 | 49.4 |
 
 On these papers `quick` is 1.9 points ahead of `standard` (95% CI +1.2 to +2.6), and `standard` is 1.9
 lower than its October run (95% CI −2.5 to −1.3). The cause is how 0.1.11 reads section titles from the
 printed line (paragraph text left in run-in titles, wrapped titles cut, ligatures, number dots; research
 finding F145). 0.1.12 fixes the first three: re-scored at no cost on the saved outputs, `standard` gains 0.83
 on these papers (95% CI +0.64 to +1.03). The scores above are 0.1.11's.
+
+**Docling 2.158 (re-checked December 2026).** Docling's heading levels have improved since the October
+run in the table. On a random sample of 100 of the 905 papers, scored the same way (one run, 13 December
+2026), Docling 2.158.0 with its heading hierarchy option on (`HeadingHierarchyOptions(enabled=True)`, what
+the CLI's `--heading-hierarchy` sets; every other option at its default; its own Markdown export scored)
+scores 57.3, against 51.2 for the saved Docling 2.140 outputs on the same papers: +6.0 (paired bootstrap
+95% CI 4.3 to 7.9; higher on 48 papers, lower on 5, by more than 0.5 points). With its default settings
+(heading hierarchy off, so every section heading comes out at one level) Docling 2.158.0 scores 42.7. On
+the same 100 papers the saved October `standard` outputs (gpt-6-luna, 21 October 2026, the run behind the
+earlier 70.0; not release 0.1.11 in the table and not the current release) score 69.4, 12.2 above Docling
+2.158.0 with the option (95% CI 8.5 to 15.6; higher on 81 papers, lower on 16). `free` and `quick` were
+not scored on this sample. The sample is not a small copy of the 905: Docling 2.140 scores 1.8 points
+higher on it than on all 905 (51.2 against 49.4) and October `standard` 0.6 lower (69.4 against 70.0), so
+these figures do not replace the table, which was not re-run. As above, only the heading tree is
+compared; Docling also does layout, tables and OCR.
 
 **`free` in 0.1.18.** 0.1.18 matches many more PDFs' bookmarks to their heading lines (with the section
 numbers set aside) and no longer takes the author and date lines under a title on page 1 as sections. On
@@ -1133,7 +1148,7 @@ On the same 905 papers with MinerU's cloud service (3.4.4, VLM; measured October
 +5.1, 95% CI 4.1 to 6.1, or +3.0, 95% CI 1.9 to 4.0, without the 154 papers where that step, run by us
 on gpt-6.1-sol, returned no parsable levels and kept MinerU's raw levels; `standard` +3.2, 95% CI 2.2 to
 4.2, but about level without those papers: +1.0, 95% CI 0.0 to 1.9),
-MinerU cloud alone 53.9, Docling 49.4.
+MinerU cloud alone 53.9, Docling 2.140 (October) 49.4.
 
 On the 1,124 READoc GitHub READMEs not used in development, `free` scores 81.4 against Docling's 75.2
 (+6.2, 95% CI 5.2 to 7.1; release 0.1.11, Docling 2.140 from October). In October, on the 1,112 of them

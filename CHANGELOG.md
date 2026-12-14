@@ -3,7 +3,7 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## Unreleased
+## 0.1.23 (2026-12-20)
 
 Interface work toward 1.0. Nothing here changes the sections found for any document: every old name, option, flag and
 environment variable works as before, and the sections, JSON and Markdown for a given input are the same as 0.1.22's.
@@ -68,6 +68,11 @@ environment variable works as before, and the sections, JSON and Markdown for a 
 - A [Stability](docs/STABILITY.md) page says what 1.0 will promise: which names, options, flags, environment
   variables and output keys are stable, which may change, and which are private, and that the sections found for a
   given document are not promised (they change as the rules improve). Both READMEs link to it.
+- The README, the package README, the website and the heading-levels notebook add a re-check of Docling: on all
+  905 held-out READoc arXiv papers (heading-tree TEDS, one run per paper, 13 to 19 December 2026), Docling 2.158.0
+  with its heading hierarchy option scores 56.0, against 49.4 for the saved Docling 2.140 outputs on the same papers
+  (+6.6, 95% CI +6.0 to +7.2), and the saved October `standard` outputs (not re-run) score 70.0 (+14.0 over Docling
+  2.158.0, 95% CI +12.9 to +15.1). The rows of the 905-paper table are unchanged and were not re-run.
 
 ## 0.1.22 (2026-12-19)
 
