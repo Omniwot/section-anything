@@ -1,4 +1,4 @@
-"""Extraction worker: ``python -m section_anything._worker PDF OUT MAX_PAGES MAX_CHARS MEMORY_MB [PAGES FIRST]``.
+"""Extraction worker: ``python -m section_anything._worker PDF OUT MAX_PAGES MAX_CHARS MEMORY_MB [PAGES FIRST TOTAL]``.
 
 Started by `section_anything.isolate`. Writes the extraction to OUT as JSON and reports progress
 and the outcome as JSON lines on its original stdout. Error messages carry only text written by
@@ -8,6 +8,9 @@ With PAGES (page runs such as ``1-8,33-40``) and FIRST (1 for the part that also
 document's characters first and reads its bookmarks, else 0) it reads only those pages, for
 `section_anything.extract.join_parts`, and writes that part's records to OUT; an error that stops
 the part is written there too, with the page it happened on, and the worker still reports done.
+TOTAL is the page count the split was made from; when pdfminer counts the pages differently the
+worker reports ``{"done": true, "mismatch": true}`` before reading any page, and the caller reads
+the PDF with one worker instead.
 """
 
 from __future__ import annotations
@@ -52,11 +55,15 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if len(args) > 5:
             data, exc, page = extract_part(Path(pdf), parse_pages(args[5]), progress, max_pages=max_pages,
-                                           max_chars=max_chars, first=args[6] == "1")
+                                           max_chars=max_chars, first=args[6] == "1",
+                                           total=int(args[7]) if len(args) > 7 else None)
             if exc is not None:
                 kind, message, _code = describe(exc, memory_mb)
                 data["error"] = {"kind": kind, "message": message, "page": page}
             Path(out).write_text(json.dumps(data, separators=(",", ":")))
+            if data.get("mismatch"):
+                emit({"done": True, "mismatch": True})
+                return 0
             if exc is not None and page == 0:
                 emit({"done": True, "early": True})
                 return 0

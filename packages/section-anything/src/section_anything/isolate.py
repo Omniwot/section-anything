@@ -309,7 +309,18 @@ def _extract_in_workers(src: Path, s: Settings, on_page: Callable[[int, int], No
     """`_extract_in_worker` with the pages split over several worker processes (`Settings.page_workers`), joined by
     `join_parts` into the extraction one worker makes. The workers share the time limit; each gets the memory
     limit. The first part also counts the whole document's characters first, so a PDF over a cap is refused as
-    before, and the other workers are stopped then."""
+    before, and the other workers are stopped then. When pdfminer counts the pages of a damaged PDF differently
+    from PDFium (whose count made the split), the workers are stopped and the PDF is read by one worker, with a
+    time limit of its own."""
+    joined = _join_in_workers(src, s, on_page, stop, parts, pages)
+    if joined is None:
+        return _extract_in_worker(src, s, on_page, stop)
+    return joined
+
+
+def _join_in_workers(src: Path, s: Settings, on_page: Callable[[int, int], None] | None,
+                     stop: threading.Event | None, parts: list[list[int]], pages: int) -> Extraction | None:
+    """`_extract_in_workers`'s own work; None when a part found the page counts differ."""
     from section_anything._worker import format_pages
 
     if not sys.executable:
@@ -330,7 +341,7 @@ def _extract_in_workers(src: Path, s: Settings, on_page: Callable[[int, int], No
         try:
             for k, part in enumerate(parts):
                 argv = [*_worker_argv(), str(src), str(outs[k]), str(s.max_pages), str(s.max_chars),
-                        str(s.extract_memory_mb), format_pages(part), "1" if k == 0 else "0"]
+                        str(s.extract_memory_mb), format_pages(part), "1" if k == 0 else "0", str(pages)]
                 proc = subprocess.Popen(  # noqa: S603 — fixed argv, no shell
                     argv, cwd=tmp, env=_worker_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
@@ -370,17 +381,22 @@ def _extract_in_workers(src: Path, s: Settings, on_page: Callable[[int, int], No
                 elif "done" in msg or "error" in msg:
                     results[k] = msg
                     ended.add(k)
+                    if msg.get("mismatch"):
+                        break  # the parts cannot add up to what one worker reads
                     if k == 0 and ("error" in msg or msg.get("early")):
                         break  # the first part failed before its first page: nothing else can be used
         finally:
-            for proc in procs:
+            for proc in procs:  # every worker is told to stop before any is waited for
                 if proc.poll() is None:
                     proc.kill()
+            for proc in procs:
                 try:
                     proc.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
+        if any(r.get("mismatch") for r in results.values()):
+            return None
         data: list[dict] = []
         if results.get(0, {}).get("early"):
             parts = parts[:1]  # its error comes before every page of every part (`join_parts`)

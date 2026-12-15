@@ -159,7 +159,8 @@ class Settings(BaseSettings):
     extract_memory_mb: int = Field(default=4096, ge=0)  # 0: no limit
     # Pages of one PDF read by this many worker processes at once (1 to 4; default 1: one worker, as before).
     # Only with isolate_extraction on, and only for PDFs of `extract.PARALLEL_MIN_PAGES` pages or more. The
-    # result is the same extraction one worker makes; each worker may use up to `extract_memory_mb`.
+    # result is the same extraction one worker makes; each worker may use up to `extract_memory_mb`. In a
+    # `section_many` batch, `extract_workers` times this is kept to at most 4 (`batch._page_workers_in_budget`).
     page_workers: int = Field(default=1, ge=1, le=4)
 
     # Outline check: in these modes, drop sections the PDF's bookmarks do not list when the

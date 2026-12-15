@@ -43,7 +43,8 @@ CLEANUP_S = 5.0
 # of a document at once), about 1.4 million uncached input tokens if all start within a minute: under the
 # 2,000,000 a minute of Claude's lowest published tier (Start), and more than that gains little but 429s.
 # `extract_workers`: each extraction worker process may use up to `extract_memory_mb` (4,096 MB by default), so
-# 4 at once can already take 16 GB, a whole laptop.
+# 4 at once can already take 16 GB, a whole laptop. The same 4 bounds `extract_workers` times `page_workers`
+# (`_page_workers_in_budget`).
 WORKERS_MAX = 16
 EXTRACT_WORKERS_MAX = 4
 
@@ -208,7 +209,9 @@ def section_many(
     Only the waiting overlaps. Extraction (the step that takes memory: a worker process per PDF) runs
     for at most `extract_workers` documents at a time (default 1, at most `EXTRACT_WORKERS_MAX`, 4;
     raise it only with memory to spare; with ``isolate_extraction=False`` it stays 1; it counts only
-    with `workers` above 1), and the rules run one document at a time, so in free mode `workers`
+    with `workers` above 1; with `page_workers` set too, at most 4 extraction worker processes run at
+    once: `page_workers` is lowered to 4 // `extract_workers`, with a warning), and the rules run one
+    document at a time, so in free mode `workers`
     gains little: the next PDF's extraction runs while the rules work on the one before. Documents
     still run one at a time, whatever `workers` says (a warning is logged once, saying why), when
     `max_usd_total` is set (each document's cap is what the documents before it left, known only once
@@ -224,7 +227,9 @@ def section_many(
     _check_workers(workers, extract_workers)
     if _plan(batch, workers):
         _windows_in_series(batch, workers)
-        return _threaded(batch, workers, _extract_limit(batch, extract_workers))
+        limit = _extract_limit(batch, extract_workers)
+        _page_workers_in_budget(batch, limit)
+        return _threaded(batch, workers, limit)
 
     def run() -> Iterator[DocumentResult]:
         for k, path in enumerate(batch.paths):
@@ -263,7 +268,9 @@ def asection_many(
     _check_workers(workers, extract_workers)
     if _plan(batch, workers):
         _windows_in_series(batch, workers)
-        return _overlapped(batch, workers, _extract_limit(batch, extract_workers))
+        limit = _extract_limit(batch, extract_workers)
+        _page_workers_in_budget(batch, limit)
+        return _overlapped(batch, workers, limit)
 
     async def run() -> AsyncIterator[DocumentResult]:
         for k, path in enumerate(batch.paths):
@@ -352,6 +359,26 @@ def _extract_limit(batch: _Batch, extract_workers: int) -> int:
     except Exception:  # noqa: BLE001 - the documents raise it themselves
         isolated = False
     return extract_workers if isolated else 1
+
+
+def _page_workers_in_budget(batch: _Batch, extract_limit: int) -> None:
+    """At most `EXTRACT_WORKERS_MAX` (4) extraction worker processes run at once in a batch: with `extract_limit`
+    documents extracted at the same time, each document's `page_workers` is lowered to `EXTRACT_WORKERS_MAX` //
+    `extract_limit` (2 with 2, 1 with 3 or 4) and a warning says so once. Called only once `_plan` has said the
+    documents overlap; one at a time, `page_workers` stays as given. A value `Settings` refuses is left for the
+    documents to refuse."""
+    if extract_limit <= 1:
+        return
+    try:
+        asked = _settings_for(batch.kwargs.get("settings"), page_workers=batch.kwargs.get("page_workers")).page_workers
+    except Exception:  # noqa: BLE001 - the documents raise it themselves
+        return
+    allowed = max(1, EXTRACT_WORKERS_MAX // extract_limit)
+    if asked > allowed:
+        logger.warning("page_workers=%d: each PDF is read by %d worker process%s, because extract_workers=%d reads "
+                       "%d PDFs at once and at most %d extraction worker processes run at a time", asked, allowed,
+                       "" if allowed == 1 else "es", extract_limit, extract_limit, EXTRACT_WORKERS_MAX)
+        batch.kwargs["page_workers"] = allowed
 
 
 def _cancel_once(task: asyncio.Future) -> None:

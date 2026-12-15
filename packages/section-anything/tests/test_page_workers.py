@@ -4,13 +4,21 @@ the ones a single worker gives."""
 from __future__ import annotations
 
 import hashlib
+import json
+import logging
+import subprocess
+import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
 
-from section_anything import Settings, section
+from section_anything import ExtractionFailed, ExtractionTimeout, Settings, isolate, section
+from section_anything.batch import _Batch, _page_workers_in_budget, section_many
+from section_anything.cli import build_parser, main
 from section_anything.errors import PdfError, PdfTooLarge
-from section_anything.extract import PARALLEL_MIN_PAGES, PartError, join_parts, page_parts
+from section_anything.extract import PARALLEL_MIN_PAGES, PartError, extract_part, join_parts, page_parts
 from section_anything.isolate import extract_pdf
 
 from conftest import BODY
@@ -221,3 +229,185 @@ def test_join_counts_pending_italic_names_only_after_the_page_that_adds_them():
 def test_a_pdf_error_from_a_part_is_the_same_error(tmp_path):
     with pytest.raises(PdfError):
         extract_pdf(b"%PDF-1.4\nnot a real pdf", settings=Settings(page_workers=4))
+
+
+# Page counts that differ, errors in a worker, limits and stops, batches and the command line
+
+
+def test_a_part_that_finds_another_page_count_stops_before_its_first_page(tmp_path):
+    pdf = long_pdf(tmp_path / "long.pdf", pages=40)
+    data, exc, page = extract_part(pdf, [1, 2, 3], first=True, total=39)  # pdfminer finds one page more
+    assert exc is None and page == 0 and data["mismatch"] and data["lines"] == []
+    data, exc, page = extract_part(pdf, [33, 40, 41], total=41)  # a page of this part is missing
+    assert exc is None and page == 0 and data["mismatch"] and data["lines"] == []
+    data, exc, page = extract_part(pdf, [1, 2], first=True, total=40)
+    assert exc is None and "mismatch" not in data and len(data["pages"]) == 2
+
+
+@pytest.mark.parametrize("counted", [39, 41])
+def test_page_counts_that_differ_are_read_by_one_worker(tmp_path, monkeypatch, counted):
+    """A split made from a page count pdfminer does not share would lose or miss pages: the PDF is read by one
+    worker instead, and the extraction is the one a single worker gives."""
+    pdf = long_pdf(tmp_path / "long.pdf", pages=40).resolve()
+    one = extract_pdf(pdf)
+    single = []
+    real = isolate._extract_in_worker
+    monkeypatch.setattr(isolate, "_extract_in_worker", lambda *a, **k: single.append(1) or real(*a, **k))
+    got = isolate._extract_in_workers(pdf, Settings(page_workers=4), None, None, page_parts(counted, 4), counted)
+    assert single == [1]
+    assert _saved(one, tmp_path, "one.json") == _saved(got, tmp_path, "got.json")
+
+
+def test_a_damaged_page_gives_the_same_error_with_four_workers(tmp_path):
+    pdf = long_pdf(tmp_path / "long.pdf", pages=40)
+    raw = pdf.read_bytes()
+    box = b"/MediaBox [0 0 612 792]"
+    at = -1
+    for _ in range(30):  # page 30's box, which a later part reads
+        at = raw.index(box, at + 1)
+    pdf.write_bytes(raw[:at] + b"/MediaBox [0 0 /a1 792]" + raw[at + len(box):])
+    with pytest.raises(ExtractionFailed) as one:
+        extract_pdf(pdf)
+    with pytest.raises(ExtractionFailed) as four:
+        extract_pdf(pdf, settings=Settings(page_workers=4))
+    assert str(one.value) == str(four.value)
+
+
+# The real worker, with made-up errors on pages 20 and 30: one worker stops on page 20 first.
+FAILING_WORKER = """
+import sys
+import section_anything.extract as e
+real = e._page_text_lines
+def lines(page, *args):
+    if page.page_number == 20:
+        raise ValueError("made up")
+    if page.page_number == 30:
+        raise KeyError("made up")
+    return real(page, *args)
+e._page_text_lines = lines
+from section_anything._worker import main
+sys.exit(main(sys.argv[1:]))
+"""
+
+
+def test_a_worker_error_is_the_first_one_worker_meets(tmp_path, monkeypatch):
+    pdf = long_pdf(tmp_path / "long.pdf", pages=40)
+    monkeypatch.setattr(isolate, "_worker_argv", lambda: [sys.executable, "-c", FAILING_WORKER])
+    with pytest.raises(ExtractionFailed, match=r"\(ValueError\)") as one:
+        extract_pdf(pdf)
+    with pytest.raises(ExtractionFailed) as four:
+        extract_pdf(pdf, settings=Settings(page_workers=4))
+    assert str(one.value) == str(four.value)
+
+
+def _spawned(monkeypatch) -> list[subprocess.Popen]:
+    spawned: list[subprocess.Popen] = []
+    real = subprocess.Popen
+
+    def popen(*args, **kwargs):
+        proc = real(*args, **kwargs)
+        spawned.append(proc)
+        return proc
+
+    monkeypatch.setattr(isolate.subprocess, "Popen", popen)
+    monkeypatch.setattr(isolate, "_worker_argv", lambda: [sys.executable, "-c", "import time; time.sleep(60)"])
+    return spawned
+
+
+def test_the_time_limit_stops_every_worker(tmp_path, monkeypatch):
+    pdf = long_pdf(tmp_path / "long.pdf", pages=40)
+    spawned = _spawned(monkeypatch)
+    t0 = time.monotonic()
+    with pytest.raises(ExtractionTimeout, match="longer than 1 s"):
+        extract_pdf(pdf, settings=Settings(page_workers=4, extract_timeout_seconds=1))
+    assert time.monotonic() - t0 < 15
+    assert len(spawned) == 4 and all(proc.poll() is not None for proc in spawned)
+
+
+def test_a_stop_kills_every_worker(tmp_path, monkeypatch):
+    pdf = long_pdf(tmp_path / "long.pdf", pages=40)
+    spawned = _spawned(monkeypatch)
+    stop = threading.Event()
+    threading.Timer(0.2, stop.set).start()
+    with pytest.raises(isolate.ExtractionStopped):
+        extract_pdf(pdf, settings=Settings(page_workers=4), stop=stop)
+    assert len(spawned) == 4 and all(proc.poll() is not None for proc in spawned)
+
+
+def test_a_crashed_worker_is_reported_as_with_one(tmp_path, monkeypatch):
+    pdf = long_pdf(tmp_path / "long.pdf", pages=40)
+    monkeypatch.setattr(isolate, "_worker_argv", lambda: [sys.executable, "-c", "raise SystemExit(9)"])
+    with pytest.raises(ExtractionFailed, match="exit code 9") as one:
+        extract_pdf(pdf)
+    with pytest.raises(ExtractionFailed) as four:
+        extract_pdf(pdf, settings=Settings(page_workers=4))
+    assert str(one.value) == str(four.value)
+
+
+def test_bytes_are_split_too(tmp_path):
+    pdf = long_pdf(tmp_path / "long.pdf")
+    one = extract_pdf(pdf)
+    four = extract_pdf(pdf.read_bytes(), settings=Settings(page_workers=4))
+    assert _saved(one, tmp_path, "one.json") == _saved(four, tmp_path, "four.json")
+
+
+@pytest.mark.parametrize(("extract_limit", "asked", "allowed"), [
+    (1, 4, 4), (2, 4, 2), (2, 2, 2), (3, 2, 1), (4, 4, 1), (4, 1, 1),
+])
+def test_a_batch_runs_at_most_four_extraction_workers(extract_limit, asked, allowed, caplog):
+    batch = _Batch(["a.pdf"], "free", None, "record", None, {"page_workers": asked})
+    with caplog.at_level(logging.WARNING, logger="section_anything.batch"):
+        _page_workers_in_budget(batch, extract_limit)
+    assert batch.kwargs["page_workers"] == allowed
+    assert extract_limit * batch.kwargs["page_workers"] <= 4 or extract_limit == 1
+    said = [r.getMessage() for r in caplog.records if r.name == "section_anything.batch"]
+    assert len(said) == (asked != allowed)
+    if said:
+        assert f"page_workers={asked}" in said[0] and f"extract_workers={extract_limit}" in said[0]
+
+
+def test_a_batch_lowers_page_workers_from_the_settings_too():
+    batch = _Batch(["a.pdf"], "free", None, "record", None, {"settings": Settings(page_workers=4)})
+    _page_workers_in_budget(batch, 2)
+    assert batch.kwargs["page_workers"] == 2
+
+
+def test_section_many_with_extract_workers_splits_each_pdf_into_fewer_parts(tmp_path, monkeypatch):
+    pdfs = [long_pdf(tmp_path / f"long{k}.pdf") for k in range(2)]
+    seen: list[tuple[int, int]] = []
+    real = isolate._extract_in_workers
+
+    def spy(src, s, on_page, stop, parts, pages):
+        seen.append((s.page_workers, len(parts)))
+        return real(src, s, on_page, stop, parts, pages)
+
+    monkeypatch.setattr(isolate, "_extract_in_workers", spy)
+    results = list(section_many(pdfs, "free", workers=2, extract_workers=2, page_workers=4))
+    assert all(r.ok for r in results)
+    assert seen == [(2, 2), (2, 2)]
+    alone = section(pdfs[0], "free").to_dict(text=False)
+    got = results[0].tree.to_dict(text=False)
+    alone.pop("seconds")
+    got.pop("seconds")
+    assert got == alone
+
+
+def test_cli_page_workers(tmp_path, monkeypatch, capsys):
+    assert build_parser().parse_args(["a.pdf", "--page-workers", "3"]).page_workers == 3
+    assert build_parser().parse_args(["a.pdf"]).page_workers is None
+    pdf = long_pdf(tmp_path / "long.pdf")
+    seen: list[int] = []
+    real = isolate._extract_in_workers
+    monkeypatch.setattr(isolate, "_extract_in_workers",
+                        lambda src, s, *rest: seen.append(s.page_workers) or real(src, s, *rest))
+    assert main([str(pdf), "--format", "json", "-q"]) == 0
+    one = capsys.readouterr().out
+    assert main([str(pdf), "--format", "json", "-q", "--page-workers", "4"]) == 0
+    four = capsys.readouterr().out
+    assert seen == [4]
+    one_tree, four_tree = json.loads(one), json.loads(four)
+    one_tree.pop("seconds")
+    four_tree.pop("seconds")
+    assert one_tree == four_tree
+    assert main([str(pdf), "--page-workers", "5"]) == 2
+    assert "page_workers" in capsys.readouterr().err

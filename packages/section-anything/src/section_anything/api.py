@@ -785,7 +785,10 @@ def section(
     `page_workers` (1 to 4, default 1) reads the pages of one PDF in that many worker processes at
     once and joins the results into the same extraction one worker makes. It applies only to PDFs of
     32 pages or more and only when extraction runs in a worker process (the default); each worker may
-    use up to the extraction memory limit, so raise it only with memory to spare.
+    use up to the extraction memory limit, so raise it only with memory to spare. The workers share
+    the extraction time limit. A damaged PDF whose pages pdfminer counts differently from PDFium is
+    read by one worker instead. In `section_many` with `extract_workers` above 1 it is lowered so that
+    at most 4 worker processes run at once (``SECTIONANY_PAGE_WORKERS`` sets it too).
 
     `parallel_windows` (default False: off) applies to `standard`, which reads a long document in
     windows of about 120,000 characters, one after another, each with the sections found before

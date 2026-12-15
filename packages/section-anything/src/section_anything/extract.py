@@ -747,10 +747,16 @@ def extract_part(
     max_pages: int | None = None,
     max_chars: int | None = None,
     first: bool = False,
+    total: int | None = None,
 ) -> tuple[dict[str, Any], BaseException | None, int]:
     """Read the pages `part` (1-based, ascending) of `path` for `join_parts`. The first part (`first`) also runs the
     PDFium character count of the whole document before anything else (as `extract` does) and reads the bookmarks
     after its pages.
+
+    `total` is the page count the split was made from (PDFium's). pdfminer can count a damaged PDF's pages
+    differently; then the parts would not add up to the pages one worker reads, so the part stops before its first
+    page with ``data["mismatch"]`` set and no error, and the caller reads the PDF with one worker instead. Every part
+    sees pages of its own missing; the first part also counts pdfminer's pages, which shows extra ones.
 
     Returns (data, error, page): `data` holds the records of the pages read, JSON-ready; `error` is the exception
     that stopped the part, or None, and `page` the page it stopped on (0: before any page). The part also stops,
@@ -773,9 +779,11 @@ def extract_part(
             _read_embedded_cmaps(pdf.rsrcmgr)
             italic_fonts = _italic_by_descriptor(pdf.rsrcmgr, _PageAdds())
             tagged = _tagged(pdf)
-            total = len(part)  # for `on_page`: pages of this part
-            if [p.page_number for p in pdf.pages] != list(part):
-                raise PdfError("PDF could not be read in parts")
+            if [p.page_number for p in pdf.pages] != list(part) or (
+                    first and total is not None and _pdfminer_page_count(pdf) != total):
+                data["mismatch"] = True
+                return data, None, 0
+            in_part = len(part)  # for `on_page`: pages of this part
             cursor = 0
             lines: list[dict[str, Any]] = data["lines"]
             for page in pdf.pages:
@@ -805,7 +813,7 @@ def extract_part(
                 data["pages"].append(_as_dict(_page(page, n, mb, len(lines) > before)))
                 page.close()
                 if on_page:
-                    on_page(n, total)
+                    on_page(n, in_part)
                 if max_chars is not None and cursor > max_chars:
                     data["stopped"] = n
                     return data, None, n
@@ -817,6 +825,13 @@ def extract_part(
     except Exception as exc:  # noqa: BLE001 — handed to the caller with the page it happened on
         return data, exc, page_no
     return data, None, 0
+
+
+def _pdfminer_page_count(pdf) -> int:
+    """How many pages pdfminer finds in an open pdfplumber PDF (all of them, also when it was opened for some)."""
+    from pdfminer.pdfpage import PDFPage
+
+    return sum(1 for _ in PDFPage.create_pages(pdf.doc))
 
 
 class PartError(Exception):
