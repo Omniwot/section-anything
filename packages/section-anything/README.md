@@ -167,6 +167,25 @@ time, each told the sections of window 1, so a long document takes less time.
   and $0.0314. These documents were also used to choose the design, so this is not a held-out
   result. Other models may differ.
 
+### Long PDFs: pages read in several worker processes (`page_workers`, off by default)
+
+Extraction reads a PDF's pages in one worker process. With `section(pdf, "free", page_workers=4)`
+(`--page-workers 4`, or `SECTIONANY_PAGE_WORKERS`; 1 to 4, default 1), a PDF of 32 pages or more is
+read by that many worker processes at once, and their results are joined into the same text, lines
+and bookmarks one worker gives, so the sections are the same. It works in every mode; only the
+extraction step changes.
+
+- Each worker can take as much memory as one worker does, so raise it only with memory to spare. The
+  workers share the extraction time limit (`--timeout`); on Linux each gets the memory limit.
+- Shorter PDFs, and extraction in this process (`isolate_extraction=False`), use one worker.
+- A damaged PDF whose pages pdfminer counts differently from PDFium is read by one worker instead.
+- In `section_many` with `extract_workers` above 1, at most 4 worker processes run at once:
+  `page_workers` is lowered to 4 // `extract_workers`, with a warning.
+- Measured on one laptop (10 cores, 16 GB), on 3 long PDFs of 466 to 493 pages, whole `free` call,
+  median of 3 runs: 4 workers took 0.39 to 0.52 of the time of one, with 1.5 to 1.6 times the peak
+  memory of the process tree. On 473 development PDFs the extraction and sections were the same as
+  with one worker. Other machines and PDFs may differ.
+
 ## Command line
 
 ```sh
@@ -230,7 +249,8 @@ for r in section_many(["a.pdf", "b.pdf", "c.pdf"], "quick", max_usd_total=2.00, 
   allow (not yet timed with a real model). Results still come in input order, and each PDF starts with its own cap and options. Only
   the waiting overlaps: reading the PDFs runs for `extract_workers` PDFs at a time
   (`--extract-workers`; at most 4; it counts only with `workers` above 1; each runs a worker process
-  that can take a lot of memory, so raise it only with memory to spare), and the rules run one PDF
+  that can take a lot of memory, so raise it only with memory to spare; with `page_workers` too, at
+  most 4 worker processes run at once), and the rules run one PDF
   at a time, so in `free` mode `workers` gains little. A PDF's result is the same as one at a time
   unless one of its calls nears its time limit: another PDF's rule work pauses the reading of its
   answer, so the call can be cut and sent again (an extra attempt, which the provider may bill) or,
@@ -784,6 +804,7 @@ Arguments win over the environment. **No `.env` file is read, and nothing is eve
 | `SECTIONANY_EXTRACT_TIMEOUT_SECONDS` / `extract_timeout=` / `--timeout` | 120 | seconds; the extraction worker is killed after this. The refusal suggests a value from the pace so far |
 | `SECTIONANY_EXTRACT_MEMORY_MB` | 4096 | worker memory limit (Linux only; 0 = none) |
 | `SECTIONANY_ISOLATE_EXTRACTION` | `true` | run extraction in a separate process |
+| `SECTIONANY_PAGE_WORKERS` / `page_workers=` / `--page-workers` | 1 | worker processes that read the pages of one PDF of 32 pages or more at once (1 to 4); same result as one (see [Long PDFs](#long-pdfs-pages-read-in-several-worker-processes-page_workers-off-by-default)) |
 | `SECTIONANY_LLM_TIMEOUT_SECONDS`, `SECTIONANY_LOCAL_TIMEOUT_SECONDS` | 300, 600 | total time per call, including streaming (cloud models, local models); a call past it is stopped and retried once like any timeout, so one call can take up to twice this |
 | `SECTIONANY_LLM_STALL_SECONDS` / `Settings(llm_stall_seconds=...)` | (none: off) | Claude models: end an attempt when no data at all (no event, no ping) has arrived for this many seconds, then retry it. Off by default because a healthy call can be quiet for a long time while the model thinks; set it only from measured quiet times (`longest_quiet_ms` in `Usage.attempt_stats`, which has each attempt's timings, waits and rate-limit headers). With it set, `section_many` runs PDFs one at a time even with `workers` above 1 |
 | `SECTIONANY_STORE_PROMPTS` | `false` | keep prompt text in call records passed to a `Usage(sink=...)` |
@@ -946,6 +967,8 @@ differently. If you run one, results are welcome in an issue.
 - Text extraction runs in a separate Python process: the text size is counted (PDFium) before
   layout analysis starts, the process is killed at the time limit, has a memory limit on Linux,
   runs in an empty temporary directory, and inherits no API keys. It returns JSON, not pickles.
+  With `page_workers` above 1, a long PDF is read by up to four such processes, each with these
+  limits; the time limit is shared.
 - Document text is treated as untrusted in every prompt; model output is validated against a
   schema and clipped (strings to 300 characters, lists to 2,000 items). In `quick`, a heading
   title the model rewrote is replaced by the printed line; in `standard`, titles the model wrote
