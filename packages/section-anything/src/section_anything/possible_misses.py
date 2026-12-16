@@ -86,13 +86,18 @@ ENTRY_EVIDENCE = {
 _LETTER = re.compile(r"[^\W\d_]")
 
 
-def features(sections: list[dict], ext: Extraction) -> list[dict[str, Any]]:
+def features(sections: list[dict], ext: Extraction, skip: list[dict] | None = None) -> list[dict[str, Any]]:
     """Heading-like lines no section starts at, each with its line, page, text and the evidence
-    `WEIGHTS` scores."""
+    `WEIGHTS` scores. `skip`: sections that were dropped because their line is known not to be a heading
+    (`pipeline.drop_running_heads`). No entry is listed on such a line or next to it, and for the evidence of every
+    other line they count as they did before they were dropped: taking them out changes no other entry."""
     if not ext.lines:
         return []
     lines = ext.lines
-    body = [s for s in sections if "front_matter" not in s["flags"] and 0 <= s.get("first_line", -1) < len(lines)]
+    body = [s for s in [*sections, *(skip or [])]
+            if "front_matter" not in s["flags"] and 0 <= s.get("first_line", -1) < len(lines)]
+    if skip:  # the dropped sections join in line order; sections given out of order are read as given otherwise
+        body.sort(key=lambda s: s["first_line"])
     starts = sorted(s["first_line"] for s in body)
     hints = hints_of(ext)
     side = side_notes(ext)
@@ -111,10 +116,10 @@ def features(sections: list[dict], ext: Extraction) -> list[dict[str, Any]]:
     in_order = all(a <= b for a, b in zip(at, at[1:], strict=False))
     # Short lines set apart from the text above them, which no candidate rule took, join the pool.
     taken = {x.i for ln, _, text in loose for x in lines[ln.i:ln.i + text.count("\n") + 1]}
-    skip = furniture | toc_of(ext).lines | side | taken
+    used = furniture | toc_of(ext).lines | side | taken
     pool = list(loose) + [
         (ln, (m.group("num").strip() if (m := NUMBERING.match(ln.text)) else ""), ln.text) for ln in lines
-        if ln.i in above and ln.i not in skip and len(ln.text.split()) <= STANDALONE_WORDS
+        if ln.i in above and ln.i not in used and len(ln.text.split()) <= STANDALONE_WORDS
         and len(_LETTER.findall(ln.text)) >= 3 and not CAPTION.match(ln.text)
     ]
     loose_lines = {ln.i for ln, _, _ in loose}
@@ -188,13 +193,14 @@ def _score(f: dict[str, float]) -> float:
 
 
 def possible_misses(sections: list[dict], ext: Extraction, unresolved: list[Entry] | None = None,
-                    model: bool = False) -> list[dict]:
+                    model: bool = False, skip: list[dict] | None = None) -> list[dict]:
     """The lines most likely to be headings the result left out, best first, then the contents
     entries not found: page (None when such an entry gives none), text, evidence and score. `model`:
-    the result came from a model mode (`MIN_SCORE_MODEL`)."""
+    the result came from a model mode (`MIN_SCORE_MODEL`). `skip`: dropped sections whose lines are
+    never listed (`features`)."""
     floor = MIN_SCORE_MODEL if model else MIN_SCORE
     out = []
-    for c in features(sections, ext):
+    for c in features(sections, ext, skip):
         sc = _score(c["f"])
         if sc >= floor:
             out.append({"page": c["page"], "text": c["text"], "evidence": [EVIDENCE[k] for k in EVIDENCE if c["f"][k]],
