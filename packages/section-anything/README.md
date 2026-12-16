@@ -181,10 +181,11 @@ extraction step changes.
 - A damaged PDF whose pages pdfminer counts differently from PDFium is read by one worker instead.
 - In `section_many` with `extract_workers` above 1, at most 4 worker processes run at once:
   `page_workers` is lowered to 4 // `extract_workers`, with a warning.
-- Measured on one laptop (10 cores, 16 GB), on 3 long PDFs of 466 to 493 pages, whole `free` call,
-  median of 3 runs: 4 workers took 0.39 to 0.52 of the time of one, with 1.5 to 1.6 times the peak
-  memory of the process tree. On 473 development PDFs the extraction and sections were the same as
-  with one worker. Other machines and PDFs may differ.
+- Measured on one laptop (Apple M4, 10 cores, 16 GB, macOS), on 3 long PDFs of 466 to 493 pages,
+  whole `free` call, median of 3 runs: 4 workers took 0.35 to 0.49 of the time of one, with about 1.6
+  times the peak memory of the process tree (1.60 to 1.63). On 3,741 development PDFs (up to 1,100
+  pages) the extraction and sections with 4 workers were the same as with one. Windows and Linux were
+  not measured; other machines and PDFs may differ.
 
 ## Command line
 

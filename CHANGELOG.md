@@ -3,7 +3,12 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## Unreleased
+## 0.1.20 (2026-12-15)
+
+One new option for long documents, off by default: `page_workers` reads the pages of one long PDF in several
+worker processes at once. With the option at its default, nothing changes: on 3,730 development PDFs the
+extraction and the sections were identical to 0.1.19's. Nothing else changed in this release. Only macOS was
+measured (see "Measured").
 
 ### Added
 
@@ -12,13 +17,47 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   worker processes at once, each taking runs of pages from across the document, and their results are joined into
   the same text, lines, italics, artifact marks and bookmarks one worker gives, so the sections are the same; errors
   and refused PDFs are reported as with one worker. Each worker can take as much memory as one; they share the
-  extraction time limit. Shorter PDFs and in-process extraction use one worker. A damaged PDF whose pages pdfminer
-  counts differently from PDFium is read by one worker instead. In `section_many`, `extract_workers` times
-  `page_workers` is kept to at most 4 worker processes (`page_workers` is lowered, with a warning). Measured on one
-  laptop (10 cores, 16 GB) on 3 long PDFs of 466 to 493 pages, whole `free` call, median of 3 runs: 4 workers took
-  0.39 to 0.52 of the time of one (for example 12.6 s to 4.9 s), with 1.5 to 1.6 times the peak memory of the
-  process tree; on 473 development PDFs the extraction and sections were the same as with one worker. With the
-  option at 1, nothing changes.
+  extraction time limit. Shorter PDFs and in-process extraction (`isolate_extraction=False`) use one worker. A
+  damaged PDF whose pages pdfminer counts differently from PDFium is read by one worker instead. In
+  `section_many`, `extract_workers` times `page_workers` is kept to at most 4 worker processes (`page_workers` is
+  lowered, with a warning). It works in every mode; only the extraction step changes. With the option at 1,
+  nothing changes.
+
+### Measured
+
+All on one laptop (Apple M4, 10 cores, 16 GB, macOS), `free` mode, no model. "Development" means PDFs that were
+used while building the library, not a held-out test.
+
+- **Same output with the option off:** 3,730 development PDFs of up to 500 pages (papers, software READMEs, RFCs,
+  reports and books) and 11 long ones of 501 to 1,100 pages read with raised limits: with `page_workers` at 1, the
+  extracted text (byte for byte) and the section tree were identical to 0.1.19's, or the PDF was refused or failed
+  with the same error in both (12 PDFs), in 3,730 of 3,730 and 11 of 11.
+- **Same output with the option on:** the same PDFs with `page_workers` 4 against 1: the same in 3,730 of 3,730 and
+  11 of 11 (867 of them long enough to be split), with the same 12 errors. With a low text limit (`max_chars`
+  100,000) on the 856 PDFs of the first set with 32 pages or more: 596 refused and 260 read, the same with 1 and 4
+  workers.
+- **Time and memory, 4 workers against 1:** 3 long PDFs of 466 to 493 pages, whole `free` call, median of 3
+  runs: 4 workers took 0.35 to 0.49 of the time of one (for example 12.8 s to 4.5 s), with 1.60 to 1.63 times the
+  peak memory of the process tree (largest 4-worker call 535 MB). On the 11 long PDFs above, one run each: 447 s
+  with one worker and 184 s with four, summed. Only these PDFs were timed; other PDFs and machines may differ, and
+  PDFs under 32 pages are not split at all.
+- Not measured: Windows and Linux (only macOS was run); the Linux memory limit with several workers; a real PDF
+  whose pages PDFium and pdfminer count differently (the fallback to one worker is tested with a forced split
+  only); Ctrl-C on the command line with several workers; `section_many` with `extract_workers` and `page_workers`
+  together beyond unit tests on made-up PDFs; `quick` and `standard` with a real model.
+
+### Known gaps
+
+- **Memory on Linux.** Each worker gets the memory limit (`SECTIONANY_EXTRACT_MEMORY_MB`) on its own, so four
+  workers may use up to four times it, and a PDF that runs out of memory with one worker can be read with four.
+  macOS sets no limit, as before.
+- **Time limit.** The workers share `extract_timeout`, so a PDF that times out with one worker can finish with
+  four. In the rare fall-back to one worker, that worker gets a time limit of its own (the whole extraction can
+  take up to about twice `extract_timeout`), and progress starts again from page 1.
+- **Error type.** A PDF with two pages broken in different ways can report a different error type with four
+  workers than with one; it fails in both.
+- **The 4-process limit is per `section_many` call.** Several threads that each call `section(page_workers=4)` can
+  start more than 4 worker processes.
 
 ## 0.1.19 (2026-12-11)
 
