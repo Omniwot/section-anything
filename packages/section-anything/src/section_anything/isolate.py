@@ -42,7 +42,7 @@ from section_anything.errors import (
     limit_hint,
     too_many_pages,
 )
-from section_anything.extract import Extraction, count_pages, extract
+from section_anything.extract import Extraction, PartError, count_pages, extract, join_parts, page_parts
 
 MB = 1024 * 1024
 # PDFium (like Acrobat) accepts the %PDF- header anywhere in the first 1024 bytes, after a BOM,
@@ -176,11 +176,15 @@ def extract_pdf(
     s = settings or Settings()
     if isinstance(path, (str, os.PathLike)):
         src = Path(path).resolve()
-        check_pdf(src, s)
+        pages = check_pdf(src, s)
+        if s.isolate_extraction and len(parts := page_parts(pages, s.page_workers)) > 1:
+            return _extract_in_workers(src, s, on_page, stop, parts, pages)
         return _extract(src, s, on_page) if stop is None else _extract(src, s, on_page, stop)
     data = _pdf_bytes(path, s)  # size and header first: a refused PDF never reaches the disk
     with _private_copy(data) as src:
-        _check_pages(src, s)
+        pages = _check_pages(src, s)
+        if s.isolate_extraction and len(parts := page_parts(pages, s.page_workers)) > 1:
+            return _extract_in_workers(src, s, on_page, stop, parts, pages)
         return _extract(src, s, on_page) if stop is None else _extract(src, s, on_page, stop)
 
 
@@ -282,15 +286,137 @@ def _extract_in_worker(src: Path, s: Settings, on_page: Callable[[int, int], Non
         if result is None:
             raise ExtractionFailed(f"extraction worker stopped without a result (exit code {proc.returncode})")
         if "error" in result:
-            kind, message = result.get("error"), str(result.get("message", ""))[:1000]
-            if kind == "too_large":
-                raise PdfTooLarge(message)
-            if kind == "pdf":
-                raise PdfError(message)
-            if kind == "memory":
-                raise ExtractionFailed(message)
-            raise ExtractionFailed(f"extraction failed ({message or kind})")
+            _raise_worker_error(result.get("error"), result.get("message", ""))
         try:
             return Extraction.load(out)
         except (OSError, ValueError, TypeError, KeyError) as exc:
+            raise ExtractionFailed(f"extraction result unreadable ({type(exc).__name__})") from None
+
+
+def _raise_worker_error(kind: object, message: object) -> None:
+    message = str(message or "")[:1000]
+    if kind == "too_large":
+        raise PdfTooLarge(message)
+    if kind == "pdf":
+        raise PdfError(message)
+    if kind == "memory":
+        raise ExtractionFailed(message)
+    raise ExtractionFailed(f"extraction failed ({message or kind})")
+
+
+def _extract_in_workers(src: Path, s: Settings, on_page: Callable[[int, int], None] | None,
+                        stop: threading.Event | None, parts: list[list[int]], pages: int) -> Extraction:
+    """`_extract_in_worker` with the pages split over several worker processes (`Settings.page_workers`), joined by
+    `join_parts` into the extraction one worker makes. The workers share the time limit; each gets the memory
+    limit. The first part also counts the whole document's characters first, so a PDF over a cap is refused as
+    before, and the other workers are stopped then. When pdfminer counts the pages of a damaged PDF differently
+    from PDFium (whose count made the split), the workers are stopped and the PDF is read by one worker, with a
+    time limit of its own."""
+    joined = _join_in_workers(src, s, on_page, stop, parts, pages)
+    if joined is None:
+        return _extract_in_worker(src, s, on_page, stop)
+    return joined
+
+
+def _join_in_workers(src: Path, s: Settings, on_page: Callable[[int, int], None] | None,
+                     stop: threading.Event | None, parts: list[list[int]], pages: int) -> Extraction | None:
+    """`_extract_in_workers`'s own work; None when a part found the page counts differ."""
+    from section_anything._worker import format_pages
+
+    if not sys.executable:
+        raise ExtractionFailed("no Python executable to run the extraction worker; set isolate_extraction=False")
+    with tempfile.TemporaryDirectory(prefix="section-anything-") as tmp:
+        outs = [Path(tmp) / f"part{k}.json" for k in range(len(parts))]
+        procs: list[subprocess.Popen[str]] = []
+        messages: queue.Queue[tuple[int, str | None]] = queue.Queue()
+
+        def pump(k: int, proc: subprocess.Popen[str]) -> None:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                messages.put((k, line))
+            messages.put((k, None))
+
+        results: dict[int, dict] = {}
+        done = 0
+        try:
+            for k, part in enumerate(parts):
+                argv = [*_worker_argv(), str(src), str(outs[k]), str(s.max_pages), str(s.max_chars),
+                        str(s.extract_memory_mb), format_pages(part), "1" if k == 0 else "0", str(pages)]
+                proc = subprocess.Popen(  # noqa: S603 — fixed argv, no shell
+                    argv, cwd=tmp, env=_worker_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+                )
+                procs.append(proc)
+                threading.Thread(target=pump, args=(k, proc), name="section-anything-extract", daemon=True).start()
+            deadline = time.monotonic() + s.extract_timeout_seconds
+            ended: set[int] = set()
+            while len(ended) < len(procs):
+                if stop is not None and stop.is_set():
+                    raise ExtractionStopped("the extraction was stopped")  # the workers are killed below
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    need = _timeout_needed(s.extract_timeout_seconds, done, pages)
+                    raise ExtractionTimeout(
+                        f"PDF extraction took longer than {s.extract_timeout_seconds:g} s and was stopped "
+                        + limit_hint("SECTIONANY_EXTRACT_TIMEOUT_SECONDS", need, flag="--timeout",
+                                     python=f"extract_timeout={need}")
+                    )
+                try:
+                    k, line = messages.get(timeout=left if stop is None else min(left, STOP_POLL_SECONDS))
+                except queue.Empty:
+                    continue
+                if line is None:
+                    ended.add(k)
+                    continue
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(msg, dict):
+                    continue
+                if "page" in msg:
+                    done += 1
+                    if on_page:
+                        on_page(done, pages)
+                elif "done" in msg or "error" in msg:
+                    results[k] = msg
+                    ended.add(k)
+                    if msg.get("mismatch"):
+                        break  # the parts cannot add up to what one worker reads
+                    if k == 0 and ("error" in msg or msg.get("early")):
+                        break  # the first part failed before its first page: nothing else can be used
+        finally:
+            for proc in procs:  # every worker is told to stop before any is waited for
+                if proc.poll() is None:
+                    proc.kill()
+            for proc in procs:
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+        if any(r.get("mismatch") for r in results.values()):
+            return None
+        data: list[dict] = []
+        if results.get(0, {}).get("early"):
+            parts = parts[:1]  # its error comes before every page of every part (`join_parts`)
+        for k in range(len(parts)):
+            result = results.get(k)
+            if result is None:
+                raise ExtractionFailed(
+                    f"extraction worker stopped without a result (exit code {procs[k].returncode})")
+            if "error" in result:
+                _raise_worker_error(result.get("error"), result.get("message", ""))
+            try:
+                data.append(json.loads(outs[k].read_text()))
+            except (OSError, ValueError) as exc:
+                raise ExtractionFailed(f"extraction result unreadable ({type(exc).__name__})") from None
+        try:
+            return join_parts(data, pages, s.max_chars)
+        except PartError as exc:
+            _raise_worker_error(exc.error.get("kind"), exc.error.get("message", ""))
+            raise  # unreachable
+        except PdfError:
+            raise
+        except (KeyError, TypeError, ValueError, IndexError) as exc:
             raise ExtractionFailed(f"extraction result unreadable ({type(exc).__name__})") from None

@@ -3,6 +3,23 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Added
+
+- **`page_workers` (`--page-workers`, `SECTIONANY_PAGE_WORKERS`), 1 by default: the pages of one long PDF read by
+  several worker processes.** With `page_workers` 2 to 4, a PDF of 32 pages or more is read by that many extraction
+  worker processes at once, each taking runs of pages from across the document, and their results are joined into
+  the same text, lines, italics, artifact marks and bookmarks one worker gives, so the sections are the same; errors
+  and refused PDFs are reported as with one worker. Each worker can take as much memory as one; they share the
+  extraction time limit. Shorter PDFs and in-process extraction use one worker. A damaged PDF whose pages pdfminer
+  counts differently from PDFium is read by one worker instead. In `section_many`, `extract_workers` times
+  `page_workers` is kept to at most 4 worker processes (`page_workers` is lowered, with a warning). Measured on one
+  laptop (10 cores, 16 GB) on 3 long PDFs of 466 to 493 pages, whole `free` call, median of 3 runs: 4 workers took
+  0.39 to 0.52 of the time of one (for example 12.6 s to 4.9 s), with 1.5 to 1.6 times the peak memory of the
+  process tree; on 473 development PDFs the extraction and sections were the same as with one worker. With the
+  option at 1, nothing changes.
+
 ## 0.1.19 (2026-12-11)
 
 `free` mode finds numbered headings set in small, italic or under-size type, and its structure step takes about

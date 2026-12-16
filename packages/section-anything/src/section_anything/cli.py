@@ -90,6 +90,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--timeout", type=float, default=None, metavar="SECONDS",
                    help=f"extraction time limit in seconds (default {defaults['extract_timeout_seconds'].default:g}); "
                         "a large PDF usually needs all four limits raised")
+    p.add_argument("--page-workers", type=int, default=None, metavar="N",
+                   help="read the pages of a PDF of 32 pages or more in N worker processes at once (1-4, default 1), "
+                        "joined into the same text one worker gives; each can take as much memory as one worker, so "
+                        "raise it only with memory to spare. With --extract-workers, at most 4 worker processes run "
+                        "at once (N is lowered, with a warning)")
     p.add_argument("-o", "--output", type=Path, default=None,
                    help="write the result to this file; in folder mode, the folder for one output per PDF")
     p.add_argument("-q", "--quiet", action="store_true", help="no summary on stderr")
@@ -182,6 +187,8 @@ def _options(args: argparse.Namespace) -> dict:
             "separate_footnotes": args.separate_footnotes}
     if args.parallel_windows:  # passed only when given, so that without it the call is exactly as before
         opts["parallel_windows"] = True
+    if args.page_workers is not None:  # the same
+        opts["page_workers"] = args.page_workers
     return opts
 
 

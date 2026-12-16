@@ -478,12 +478,13 @@ def _read_embedded_cmaps(rsrcmgr) -> None:
     rsrcmgr.get_font = get_font_reading_cmaps
 
 
-def _italic_by_descriptor(rsrcmgr) -> set[str]:
+def _italic_by_descriptor(rsrcmgr, found: set[str] | None = None) -> set[str]:
     """Names of the fonts this resource manager loads whose descriptor marks them italic: the Italic
     flag (or a slant) on a font flagged Nonsymbolic. Catches italic faces whose names say nothing
     ("AdvTT21fb76a9"); maths and symbol fonts (CMMI, CMSY) carry a slant but are flagged Symbolic.
-    The set fills as fonts are loaded."""
-    found: set[str] = set()
+    The set fills as fonts are loaded (into `found` when given)."""
+    if found is None:
+        found = set()
     get_font = rsrcmgr.get_font
 
     def get_font_noting_italics(objid, spec):
@@ -617,7 +618,7 @@ def extract(
     checked with PDFium before layout analysis starts, and the character cap again while lines
     are collected."""
     import pdfplumber
-    from pdfminer.layout import LAParams, LTChar, LTTextBox, LTTextLine
+    from pdfminer.layout import LAParams
 
     path = Path(path)
     if max_pages is not None or max_chars is not None:
@@ -639,47 +640,267 @@ def extract(
         for n, page in enumerate(pdf.pages, 1):
             mb = page.mediabox
             before = len(lines)
-            layout = _marked_layout(page) if tagged else page.layout
-            _lift_page_forms(layout)
-            _analyze(layout, laparams)
-            for box in layout:
-                if not isinstance(box, LTTextBox):
-                    continue
-                for tl in box:
-                    if not isinstance(tl, LTTextLine):
-                        continue
-                    text, words = _line_text_and_words(tl, mb[0])
-                    if not text:
-                        continue
-                    chars = [c for c in tl if isinstance(c, LTChar)]
-                    size = round(statistics.median(c.size for c in chars), 1) if chars else 0.0
-                    bold = bool(chars) and sum(_is_bold(c.fontname) for c in chars) * 2 > len(chars)
-                    italic = bool(chars) and sum(_is_italic(c.fontname, italic_fonts) for c in chars) * 2 > len(chars)
-                    kind = _line_artifact(chars) if tagged else None
-                    if kind is not None:
-                        artifacts[len(lines)] = kind
-                    lines.append(
-                        Line(
-                            i=len(lines), page=n, text=text,
-                            x0=round(tl.x0 + mb[0], 2), y0=round(tl.y0 + mb[1], 2),
-                            x1=round(tl.x1 + mb[0], 2), y1=round(tl.y1 + mb[1], 2),
-                            size=size, bold=bold, start=cursor, end=cursor + len(text), words=words,
-                            italic=italic,
-                        )
-                    )
-                    cursor += len(text) + 1  # lines are joined with "\n"
+            for tl, text, words, chars in _page_text_lines(page, mb, tagged, laparams):
+                italic = bool(chars) and sum(_is_italic(c.fontname, italic_fonts) for c in chars) * 2 > len(chars)
+                kind = _line_artifact(chars) if tagged else None
+                if kind is not None:
+                    artifacts[len(lines)] = kind
+                lines.append(_line(tl, text, words, chars, len(lines), n, mb, cursor, italic))
+                cursor += len(text) + 1  # lines are joined with "\n"
             if max_chars is not None and cursor > max_chars:
                 raise too_much_text(max_chars, chars_needed(cursor, n, total))
-            pages.append(
-                Page(
-                    n=n, width=float(page.width), height=float(page.height),
-                    origin_x=float(mb[0]), origin_y=float(mb[1]),
-                    rotation=int(page.rotation or 0), has_text=len(lines) > before,
-                )
-            )
+            pages.append(_page(page, n, mb, len(lines) > before))
             page.close()  # drop pdfplumber's per-page caches; matters at 500 pages
             if on_page:
                 on_page(n, total)
     outline, outline_cut = read_outline_cut(path, OUTLINE_MAX)
     return Extraction(pages, lines, "\n".join(ln.text for ln in lines), outline=outline, artifacts=artifacts,
                       outline_cut=outline_cut)
+
+
+def _page_text_lines(page, mb, tagged: bool, laparams):
+    """One pdfplumber page's text lines in reading order, after layout analysis: (pdfminer text line, cleaned text,
+    words, the line's characters). Lines whose cleaned text is empty are left out."""
+    from pdfminer.layout import LTChar, LTTextBox, LTTextLine
+
+    layout = _marked_layout(page) if tagged else page.layout
+    _lift_page_forms(layout)
+    _analyze(layout, laparams)
+    for box in layout:
+        if not isinstance(box, LTTextBox):
+            continue
+        for tl in box:
+            if not isinstance(tl, LTTextLine):
+                continue
+            text, words = _line_text_and_words(tl, mb[0])
+            if not text:
+                continue
+            yield tl, text, words, [c for c in tl if isinstance(c, LTChar)]
+
+
+def _line(tl, text: str, words: list[float], chars: list, i: int, n: int, mb, start: int, italic: bool) -> Line:
+    size = round(statistics.median(c.size for c in chars), 1) if chars else 0.0
+    bold = bool(chars) and sum(_is_bold(c.fontname) for c in chars) * 2 > len(chars)
+    return Line(
+        i=i, page=n, text=text,
+        x0=round(tl.x0 + mb[0], 2), y0=round(tl.y0 + mb[1], 2),
+        x1=round(tl.x1 + mb[0], 2), y1=round(tl.y1 + mb[1], 2),
+        size=size, bold=bold, start=start, end=start + len(text), words=words,
+        italic=italic,
+    )
+
+
+def _page(page, n: int, mb, has_text: bool) -> Page:
+    return Page(
+        n=n, width=float(page.width), height=float(page.height),
+        origin_x=float(mb[0]), origin_y=float(mb[1]),
+        rotation=int(page.rotation or 0), has_text=has_text,
+    )
+
+
+# Pages in parallel (`Settings.page_workers`). A document is split only when it has at least
+# PARALLEL_MIN_PAGES pages; it is cut into runs of consecutive pages (at least PARALLEL_MIN_RUN pages,
+# about four runs per worker) and the runs are dealt out to the workers in turn, so that each worker
+# gets pages from the whole document.
+PARALLEL_MIN_PAGES = 32
+PARALLEL_MIN_RUN = 8
+
+
+def page_parts(total: int, workers: int) -> list[list[int]]:
+    """The 1-based page numbers each worker reads, for a document of `total` pages. One part (all pages)
+    when `workers` is 1 or the document is short."""
+    if workers <= 1 or total < PARALLEL_MIN_PAGES:
+        return [list(range(1, total + 1))]
+    run = max(PARALLEL_MIN_RUN, math.ceil(total / (workers * 4)))
+    runs = [list(range(a, min(a + run, total + 1))) for a in range(1, total + 1, run)]
+    parts: list[list[int]] = [[] for _ in range(min(workers, len(runs)))]
+    for k, pages in enumerate(runs):
+        parts[k % len(parts)].extend(pages)
+    return parts
+
+
+def _font_key(name: Any) -> str:
+    """A font name as a string that survives JSON: the name itself, or its repr marked as such when it is not a string
+    (a damaged font descriptor)."""
+    return name if type(name) is str else "\x00" + repr(name)
+
+
+class _PageAdds(set):
+    """The set of italic font names (`_italic_by_descriptor`), also noting which names were added while the current
+    page was read. A name is added each time a page that uses the font loads it, so the names a page adds do not
+    depend on which pages were read before it in the same process."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.page: set[str] = set()
+
+    def add(self, name: Any) -> None:
+        self.page.add(_font_key(name))
+        super().add(name)
+
+
+def extract_part(
+    path: Path,
+    part: list[int],
+    on_page: Callable[[int, int], None] | None = None,
+    *,
+    max_pages: int | None = None,
+    max_chars: int | None = None,
+    first: bool = False,
+    total: int | None = None,
+) -> tuple[dict[str, Any], BaseException | None, int]:
+    """Read the pages `part` (1-based, ascending) of `path` for `join_parts`. The first part (`first`) also runs the
+    PDFium character count of the whole document before anything else (as `extract` does) and reads the bookmarks
+    after its pages.
+
+    `total` is the page count the split was made from (PDFium's). pdfminer can count a damaged PDF's pages
+    differently; then the parts would not add up to the pages one worker reads, so the part stops before its first
+    page with ``data["mismatch"]`` set and no error, and the caller reads the PDF with one worker instead. Every part
+    sees pages of its own missing; the first part also counts pdfminer's pages, which shows extra ones.
+
+    Returns (data, error, page): `data` holds the records of the pages read, JSON-ready; `error` is the exception
+    that stopped the part, or None, and `page` the page it stopped on (0: before any page). The part also stops,
+    with no error, once its own text passes `max_chars` (the joined text passes it then too), noting that page.
+    A line's italic test here sees only the italic fonts of this part's pages; `pending` keeps, for each line,
+    the counts of the font names it could not count as italic, so that `join_parts` can test them against every
+    page before the line's page, as one process reading all pages does."""
+    import pdfplumber
+    from pdfminer.layout import LAParams
+
+    path = Path(path)
+    data: dict[str, Any] = {"part": list(part), "pages": [], "lines": [], "page_lines": [], "artifacts": [],
+                            "italic_adds": [], "pending": [], "stopped": 0}
+    page_no = 0
+    try:
+        if first and (max_pages is not None or max_chars is not None):
+            count_chars(path, max_pages or 10**9, max_chars or 10**12)
+        laparams = LAParams(**LAPARAMS)
+        with pdfplumber.open(path, pages=part) as pdf:
+            _read_embedded_cmaps(pdf.rsrcmgr)
+            italic_fonts = _italic_by_descriptor(pdf.rsrcmgr, _PageAdds())
+            tagged = _tagged(pdf)
+            if [p.page_number for p in pdf.pages] != list(part) or (
+                    first and total is not None and _pdfminer_page_count(pdf) != total):
+                data["mismatch"] = True
+                return data, None, 0
+            in_part = len(part)  # for `on_page`: pages of this part
+            cursor = 0
+            lines: list[dict[str, Any]] = data["lines"]
+            for page in pdf.pages:
+                page_no = n = page.page_number
+                mb = page.mediabox
+                before = len(lines)
+                italic_fonts.page = set()
+                for tl, text, words, chars in _page_text_lines(page, mb, tagged, laparams):
+                    n_italic = 0
+                    pending: dict[str, int] = {}
+                    for c in chars:
+                        if _is_italic(c.fontname, italic_fonts):
+                            n_italic += 1
+                        else:
+                            key = _font_key(c.fontname)
+                            pending[key] = pending.get(key, 0) + 1
+                    italic = bool(chars) and n_italic * 2 > len(chars)
+                    if pending and chars and not italic:
+                        data["pending"].append([len(lines), len(chars), n_italic, sorted(pending.items())])
+                    kind = _line_artifact(chars) if tagged else None
+                    if kind is not None:
+                        data["artifacts"].append([len(lines), kind])
+                    lines.append(_as_dict(_line(tl, text, words, chars, len(lines), n, mb, cursor, italic)))
+                    cursor += len(text) + 1
+                data["italic_adds"].append(sorted(italic_fonts.page))
+                data["page_lines"].append(len(lines) - before)
+                data["pages"].append(_as_dict(_page(page, n, mb, len(lines) > before)))
+                page.close()
+                if on_page:
+                    on_page(n, in_part)
+                if max_chars is not None and cursor > max_chars:
+                    data["stopped"] = n
+                    return data, None, n
+            page_no = 0
+        if first:
+            outline, outline_cut = read_outline_cut(path, OUTLINE_MAX)
+            data["outline"] = [_as_dict(o) for o in outline]
+            data["outline_cut"] = outline_cut
+    except Exception as exc:  # noqa: BLE001 — handed to the caller with the page it happened on
+        return data, exc, page_no
+    return data, None, 0
+
+
+def _pdfminer_page_count(pdf) -> int:
+    """How many pages pdfminer finds in an open pdfplumber PDF (all of them, also when it was opened for some)."""
+    from pdfminer.pdfpage import PDFPage
+
+    return sum(1 for _ in PDFPage.create_pages(pdf.doc))
+
+
+class PartError(Exception):
+    """`join_parts` found the error one process reading all pages would have stopped on first: `error` is the
+    error record of the part that hit it (``{"kind", "message"}``)."""
+
+    def __init__(self, error: dict[str, Any]) -> None:
+        super().__init__(error.get("message", ""))
+        self.error = error
+
+
+def join_parts(parts: list[dict[str, Any]], total: int, max_chars: int | None = None) -> Extraction:
+    """Join the parts `extract_part` read into the extraction `extract` makes from all pages in one process: the same
+    lines in the same order, the same character ranges, italics and artifact marks, and the same first error.
+
+    Each part may carry ``error`` (``{"kind", "message", "page"}``, page 0 = before any page). The pages are replayed
+    in order: the text cap is checked after each page, and the first page a part stopped on with an error raises
+    `PartError` with that part's error record (errors before any page come first, the first part's before the
+    others'). Raises PdfTooLarge for the text cap with the message `extract` gives."""
+    early = [p["error"] for p in parts if p.get("error") and not p["error"].get("page")]
+    if early:
+        raise PartError(early[0])
+    by_page: dict[int, tuple[int, int]] = {}  # page -> (part, index of the page in that part)
+    for k, p in enumerate(parts):
+        for j, pg in enumerate(p["pages"]):
+            by_page[pg["n"]] = (k, j)
+    error_at = {p["error"]["page"]: p["error"] for p in parts if p.get("error")}
+    starts = []  # per part: index of each page's first line
+    for p in parts:
+        acc, s = 0, []
+        for c in p["page_lines"]:
+            s.append(acc)
+            acc += c
+        starts.append(s)
+    pending = [{row[0]: row for row in p["pending"]} for p in parts]
+    arts = [dict(p["artifacts"]) for p in parts]
+    seen: set[str] = set()
+    pages: list[Page] = []
+    lines: list[Line] = []
+    artifacts: dict[int, str] = {}
+    cursor = 0
+    for n in range(1, total + 1):
+        if n in error_at:
+            raise PartError(error_at[n])
+        if n not in by_page:
+            raise PartError({"kind": "internal", "message": "page missing from the parts"})
+        k, j = by_page[n]
+        part = parts[k]
+        seen.update(part["italic_adds"][j])
+        first = starts[k][j]
+        for x in range(first, first + part["page_lines"][j]):
+            rec = dict(part["lines"][x])
+            row = pending[k].get(x)
+            if row is not None:
+                _, n_chars, n_italic, names = row
+                n_italic += sum(cnt for name, cnt in names if name in seen)
+                rec["italic"] = n_italic * 2 > n_chars
+            kind = arts[k].get(x)
+            if kind is not None:
+                artifacts[len(lines)] = kind
+            rec["i"] = len(lines)
+            rec["start"] = cursor
+            rec["end"] = cursor + len(rec["text"])
+            lines.append(Line(**rec))
+            cursor += len(rec["text"]) + 1
+        if max_chars is not None and cursor > max_chars:
+            raise too_much_text(max_chars, chars_needed(cursor, n, total))
+        pages.append(Page(**part["pages"][j]))
+    head = parts[0]
+    outline = [OutlineItem(**o) for o in head.get("outline", [])]
+    return Extraction(pages, lines, "\n".join(ln.text for ln in lines), outline=outline, artifacts=artifacts,
+                      outline_cut=bool(head.get("outline_cut", False)))
