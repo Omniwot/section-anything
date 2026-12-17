@@ -256,6 +256,43 @@ def test_a_section_numbered_outside_the_copied_heading_keeps_its_level():
     assert ("2.1.1 Spring tasks", 3, "2.2 Monthly round") in tree
 
 
+def test_a_number_outside_the_copied_heading_alone_keeps_the_level():
+    # "2.2" in a type of its own (not the copied heading's, not larger): only its number shows that the head cannot
+    # be trusted past it, so nothing moves.
+    tree = _tree(_held((3, "2.2 Monthly round", 13.5, False, 72, 600)))
+    assert [n for n, _lv, _p in tree].count("2.1 Weekly round") == 1  # the head is gone
+    assert ("2.2 Monthly round", 2, "2 Routine checks") in tree
+    assert ("2.1.1 Spring tasks", 3, "2.2 Monthly round") in tree
+
+
+def _between(flags: list[str]) -> tuple[list[dict], Extraction]:
+    """Sections as Free leaves them: 2.1, a line set in a type of its own on page 3 (with `flags`), a dropped head
+    on page 4 that copies 2.1, and 2.1.1 under the head."""
+    ext = _ext([(2, "2 Routine checks", 16.0, True, 72, 720), (2, "2.1 Weekly round", 13.0, True, 72, 560),
+                (3, "Notes on the unit", 13.5, False, 72, 600), (4, "2.1 Weekly round", BODY, False, 72, HEAD_Y),
+                (4, "2.1.1 Spring tasks", BODY, True, 72, 730)])
+    rows = [("2", "Routine checks", 1, []), ("2.1", "Weekly round", 2, []), ("", "Notes on the unit", 2, flags),
+            ("2.1", "Weekly round", 2, []), ("2.1.1", "Spring tasks", 3, [])]
+    return [{"flags": fl, "first_line": i, "number": num, "title": title, "level": lv}
+            for i, (num, title, lv, fl) in enumerate(rows)], ext
+
+
+def test_a_line_in_between_is_put_inside_the_copied_section():
+    from section_anything.strategies.rules import reopened_levels
+
+    sections, ext = _between([])
+    assert reopened_levels(sections, ext, {3: 1}, {3}) == {2: 4}
+
+
+def test_the_title_or_front_matter_in_between_keeps_the_levels():
+    # The document's title or its front matter between the copied heading and the head: nothing is changed.
+    from section_anything.strategies.rules import reopened_levels
+
+    for flag in ("doc_title", "front_matter"):
+        sections, ext = _between([flag])
+        assert reopened_levels(sections, ext, {3: 1}, {3}) == {}
+
+
 def test_a_section_set_larger_than_the_copied_heading_keeps_its_level():
     tree = _tree(_held((3, "Valve settings", 16.0, True, 72, 600)))
     assert ("Valve settings", 1, None) in tree
