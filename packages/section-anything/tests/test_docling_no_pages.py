@@ -23,11 +23,12 @@ ROOT = {"children": [], "content_layer": "body", "name": "_root_", "label": "uns
 
 
 class Builder:
-    """A DoclingDocument's JSON without pages, built in reading order."""
+    """A DoclingDocument's JSON without pages, built in reading order. Its schema version is one whose runs carry
+    their own spaces, as the runs built here do."""
 
     def __init__(self, mimetype: str | None = None) -> None:
         self.d: dict[str, Any] = {
-            "schema_name": "DoclingDocument", "version": "1.10.0", "name": "made-up",
+            "schema_name": "DoclingDocument", "version": "1.13.0", "name": "made-up",
             "body": {**ROOT, "self_ref": "#/body", "children": []},
             "furniture": {**ROOT, "self_ref": "#/furniture", "children": [], "content_layer": "furniture"},
             "groups": [], "texts": [], "pictures": [], "tables": [], "key_value_items": [], "form_items": [],
@@ -192,13 +193,21 @@ def test_one_heading_only():
     assert tree.section_bodies() == [[LEAD], ["The shed roof needs new felt."]]
 
 
-def test_an_empty_document_is_refused_as_before():
-    with pytest.raises(section_anything.PdfError, match="no text"):
-        section_anything.section(Builder().d)
-    b = Builder()
+def test_an_empty_document_is_refused_as_before(tmp_path, capsys):
+    """No text in the body layer: the input is refused with "the Docling document has no text", as before, now as an
+    error about the input (exit 2 from the command line), never one about a PDF."""
+    for d in (Builder().d, Builder("text/html").d):
+        with pytest.raises(section_anything.ConfigError, match="^the Docling document has no text$") as got:
+            section_anything.section(d)
+        assert not isinstance(got.value, section_anything.PdfError)
+    b = Builder("text/html")
     b.group()  # a list with no items: still no text
-    with pytest.raises(section_anything.PdfError, match="no text"):
-        section_anything.section(b.d)
+    b.text("title", "Page title only", layer="furniture")  # a web page's <title>, outside the body layer
+    path = tmp_path / "made-up.json"
+    path.write_text(json.dumps(b.d), encoding="utf-8")
+    assert main([str(path)]) == 2
+    err = capsys.readouterr().err
+    assert "the Docling document has no text" in err and "PDF" not in err
 
 
 def test_headings_of_one_level_are_all_top_level_and_a_title_repeated_keeps_its_place():

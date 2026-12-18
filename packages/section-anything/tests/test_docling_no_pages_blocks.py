@@ -4,6 +4,10 @@ Each document is the smallest made-up JSON in the shape Docling 2.158's Markdown
 
 from __future__ import annotations
 
+import hashlib
+import json
+import logging
+
 import pytest
 
 import section_anything
@@ -190,6 +194,127 @@ def test_a_contents_list_does_not_take_the_headings_after_it(entries_as):
     assert tree.section_bodies()[0] == ["Contents", "1 Cleaning", "1.1 Chain", "2 Tyres", "3 Brakes"]
 
 
+# A contents list's own heading: decided by what is under the heading, never by its title alone
+
+
+def _orchard(head: str, entries: list[str], entries_as: str = "list_item") -> Builder:
+    """A title, a line of text, a heading `head` over `entries`, then the sections Planting, Pruning, Feeding."""
+    b = Builder("text/markdown")
+    b.title("Orchard Notes")
+    b.para("Notes kept through one year.")
+    b.heading(head, 1)
+    lst = b.group() if entries_as == "list_item" else "#/body"
+    for entry in entries:
+        if entries_as == "list_item":
+            b.item(entry, lst)
+        else:
+            b.para(entry, lst)
+    for part in ("Planting", "Pruning", "Feeding"):
+        b.heading(part, 1)
+        b.para(f"Notes on {part.lower()} the young trees.")
+    return b
+
+
+@pytest.mark.parametrize("head, entries, entries_as", [
+    ("Contents", ["Planting"], "list_item"),  # one entry
+    ("Contents", ["Planting:", "Pruning:", "Feeding:"], "list_item"),  # entries that end in a colon
+    ("Contents", ["Planting", "Pruning the young trees in their first three winters so that the branches grow out "
+                  "wide, strong and open to the light", "Feeding"], "list_item"),  # an entry over 16 words
+    ("Contents", ["1 Planting", "2 Pruning", "3 Feeding"], "list_item"),  # numbered entries
+    ("Table of Contents", ["Planting ........ 2", "Pruning ........ 5", "Feeding ........ 9"], "text"),
+    ("Contents¶", ["Planting", "Pruning", "Feeding"], "list_item"),  # a web heading's permalink sign
+    ("Contents:", ["Planting", "Pruning"], "text"),
+])
+def test_a_heading_over_a_list_that_names_the_document_s_headings_is_a_contents_list_s_own(head, entries, entries_as):
+    tree = section_anything.section(_orchard(head, entries, entries_as).d)
+    assert names(tree) == ["Orchard Notes", "Planting", "Pruning", "Feeding"]
+    assert tree.section_bodies()[0] == ["Notes kept through one year.", head, *entries]
+
+
+def test_contents_entries_with_leaders_name_headings_that_have_a_label_line():
+    """'Chapter 1 Planting ..... 2' names the heading 'Planting' that Docling gives under a heading 'Chapter 1'."""
+    b = Builder("text/markdown")
+    b.title("Orchard Notes")
+    b.heading("Contents", 1)
+    for n, part in enumerate(("Planting", "Pruning"), 1):
+        b.para(f"Chapter {n} {part} ..... {n * 4}")
+    for n, part in enumerate(("Planting", "Pruning"), 1):
+        b.heading(f"Chapter {n}", 1)
+        b.heading(part, 1)
+        b.para(f"Notes on {part.lower()}.")
+    tree = section_anything.section(b.d)
+    assert names(tree) == ["Orchard Notes", "Chapter 1", "Planting", "Chapter 2", "Pruning"]
+    assert tree.section_bodies()[0] == ["Contents", "Chapter 1 Planting ..... 4", "Chapter 2 Pruning ..... 8"]
+
+
+def test_contents_entries_that_are_docling_headings_stay_sections():
+    """A web page whose contents list is a run of headings without bodies: they stay sections, the contents heading
+    is no section."""
+    b = Builder("text/html")
+    b.title("Orchard Notes")
+    b.heading("Contents", 1)
+    for part in ("Planting", "Pruning"):
+        b.heading(part, 2)
+    for part in ("Planting", "Pruning"):
+        b.heading(part, 1)
+        b.para(f"Notes on {part.lower()}.")
+    tree = section_anything.section(b.d)
+    assert names(tree) == ["Orchard Notes", "Planting", "Pruning", "Planting", "Pruning"]
+    assert tree.section_bodies()[0] == ["Contents"]
+
+
+def _keep_prose() -> Builder:
+    b = Builder("text/markdown")
+    b.title("Orchard Notes")
+    b.heading("Contents", 1)
+    b.para("This box holds the notes of one whole year in the orchard, from the first Planting to the last Feeding "
+           "of the season.")
+    for part in ("Planting", "Pruning", "Feeding"):
+        b.heading(part, 1)
+        b.para(f"Notes on {part.lower()} the young trees.")
+    return b
+
+
+def _keep_subsections() -> Builder:
+    b = Builder("text/markdown")
+    b.title("Workshop")
+    b.heading("Contents", 1)
+    for part in ("Tools", "Paint"):
+        b.heading(part, 2)
+        b.para(f"Where the {part.lower()} is kept.")
+    return b
+
+
+def _keep_box_list() -> Builder:
+    return _orchard("Contents", ["twelve paper packets", "a wooden dibber", "a card of sowing dates"])
+
+
+def _keep_document_title() -> Builder:
+    b = Builder("text/markdown")
+    b.title("Contents")
+    for part in ("Tools", "Paint"):
+        b.heading(part, 1)
+        b.para(f"Where the {part.lower()} is kept.")
+    return b
+
+
+@pytest.mark.parametrize("make, expected", [
+    (_keep_prose, ["Orchard Notes", "Contents", "Planting", "Pruning", "Feeding"]),
+    (_keep_subsections, ["Workshop", "Contents", "Tools", "Paint"]),
+    (_keep_box_list, ["Orchard Notes", "Contents", "Planting", "Pruning", "Feeding"]),
+    (_keep_document_title, ["Contents", "Tools", "Paint"]),
+    (lambda: _orchard("Outline", ["Planting", "Pruning", "Feeding"]),
+     ["Orchard Notes", "Outline", "Planting", "Pruning", "Feeding"]),
+    (lambda: _orchard("In this chapter", ["Planting", "Pruning"]),
+     ["Orchard Notes", "In this chapter", "Planting", "Pruning", "Feeding"]),
+])
+def test_a_heading_named_contents_is_a_section_unless_a_contents_list_of_this_document_is_under_it(make, expected):
+    """With prose under it, with sub-sections that have bodies, with a list that names no heading of the document,
+    as the document's own title; "Outline" and "In this chapter" are ordinary headings, also over a short list."""
+    tree = section_anything.section(make().d)
+    assert names(tree) == expected
+
+
 # 4. No heading, text before the first heading
 
 
@@ -255,7 +380,7 @@ def test_a_body_paragraph_under_an_invisible_heading_is_read_and_the_heading_is_
     lst = b.group(old)
     b.item("Spare washer", lst)
     b.table([["Part", "Size"], ["Seal", "20 mm"]], old)
-    tree = section_anything.section(b.d)  # a hidden Title no longer leaves the document without text
+    tree = section_anything.section(b.d)  # a hidden Title does not leave the document without text
     assert outline(tree) == [(1, "Setup", False)]
     assert tree.section_bodies() == [["Fill the tank with clean water.", "Check the seal before each use.",
                                       "Spare washer", "Part Size Seal 20 mm"]]
@@ -291,18 +416,21 @@ def test_a_note_in_the_body_layer_is_still_placed_by_its_marker():
 # 6. Possible misses, evaluate, time
 
 
-def test_possible_misses_keep_more_entries_for_a_longer_document(monkeypatch):
+@pytest.mark.parametrize("paragraphs_n, chars, kept_n", [(40, 20_915, 3), (200, 104_695, 9)])
+def test_possible_misses_keep_more_entries_for_a_longer_document(monkeypatch, paragraphs_n, chars, kept_n):
+    """Without pages the length stands in for the pages: 20,915 characters keep the least (3) of 30 possible misses,
+    104,695 characters (about 45 pages of text) keep 9."""
     b = Builder()
     b.heading("Notes", 1)
-    for k in range(200):
+    for k in range(paragraphs_n):
         b.para(f"Paragraph {k} " + "of running text about the garden pond and its pump " * 10)
     ext = extraction_from_docling(b.d)
+    assert len(ext.text) == chars
     fake = [{"page": 1, "text": f"line {k}", "f": {**dict.fromkeys(possible_misses.EVIDENCE, 0.0), "bold": 1.0}}
             for k in range(30)]
     monkeypatch.setattr(possible_misses, "features", lambda *a, **k: fake)
     monkeypatch.setattr(possible_misses, "_score", lambda f: 0.5)
-    kept = possible_misses.possible_misses([], ext)
-    assert len(kept) == max(3, len(ext.text) // possible_misses.CHARS_PER_PAGE // possible_misses.PAGES_PER_ENTRY) > 3
+    assert len(possible_misses.possible_misses([], ext)) == kept_n
 
 
 def test_evaluate_score_matches_by_title_without_pages():
@@ -315,27 +443,20 @@ def test_evaluate_score_matches_by_title_without_pages():
         assert got["recall"] == 1.0
 
 
-def test_bookmarks_are_matched_on_their_own_line_only(monkeypatch):
-    """Without pages every section is on one internal page: a bookmark from Docling's level is compared with the
-    section on its own line, not with every section (time that grew with the square of the headings)."""
+def test_the_outline_check_drops_none_of_free_s_sections_without_pages():
+    """Free's sections of a document without pages are Docling's own headings, and so is the outline: the outline
+    check keeps every one of them, also one whose title no bookmark can match."""
     from section_anything import outline_check
 
     b = Builder()
-    for k in range(200):
-        b.heading(f"Rule {k}", 1 if k % 5 == 0 else 2)
+    for k in range(20):
+        b.heading("🫖" if k == 7 else f"Rule {k}", 1 if k % 5 == 0 else 2)
         b.para(f"Move piece {k}.")
     tree = section_anything.section(b.d)
-    assert len(tree.sections) == 200 and hints_of(tree.extraction).no_pages
-    calls = []
-    real = outline_check._similarity
-    monkeypatch.setattr(outline_check, "_similarity", lambda a, c: calls.append(1) or real(a, c))
+    assert len(tree.sections) == 20 and hints_of(tree.extraction).no_pages
     body = [s for s in tree.resolved if "front_matter" not in s["flags"]]
-    matched = outline_check.match_bookmarks(body, tree.extraction)
-    assert len(matched) == 200 and len(calls) == 200  # one comparison per bookmark: its own line's section
-    assert all(body[k]["title"] == bm.title for k, bm in matched.items())
-    # Free's sections are Docling's own headings: the outline check drops none of them, and so compares none.
-    calls.clear()
-    assert outline_check.demote_unlisted_headings(body, tree.extraction, strict=False).sections == body and not calls
+    check = outline_check.demote_unlisted_headings(body, tree.extraction, strict=False)
+    assert check.sections == body and not check.demoted and check.reason == "no pages"
 
 
 def test_a_table_cell_with_formatting_is_read_once_in_its_row():
@@ -593,7 +714,7 @@ def test_the_runs_of_an_inline_group_are_read_by_their_own_layer():
     assert tree.section_bodies() == [["Fill the kettle with cold water only."],
                                      ["Wait for the click before you pour the water."]]
     assert "old draft remark" not in tree.text
-    assert hidden
+    assert b._node(hidden)["content_layer"] == "invisible"  # the second group really is hidden: its runs are read
 
 
 def test_warnings_count_in_the_singular_and_with_a_thousands_comma():
@@ -626,7 +747,8 @@ def test_warnings_count_in_the_singular_and_with_a_thousands_comma():
         "(separate_footnotes cannot place it)"]
 
 
-@pytest.mark.parametrize("mimetype", ["text/html", WORD, "text/markdown", "text/asciidoc", None])
+@pytest.mark.parametrize("mimetype", ["text/html", "application/xhtml+xml", WORD, "text/markdown", "text/asciidoc",
+                                      None])
 def test_words_before_the_first_heading_are_counted_only_for_a_web_page(mimetype):
     """Docling's HTML reader sets the text before the first heading apart; a Word header group, an
     AsciiDoc comment or a JSON without an origin gives no such warning."""
@@ -639,7 +761,8 @@ def test_words_before_the_first_heading_are_counted_only_for_a_web_page(mimetype
     words = [w for w in tree.warnings if "before the first heading" in w]
     assert words == ([
         "7 words before the first heading are outside Docling's body layer (its HTML reader sets such text apart by "
-        "default, option infer_furniture) and are left out"] if mimetype == "text/html" else [])
+        "default, option infer_furniture) and are left out"] if mimetype in ("text/html", "application/xhtml+xml")
+        else [])
 
 
 def test_a_web_page_without_a_heading_gets_only_the_no_heading_warning():
@@ -653,6 +776,104 @@ def test_a_web_page_without_a_heading_gets_only_the_no_heading_warning():
         "no heading was found in this Docling document (as in a plain-text file, a web page without heading tags, or a "
         "Word file whose headings are bold paragraphs without heading styles): all of its text is one front-matter "
         "section"]
+
+
+# Older JSON, layers of runs, tables in runs, captions, headings that show nothing
+
+
+def _pump(version: str, head: tuple, *parts) -> dict:
+    b = Builder("text/markdown")
+    b.d["version"] = version
+    runs(b, b.heading("", 1), *head)
+    runs(b, "#/body", *parts)
+    return b.d
+
+
+def test_runs_of_a_json_older_than_schema_1_11_get_a_space_between_them():
+    """Before docling-core's schema 1.11.0 runs did not carry the spaces between them, and docling-core puts one
+    space between them when it loads such a file; from 1.11.0 the runs are joined as they are."""
+    old = section_anything.section(_pump("1.10.0", ("1 Pump", ("code", "care")), "Check the", "seal", "and the",
+                                         ("code", "pump --status"), "output each month."))
+    assert names(old) == ["1 Pump care"]
+    assert paragraphs(old) == ["Check the seal and the pump --status output each month."]
+    new = section_anything.section(_pump("1.13.0", ("1 Pump ", ("code", "care")), "Pre", "heat the ", ("code", "oven"),
+                                         "."))
+    assert names(new) == ["1 Pump care"]
+    assert paragraphs(new) == ["Preheat the oven."]  # a word split across runs stays one word
+
+
+def test_visible_runs_under_a_hidden_heading_are_read_as_a_paragraph():
+    """Each run is read by its own layer, also when the heading that holds the runs is hidden."""
+    b = Builder()
+    b.heading("Kettle", 1)
+    b.para("Fill it to the line.")
+    head = b.text("section_header", "", layer="invisible", level=1)
+    runs(b, head, "Descale the ", "kettle monthly.")
+    tree = section_anything.section(b.d)
+    assert names(tree) == ["Kettle"]
+    assert tree.section_bodies() == [["Fill it to the line.", "Descale the kettle monthly."]]
+
+
+def test_a_table_inside_a_group_of_runs_keeps_its_cells():
+    b = Builder()
+    b.heading("Shelf", 1)
+    group = runs(b, "#/body", "The jars ")
+    b.table([["Jar", "Holds"], ["Blue", "rice"]], group)
+    b.text("text", " stand in a row.", group)
+    tree = section_anything.section(b.d)
+    assert paragraphs(tree) == ["The jars Jar Holds Blue rice stand in a row."]
+    assert tree.text.count("Blue rice") == 1
+
+
+def test_a_caption_that_a_table_lists_is_read_with_its_table_once():
+    """JATS: Docling keeps a table's caption as a child of the body after the article and refers to it from the
+    table; Word and HTML keep it under the table. docling-core's text export prints it with the table, before it."""
+    b = Builder("application/xml")
+    b.title("Growing cress")
+    method = b.heading("Method", 1)
+    b.para("Keep the paper wet.", method)
+    b.table([["Day", "Height"], ["5", "2 cm"]], method)
+    results = b.heading("Results", 1)
+    b.para("The cress reached four centimetres.", results)
+    tools = b.table([["Tool", "Where"], ["Spray", "shelf"]], results)
+    b.d["tables"][0]["captions"] = [{"$ref": b.text("caption", "Table 1. Heights")}]
+    b.d["tables"][1]["captions"] = [{"$ref": b.text("caption", "Table 2. Tools", tools)}]
+    tree = section_anything.section(b.d)
+    assert tree.section_bodies()[1:] == [["Keep the paper wet.", "Table 1. Heights", "Day Height 5 2 cm"],
+                                         ["The cress reached four centimetres.", "Table 2. Tools",
+                                          "Tool Where Spray shelf"]]
+    assert tree.text.count("Table 1. Heights") == 1 and tree.text.count("Table 2. Tools") == 1
+
+
+@pytest.mark.parametrize("head", ["\u200b", "\u0301", " \u200d ", "\u2060\u200b"])
+def test_a_heading_with_no_character_that_shows_is_no_section(head):
+    b = Builder("text/markdown")
+    b.heading("Herbs", 1)
+    b.para("Basil likes sun.")
+    b.heading(head, 2)
+    b.para("Mint spreads.")
+    tree = section_anything.section(b.d)
+    assert names(tree) == ["Herbs"]
+    assert tree.section_bodies() == [["Basil likes sun.", "Mint spreads."]]
+
+
+def test_the_warnings_of_a_document_without_pages_are_logged_once(caplog):
+    """Every warning in `tree.warnings` is logged, once: no pages, no heading, notes and words left out."""
+    word = Builder(WORD)
+    word.para("Sow thinly in rows.")
+    word.text("footnote", "Rows a hand apart.", "#/furniture", layer="furniture")
+    web = Builder("text/html")
+    web.text("text", "Menu and links", layer="furniture")
+    web.heading("Trail food", 1)
+    web.para("Oats keep well.")
+    for d, kinds in ((word.d, ("no page numbers", "footnote or endnote", "no heading was found")),
+                     (web.d, ("no page numbers", "words before the first heading"))):
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            tree = section_anything.section(d)
+        logged = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+        assert len(tree.warnings) == len(kinds) and all(any(k in w for w in tree.warnings) for k in kinds)
+        assert all(logged.count(w) == 1 for w in tree.warnings) and len(logged) == len(tree.warnings)
 
 
 # 9. With pages nothing changes
@@ -741,6 +962,26 @@ PAGED_OUTLINES = {
 }
 
 
+def full_output(tree) -> str:
+    """sha256 of every output of a tree: sections with their text, pages, possible misses, warnings, both Markdowns,
+    the bodies, the chunks at two sizes and the Unstructured elements (the library's version left out)."""
+    d = tree.to_dict(text=True)
+    out = {k: d[k] for k in ("pages", "sections", "possible_misses", "warnings")}
+    out.update(markdown=tree.to_markdown(), markdown_body=tree.to_markdown(body=True), bodies=tree.section_bodies(),
+               chunks=[vars(c) for c in tree.chunks()], small_chunks=[vars(c) for c in tree.chunks(max_chars=200)],
+               unstructured=tree.to_unstructured_elements())
+    return hashlib.sha256(json.dumps(out, sort_keys=True, default=str).encode()).hexdigest()
+
+
+# `full_output` of release 0.1.21 for the same documents with pages (the 0.1.22 candidate gives the same).
+PAGED_OUTPUTS = {
+    "inline heading": "76d8afc21d5ed306b35f06bcca529ed96d87facd8f94d06e1502055971f8973c",
+    "titles": "4a5b95e5cb56b8eaf42aff6fb9a746e5dc263b7a59f7960e19ec234dadcc0e3e",
+    "contents": "a86a7883ad56a7cc10d592d5cc93b1f20a4822b584d58f2af4f0ef5a33bcddf6",
+    "label": "c1c3634a0cad2777e6b8a1475d3417c8f859d8b0c730ade98d67c85c84a1efa2",
+}
+
+
 @pytest.mark.parametrize("name, make", [("inline heading", _inline_heading_doc), ("titles", _titles_doc),
                                         ("contents", _contents_doc), ("label", _label_doc)])
 def test_with_pages_the_same_documents_come_out_as_before(name, make):
@@ -749,3 +990,4 @@ def test_with_pages_the_same_documents_come_out_as_before(name, make):
     assert [(s["level"], s["number"], s["title"], s["page_start"], list(s["flags"])) for s in tree.sections] == (
         PAGED_OUTLINES[name])
     assert not any("no heading was found" in w or "no page numbers" in w for w in tree.warnings)
+    assert full_output(tree) == PAGED_OUTPUTS[name]
