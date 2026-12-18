@@ -12,7 +12,7 @@ from __future__ import annotations
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
-__version__ = "0.1.20"
+__version__ = "0.1.21"
 
 _EXPORTS = {
     "section": "section_anything.api",
