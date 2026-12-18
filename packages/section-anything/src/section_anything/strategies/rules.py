@@ -17,7 +17,7 @@ from section_anything.outline_check import LETTER_SPACED, _ordinals, is_standard
 from section_anything.strategies.base import Context, RawSection, Strategy
 from section_anything.structure import (NUMBER_ALONE, TOC_TITLE, Anchored, furniture_of, listing_of,
                                         number_parts, outline_backbone, same_number, split_number, toc_of,
-                                        names_line, unplaced_bookmarks)
+                                        names_line, unplaced_bookmarks, unpaged_contents_heads)
 from section_anything.titles import run_in_end
 
 NUMBERING = re.compile(
@@ -1047,6 +1047,10 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
     title (`_cover_lines`); lines that go on from a paragraph in their own type (`_paragraph_line`); and numbered
     paragraphs in body type (`_numbered_paragraph`).
 
+    A Docling document without pages (`DoclingHints.no_pages`): in strict mode the candidates are exactly the lines
+    Docling labels as headings, a contents list's own heading aside (`_unpaged_candidates`); no rule adds, drops or
+    joins one.
+
     Worked out once per extraction and mode (Free's rules and its possible misses both ask); each call gets its own
     list."""
     derived = getattr(ext, "derived", None)
@@ -1055,7 +1059,22 @@ def candidates(ext: Extraction, loose: bool = False) -> list[tuple[Line, str]]:
     return list(derived("candidates_loose" if loose else "candidates", lambda e: _candidates(e, loose)))
 
 
+def _unpaged_candidates(ext: Extraction, hints: DoclingHints) -> list[tuple[Line, str]]:
+    """Strict candidates of a Docling document without pages: every line Docling labels as a heading, with its
+    numbering prefix, before any filter of the rules; only a contents list's own heading
+    (`structure.unpaged_contents_heads`) is left out."""
+    contents = unpaged_contents_heads(ext)
+    out: list[tuple[Line, str]] = []
+    for ln in ext.lines:
+        if ln.i in hints.headers and ln.i not in contents:
+            m = NUMBERING.match(ln.text)
+            out.append((ln, m.group("num").strip() if m else ""))
+    return out
+
+
 def _candidates(ext: Extraction, loose: bool) -> list[tuple[Line, str]]:
+    if not loose and (hints := hints_of(ext)) is not None and hints.no_pages:
+        return _unpaged_candidates(ext, hints)
     body = ext.body_size()
     furniture = furniture_of(ext)
     toc = toc_of(ext).lines
@@ -1286,9 +1305,13 @@ def _label_lines(ext: Extraction, skip: set[int], body: float, bump: float, side
     often in the body face, so typography alone keeps the title and loses the label; both lines
     become candidates, and _merge_wrapped joins them. A reference printed beside the label
     (`side_notes`) is passed over: the title is the line after it. A title printed under its label
-    but read before it is the label's title too (`_titles_read_first`)."""
+    but read before it is the label's title too (`_titles_read_first`). A Docling document without pages pairs
+    nothing: there a label and its title are two Docling items, and a body line is no heading's label."""
     out = {}
     lines = ext.lines
+    hints = hints_of(ext)
+    if hints is not None and hints.no_pages:
+        return out
     first = _titles_read_first(ext)
     for ln in lines[:-1]:
         if ln.i in first and ln.i not in skip and first[ln.i][0] not in skip:
@@ -1312,9 +1335,13 @@ def _titles_read_first(ext: Extraction) -> dict[int, list[int]]:
     title's lines}: the extractor's reading order can put "PUBLIC AUTHORITIES UNDER A DUTY ..." before
     "SCHEDULE 3". The title (one to three lines set under one another in one style, read just before the
     label) is set in bold or capitals, starts under the label within two and a half of its sizes and
-    overlaps it across, and the line after the label (side notes aside) is not closer under it."""
+    overlaps it across, and the line after the label (side notes aside) is not closer under it. None in a Docling
+    document without pages: its lines are read in Docling's order, and two of its items are never one heading."""
 
     def make(ext: Extraction) -> dict[int, list[int]]:
+        hints = hints_of(ext)
+        if hints is not None and hints.no_pages:
+            return {}
         lines, body = ext.lines, ext.body_size()
         side = side_notes(ext)
         skip = furniture_of(ext) | toc_of(ext).lines | side
@@ -1415,7 +1442,10 @@ def _merge_wrapped(cands: list[tuple[Line, str]], hints: DoclingHints | None = N
     gives each its own item ("Article 3" / "Objet"), which as two headings matches
     neither ("Article 3 Objet"). A bare label never takes another bare label as its title, nor continues
     an italic heading before it ("Other" / "SCHEDULE 5"). Given the extraction, a label read just after its title (`_titles_read_first`) joins it too,
-    and that title is not taken as the wrapped line of the heading read before it."""
+    and that title is not taken as the wrapped line of the heading read before it. In a Docling document without
+    pages (`DoclingHints.no_pages`), where every line is a whole Docling item, nothing is joined."""
+    if hints is not None and hints.no_pages:
+        return [(ln, num, ln.text) for ln, num in cands]
     # The title's last line -> (its label, its first line).
     read_first = {t[-1]: (lab, t[0]) for lab, t in _titles_read_first(ext).items()} if ext is not None else {}
     starts = {first for _lab, first in read_first.values()}  # a label's title read before it starts a heading of its own
@@ -2720,14 +2750,19 @@ class RulesStrategy(Strategy):
         side = side_notes(ext)
         stop = {r.start_line for r in rules} | set(by_line)
         found = {r.start_line: r for r in rules}
+        # A Docling document without pages: every heading is its own Docling item, and the rules take exactly those;
+        # no line above an outline entry is its label, and none is passed over as one.
+        hints = hints_of(ext)
+        unpaged = hints is not None and hints.no_pages
         contents = self.contents(ext).lines  # a section that starts on a contents line is dropped (`pipeline.resolve`)
         for a in backbone:
             line, number, marker = a.line, a.number, lines[a.line].text
-            if not number and a.line and a.line - 1 not in contents and split_number(ext, lines[a.line - 1]):
+            if not unpaged and not number and a.line and a.line - 1 not in contents and split_number(
+                    ext, lines[a.line - 1]):
                 # A bookmark without the number names the title line; the number sits before it.
                 line, number = a.line - 1, lines[a.line - 1].text.strip()
                 marker = f"{number} {marker}"
-            elif a.line and a.line - 1 not in by_line and (
+            elif not unpaged and a.line and a.line - 1 not in by_line and (
                     label := _label_above(found.get(a.line - 1), a, lines[a.line - 1], lines[a.line])):
                 # The entry names the title line of a heading that opens with a bare label on the line above
                 # ("Chapter 2" over "Methods", "TWO" over "INSTALLATION"): the heading starts at its label and
@@ -2752,7 +2787,7 @@ class RulesStrategy(Strategy):
             if r.start_line in covered:
                 continue
             below = entry.get(r.start_line + 1)
-            if r.start_line + 1 in covered and (below is None or not _heading_above(
+            if not unpaged and r.start_line + 1 in covered and (below is None or not _heading_above(
                     r, *below, lines[r.start_line + 1], lines[r.start_line], _page_head(ext, lines[r.start_line]))):
                 # the label, number or first line of the outline entry under it, or a stray line above it; not a
                 # numbered heading the bookmarks list themselves (`_listed_unplaced`)

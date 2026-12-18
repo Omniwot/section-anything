@@ -132,13 +132,28 @@ def _gap_limit(lines: list[Line]) -> float:
     return 2.5 * (statistics.median(gaps) if gaps else 6.0) + 4.0
 
 
+def _unpaged_heads(ext: Extraction) -> set[int]:
+    """The lines Docling labels as headings in a Docling document without pages, where nothing else ends a contents
+    list (every line is on one page, in one size of body text). Empty for every other input."""
+    hints = getattr(ext, "_derived", {}).get("docling")
+    return hints.headers if hints is not None and hints.no_pages else set()
+
+
+def _unpaged(ext: Extraction) -> bool:
+    """The lines are a Docling document's without pages (`docling_input.has_pages` False)."""
+    hints = getattr(ext, "_derived", {}).get("docling")
+    return hints is not None and hints.no_pages
+
+
 def _page_number_runs(ext: Extraction) -> list[list[int]]:
     """Runs of lines that end in a page number; a run counts when at least
-    three lines have dot leaders, or six lines end in increasing numbers."""
+    three lines have dot leaders, or six lines end in increasing numbers. Without pages a line Docling labels as a
+    heading is never an entry."""
     runs: list[list[int]] = []
     cur: list[int] = []
+    heads = _unpaged_heads(ext)
     for ln in ext.lines:
-        m = PAGE_REF.match(ln.text) if PAGE_REF_END.search(ln.text, len(ln.text) - 2) else None
+        m = PAGE_REF.match(ln.text) if PAGE_REF_END.search(ln.text, len(ln.text) - 2) and ln.i not in heads else None
         entry_like = m and len(ln.text.split()) <= 18 and re.search(r"[A-Za-z]", m.group("body"))
         if entry_like:
             cur.append(ln.i)
@@ -162,10 +177,12 @@ def _page_number_runs(ext: Extraction) -> list[list[int]]:
 def _titled_runs(ext: Extraction, gap: float) -> list[list[int]]:
     """A TOC title line plus the run of entries after it. A run that fills its page to the bottom
     goes on at the top of the next page (past the running header), as long as the entries keep
-    their style: contents pages often span several pages with the title on the first only."""
+    their style: contents pages often span several pages with the title on the first only. Without pages the run
+    ends at the first line Docling labels as a heading."""
     out = []
     lines = ext.lines
     furniture = furniture_of(ext)
+    heads = _unpaged_heads(ext)
     for ln in lines:
         if not TOC_TITLE.match(ln.text.strip()):
             continue
@@ -173,6 +190,8 @@ def _titled_runs(ext: Extraction, gap: float) -> list[list[int]]:
         first: Line | None = None
         prev = ln
         for nxt in lines[ln.i + 1 : ln.i + 2000]:
+            if nxt.i in heads:
+                break  # without pages, a line Docling labels as a heading ends the contents
             if nxt.page != prev.page:
                 if first is None or nxt.page != prev.page + 1 or prev.i in furniture:
                     break
@@ -292,9 +311,11 @@ def _open_runs(ext: Extraction, taken: set[int]) -> set[int]:
     at least `OPEN_RUN_MIN_LATER` of them again after it. The title line itself is left to the other rules (a
     README's "Table of contents" is a heading of its own). A heading's number split off its title (`split_number`:
     "1" | "Introduction") is a contents line only when its title line is one: the number of the body's first heading,
-    printed right under the list, stays with that heading."""
+    printed right under the list, stays with that heading. Without pages the list ends at the first line Docling labels
+    as a heading."""
     lines = ext.lines
     furniture = furniture_of(ext)
+    heads = _unpaged_heads(ext)
     out: set[int] = set()
     last_page: dict[str, int] = {}  # an entry key -> the last page that prints it (furniture aside)
     for ln in lines:
@@ -325,6 +346,8 @@ def _open_runs(ext: Extraction, taken: set[int]) -> set[int]:
             if x.i in furniture:
                 k += 1
                 continue
+            if x.i in heads:
+                break  # without pages, a line Docling labels as a heading ends the contents
             if tail and last_page.get(_entry_key(x.text), 0) <= x.page:
                 break
             if LIST_TITLE.match(_despaced(x.text)) or OPEN_TITLE.match(_despaced(x.text)):
@@ -776,6 +799,8 @@ def names_line(ext: Extraction, it: OutlineItem, ln: Line) -> bool:
 
 
 def _anchor_bookmarks(ext: Extraction) -> tuple[list[Anchored], list[OutlineItem]]:
+    if _unpaged(ext):
+        return _anchor_own_lines(ext)
     toc = toc_of(ext).lines | furniture_of(ext)
     index = name_index(ext)
     out: list[Anchored] = []
@@ -823,6 +848,41 @@ def _anchor_bookmarks(ext: Extraction) -> tuple[list[Anchored], list[OutlineItem
         m = NUMBER.match(title)
         num = m.group("num").strip() if m else ""
         out.append(Anchored(best.i, it.level, num, title[m.end():].strip() if m else title))
+    return out, missed
+
+
+def unpaged_contents_heads(ext: Extraction) -> set[int]:
+    """The lines of a Docling document without pages that Docling labels as headings and that are a contents list's
+    own heading: the title line of a contents list (`toc_of`), or a heading that reads as one ("Contents", "Table of
+    contents", `OPEN_TITLE`) right above another heading, when the entries of the list are headings themselves.
+    Empty for every other input."""
+    heads = _unpaged_heads(ext)
+    toc = toc_of(ext).lines if heads else set()
+    return {i for i in heads if (i in toc and TOC_TITLE.match(ext.lines[i].text.strip()))
+            or (i + 1 in heads and OPEN_TITLE.match(_despaced(ext.lines[i].text)))}
+
+
+def _anchor_own_lines(ext: Extraction) -> tuple[list[Anchored], list[OutlineItem]]:
+    """`_anchor_bookmarks` for a Docling document without pages, whose outline comes from Docling's levels: each
+    outline item is placed on its own heading line (the line at its height) and nowhere else. An item whose own line
+    is a contents or furniture line or a contents list's own heading (`unpaged_contents_heads`), or has no line, is not
+    placed."""
+    skip = toc_of(ext).lines | furniture_of(ext) | unpaged_contents_heads(ext)
+    at = {ln.y1: ln.i for ln in reversed(ext.lines)}  # a heading is a block of its own: no other line shares its height
+    out: list[Anchored] = []
+    missed: list[OutlineItem] = []
+    used: set[int] = set()
+    for it in ext.outline:
+        title = it.title
+        if not canon(title):
+            continue
+        i = at.get(it.y)
+        if i is None or i in skip or i in used:
+            missed.append(it)
+            continue
+        used.add(i)
+        m = NUMBER.match(title)
+        out.append(Anchored(i, it.level, m.group("num").strip() if m else "", title[m.end():].strip() if m else title))
     return out, missed
 
 
@@ -889,6 +949,8 @@ def outline_backbone(ext: Extraction) -> tuple[list[Anchored], str]:
         ("bookmarks", anchor_bookmarks(ext) if ext.outline else [], len(ext.outline)),
         ("toc", anchor_toc(ext), len(toc_of(ext).entries)),
     ):
+        if source == "toc" and _unpaged(ext):
+            continue  # without pages a printed contents list is text: its entries make no sections
         if total and len(items) >= 3 and len(items) >= 0.6 * total:
             return items, source
     return [], ""

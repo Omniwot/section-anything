@@ -70,11 +70,21 @@ def _snap(ext: Extraction, start: int) -> int:
     return ext.lines[li].start if start - ext.lines[li].start <= 6 else start
 
 
+def _unpaged_heads(ext: Extraction) -> set[int] | None:
+    """The lines Docling labels as headings in a Docling document without pages; None for every other input."""
+    hints = getattr(ext, "_derived", {}).get("docling")
+    return hints.headers if hints is not None and hints.no_pages else None
+
+
 def _candidates(r: RawSection, ext: Extraction, loc: Locator, toc: Toc) -> list[tuple[int, list[str]]]:
-    """Possible start offsets for one proposal, best first, with their flags."""
+    """Possible start offsets for one proposal, best first, with their flags. In a Docling document without pages a
+    proposal that starts on a line Docling labels as a heading is placed on that line, and only there."""
     lines = ext.lines
     hint_line = r.start_line if r.start_line is not None and 0 <= r.start_line < len(lines) else None
     hint = lines[hint_line].start if hint_line is not None else None
+    heads = _unpaged_heads(ext)
+    if heads is not None and hint_line is not None and hint_line in heads:
+        return [(hint, [])]
     out: list[tuple[int, list[str]]] = []
     if r.start_marker:
         window = None
@@ -99,8 +109,11 @@ def _candidates(r: RawSection, ext: Extraction, loc: Locator, toc: Toc) -> list[
 
 
 def _assign(raw: list[RawSection], ext: Extraction, loc: Locator, toc: Toc) -> tuple[list, dict]:
-    """Give each proposal one start offset no other proposal holds."""
+    """Give each proposal one start offset no other proposal holds. A claimed offset blocks the offsets within 3
+    characters of it; in a Docling document without pages only those on its own line (a heading of one or two
+    characters must not block the heading on the next line)."""
     cands = [_candidates(r, ext, loc, toc) for r in raw]
+    unpaged = _unpaged_heads(ext) is not None
     dropped = {"toc": 0, "duplicate": 0, "unanchored": 0}
     claimed: list[int] = []
     # Offsets within 3 of a claimed one, while every claimed offset is an int: then "more than 3 from every claimed
@@ -111,6 +124,8 @@ def _assign(raw: list[RawSection], ext: Extraction, loc: Locator, toc: Toc) -> t
     def unclaimed(s: int) -> bool:
         if ints and type(s) is int:
             return s not in blocked
+        if unpaged:
+            return all(abs(s - c) > 3 or _line_at(ext, s) != _line_at(ext, c) for c in claimed)
         return all(abs(s - c) > 3 for c in claimed)
 
     placed = []
@@ -127,7 +142,10 @@ def _assign(raw: list[RawSection], ext: Extraction, loc: Locator, toc: Toc) -> t
             dropped["duplicate"] += 1
             continue
         claimed.append(pick[0])
-        if type(pick[0]) is int:
+        if type(pick[0]) is int and unpaged:
+            own = ext.lines[_line_at(ext, pick[0])]  # without pages: the offsets near it on its own line only
+            blocked.update(range(max(pick[0] - 3, own.start), min(pick[0] + 3, own.end) + 1))
+        elif type(pick[0]) is int:
             blocked.update(range(pick[0] - 3, pick[0] + 4))
         else:
             ints = False
@@ -143,8 +161,17 @@ def resolve(raw: list[RawSection], ext: Extraction, loc: Locator, toc: Toc | Non
     toc = toc if toc is not None else toc_of(ext)
     deduped, dropped = _assign(raw, ext, loc, toc)
 
-    if deduped and deduped[0][0] >= FRONT_MATTER_MIN_CHARS and text[: deduped[0][0]].strip():
-        top = min(r.level for _, r, _ in deduped)
+    from section_anything.docling_input import has_pages
+
+    if has_pages(ext):
+        if deduped and deduped[0][0] >= FRONT_MATTER_MIN_CHARS and text[: deduped[0][0]].strip():
+            top = min(r.level for _, r, _ in deduped)
+            front = RawSection(title="Front matter", level=top, title_from_text=False, start_line=0)
+            deduped.insert(0, (0, front, ["front_matter"]))
+    elif text[: deduped[0][0] if deduped else len(text)].strip():
+        # A Docling document without pages: its text is Docling's body layer only, so any text before the first
+        # heading is the document's own and is front matter, however short; with no heading at all, the whole text.
+        top = min((r.level for _, r, _ in deduped), default=1)
         front = RawSection(title="Front matter", level=top, title_from_text=False, start_line=0)
         deduped.insert(0, (0, front, ["front_matter"]))
 

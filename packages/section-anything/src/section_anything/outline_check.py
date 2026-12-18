@@ -141,18 +141,29 @@ def match_bookmarks(body: list[dict], ext: Extraction) -> dict[int, OutlineItem]
         if ln is not None:
             v |= _variants(ln.text)
         variants.append(v)
+    from section_anything.docling_input import has_pages
+
+    paged = has_pages(ext)
     by_page: dict[int, list[int]] = {}
     for k, sec in enumerate(body):
-        by_page.setdefault(int(sec.get("page_start") or 0), []).append(k)
+        if paged:
+            by_page.setdefault(int(sec.get("page_start") or 0), []).append(k)
+        elif (ln := _first_line(sec, ext)) is not None:
+            # Without pages every section is on the one internal page, and each bookmark comes from Docling's level of
+            # one heading line, at that line's height: a bookmark looks first at the section on its own line
+            # (comparing it with every section made the time grow with the square of the headings).
+            by_page.setdefault(ln.y1, []).append(k)
 
     claimed: dict[int, OutlineItem] = {}
+    everyone = range(len(body))
     for bm in ext.outline:
         want = _variants(bm.title)
         if not want:
             continue
-        for page in (bm.page, bm.page + 1):
+        # Without pages: the section on the bookmark's own line first, then (no match there) every section.
+        for page in ((bm.page, bm.page + 1) if paged else (bm.y, None)):
             best: tuple[float, float, int] | None = None
-            for k in by_page.get(page, []):
+            for k in (by_page.get(page, []) if page is not None else everyone):
                 if k in claimed:
                     continue
                 score = _similarity(variants[k], want)
@@ -282,9 +293,15 @@ def rebound(sections: list[dict], ext: Extraction) -> list[dict]:
 def demote_unlisted_headings(sections: list[dict], ext: Extraction, *, strict: bool = True) -> OutlineCheck:
     """Drop sections whose titles match no bookmark, when the PDF outline looks complete.
     ``strict`` adds the section-share and shared-style checks (see the module docstring).
-    Returns the sections to keep (re-bounded) and what was dropped; ``sections`` is not changed."""
+    Returns the sections to keep (re-bounded) and what was dropped; ``sections`` is not changed. Free's sections of a
+    Docling document without pages are never dropped: they are Docling's own headings, and so is the outline."""
+    from section_anything.docling_input import has_pages
+
     body = [s for s in sections if "front_matter" not in (s.get("flags") or [])]
     result = OutlineCheck(sections=sections, headings=len(body))
+    if not strict and not has_pages(ext):
+        result.reason = "no pages"
+        return result
     bookmarks = [bm for bm in ext.outline if _variants(bm.title)]
     if not bookmarks:
         result.reason = "no outline"
