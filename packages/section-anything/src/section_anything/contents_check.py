@@ -222,7 +222,12 @@ def _find(ext: Extraction, entry: Entry, pages: list[int], lo: int, hi: int, ski
 
 
 def _page_offset(ext: Extraction, found: list[Entry]) -> int | None:
-    """Physical page minus printed page, from the contents entries already found."""
+    """Physical page minus printed page, from the contents entries already found. None for a Docling
+    document without pages: its printed page numbers point at no page of it."""
+    from section_anything.docling_input import has_pages
+
+    if not has_pages(ext):
+        return None
     diffs = [ext.lines[e.line].page - int(e.page_label) for e in found
              if e.line is not None and e.page_label and e.page_label.isdigit()]
     return round(statistics.median(diffs)) if len(diffs) >= 2 else None

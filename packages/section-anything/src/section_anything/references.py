@@ -1570,9 +1570,11 @@ def tree_references(tree: Any, review: Review | None = None) -> list[Reference]:
     ext = tree.extraction
     if ext is None or len(tree.resolved) != len(tree.sections):
         return find_references(sections, review=review)
+    from section_anything.docling_input import has_pages
     from section_anything.export import heading_lines
     from section_anything.structure import furniture_of, listing_of, toc_of
 
+    paged = has_pages(ext)  # a Docling document without pages: each reference's page is None
     unread = furniture_of(ext) | toc_of(ext).lines | listing_of(ext)
     listed = toc_of(ext).lines | listing_of(ext)
     lines = ext.lines
@@ -1595,7 +1597,7 @@ def tree_references(tree: Any, review: Review | None = None) -> list[Reference]:
         if "front_matter" not in sec["flags"] and seg:
             seg = seg[max(heading_lines(seg, heading_text(sec)), 0):]
         seg = _rows(seg)
-        keep.append([(ln.start - sec["start"], ln.end - sec["start"], ln.page) for ln in seg])
+        keep.append([(ln.start - sec["start"], ln.end - sec["start"], ln.page if paged else None) for ln in seg])
     heads: Counter[str] = Counter()
     for i in furniture_of(ext):
         heads[" ".join(lines[i].text.split())] += 1

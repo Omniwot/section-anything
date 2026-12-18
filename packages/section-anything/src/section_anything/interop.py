@@ -12,6 +12,11 @@ text that refers to it (they are in the sections' `footnotes`).
 Boxes are in PDF points from the page's corner, as each format expects: Unstructured's
 ``PixelSpace`` (origin top-left, the system its own fast PDF strategy uses), Docling's
 ``CoordOrigin.BOTTOMLEFT`` (as Docling's PDF pipeline stores them).
+
+A tree from a Docling document without pages (made from Word, HTML, Markdown, ...) exports no page
+and no box: Unstructured elements without ``page_number`` and ``coordinates`` (``filetype`` is the
+source's type when Docling recorded it, else left out), Docling items without provenance and a
+document without pages.
 """
 
 from __future__ import annotations
@@ -56,15 +61,28 @@ def _depth(sec: dict) -> int:
     return 0 if "doc_title" in sec["flags"] else max(0, int(sec["level"] or 1) - 1)
 
 
+def _source_type(tree: SectionTree) -> str | None:
+    """The file type to export: a PDF's, or for a Docling document without pages its source's type when Docling
+    recorded one (else None)."""
+    if tree._paged():
+        return PDF_MIME
+    from section_anything.docling_input import hints_of
+
+    hints = hints_of(tree.extraction) if tree.extraction is not None else None
+    return hints.mimetype if hints is not None else None
+
+
 def unstructured_elements(tree: SectionTree, filename: PathLike | None = None) -> list[dict[str, Any]]:
     """See `SectionTree.to_unstructured_elements`."""
     ext = tree.extraction
-    pages = {p.n: p for p in ext.pages} if ext is not None else {}
+    paged = tree._paged()
+    pages = {p.n: p for p in ext.pages} if ext is not None and paged else {}
+    filetype = _source_type(tree)
     directory, name = os.path.split(os.fspath(filename)) if filename is not None else ("", "")
     elements: list[dict[str, Any]] = []
     on_page: Counter[int] = Counter()
 
-    def add(kind: str, text: str, page: int, lines: list[Any], parent_id: str | None,
+    def add(kind: str, text: str, page: int | None, lines: list[Any], parent_id: str | None,
             depth: int | None = None) -> str:
         meta: dict[str, Any] = {}
         if depth is not None:
@@ -80,8 +98,10 @@ def unstructured_elements(tree: SectionTree, filename: PathLike | None = None) -
             meta["file_directory"] = directory
         if name:
             meta["filename"] = name
-        meta["filetype"] = PDF_MIME
-        meta["page_number"] = page
+        if filetype is not None:
+            meta["filetype"] = filetype
+        if page is not None:
+            meta["page_number"] = page
         if parent_id is not None:
             meta["parent_id"] = parent_id
         # Unstructured's own deterministic id (`Element.id_to_hash`): filename, text, page and the
@@ -97,10 +117,11 @@ def unstructured_elements(tree: SectionTree, filename: PathLike | None = None) -
         own: str | None = None  # this section's Title
         if "front_matter" not in sec["flags"]:
             parent = sec.get("parent")
-            own = title_ids[k] = add("Title", heading_text(sec), head[0].page if head else int(sec["page_start"]), head,
+            page = head[0].page if head else sec.get("page_start")
+            own = title_ids[k] = add("Title", heading_text(sec), int(page) if paged and page is not None else None, head,
                                      title_ids.get(parent) if parent is not None else None, _depth(sec))
         for para in paras:
-            add("NarrativeText", para.text, para.lines[0].page, para.lines, own)
+            add("NarrativeText", para.text, para.lines[0].page if paged else None, para.lines, own)
     return elements
 
 
@@ -129,10 +150,11 @@ def docling_document(tree: SectionTree, filename: PathLike | None = None) -> Doc
         raise ConfigError(DOCLING_EXTRA) from None
 
     ext = tree.extraction
-    pages = {p.n: p for p in ext.pages} if ext is not None else {}
+    pages = {p.n: p for p in ext.pages} if ext is not None and tree._paged() else {}
     doc = DoclingDocument(name=Path(os.fspath(filename)).stem if filename is not None else "document")
-    if filename is not None and os.path.isfile(filename):
-        doc.origin = DocumentOrigin(mimetype=PDF_MIME, filename=Path(os.fspath(filename)).name,
+    filetype = _source_type(tree)
+    if filename is not None and os.path.isfile(filename) and filetype is not None:
+        doc.origin = DocumentOrigin(mimetype=filetype, filename=Path(os.fspath(filename)).name,
                                     binary_hash=_file_hash(filename))
     for pg in pages.values():
         doc.add_page(page_no=pg.n, size=Size(width=pg.width, height=pg.height))

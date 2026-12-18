@@ -331,12 +331,23 @@ section-anything scanned.json                        # the Docling document itse
   text in Docling's boxes, `section` raises `ConfigError`. A Docling run on some of the pages gives
   hints for those pages only.
 - **A Docling document as the input** (`section(doc)`): for a Docling document made from a PDF or
-  from scanned pages. A Docling document without page information (one that Docling made from a
-  Word, HTML or Markdown file) is not supported yet: it is refused with "the Docling document has
-  no text". Docling gives no font sizes, so heading levels come from Docling's own levels when they
-  differ (its heading-hierarchy stage), and otherwise from the height of each heading's box.
-  `tree.text` puts Docling's page headers first and its page footers last on each page. The page
-  and character caps apply; the file-size cap and the extraction worker do not, as no PDF is read.
+  from scanned pages. Docling gives no font sizes, so heading levels come from Docling's own levels
+  when they differ (its heading-hierarchy stage), and otherwise from the height of each heading's
+  box. `tree.text` puts Docling's page headers first and its page footers last on each page. The
+  page and character caps apply; the file-size cap and the extraction worker do not, as no PDF is
+  read.
+- **A Docling document without pages** (one that Docling made from a Word, HTML, Markdown or
+  plain-text file, whose items carry no page numbers) works too. Its text is read in Docling's
+  order, and heading levels come from Docling's levels. Nothing about pages is made up: `tree.pages`
+  is 0; `page_start`, `page_end` and `heading_bbox` of each section, the page fields of each chunk,
+  and the `page` of each reference, note and possible miss are None; the Unstructured export has no
+  `page_number` or `coordinates`, and `to_docling_document()` has no provenance; `tree.warnings`
+  says so. The running header and footer rules need pages and are off: only what Docling itself
+  marks as a page header or footer, or puts outside its body layer (Word headers and footers,
+  comments, notes, hidden text, an HTML page's title), is left out of the text. Tested on small
+  documents built by hand and on a few small Word, HTML and Markdown files converted with Docling
+  2.158, not on a collection of real documents. As hints for a PDF (`docling=`), such a document
+  gives no hints.
   With `auto`, Docling's levels are not counted as outline evidence for its own headings, so Free's
   confidence rests on numbering, style and heading names.
 - `docling=` belongs to one PDF: `section_many` and folder mode refuse it. The MCP server does not

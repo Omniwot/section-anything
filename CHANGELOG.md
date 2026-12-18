@@ -3,6 +3,28 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Added
+
+- **A Docling document without pages works as the input.** A Docling document that Docling made from a Word, HTML,
+  Markdown or plain-text file has no page numbers on its items, and `section(doc)` refused it with "the Docling
+  document has no text". It is now read in Docling's order, with heading levels from Docling's levels. Nothing
+  about pages is made up: `tree.pages` is 0; each section's `page_start`, `page_end` and `heading_bbox`, each
+  chunk's page fields, and the `page` of each reference, note and possible miss are None; the Unstructured export
+  has no `page_number` or `coordinates`, and `to_docling_document()` has no provenance; `tree.warnings` says so.
+  The running header and footer rules need pages and are off for such a document: only what Docling itself marks
+  as a page header or footer, or puts outside its body layer (Word headers and footers, comments, notes, hidden
+  text, an HTML page's title), is left out of the text. `Section.page_start` and `page_end` and `Footnote.page`
+  are now typed `int | None`. A Docling document with page numbers gives the same output as before. Tested on small
+  documents built by hand and on a few small Word, HTML and Markdown files converted with Docling 2.158, not on a
+  collection of real documents.
+
+### Documentation
+
+- The package README and the `docling_input` module no longer say that a Docling document without page
+  information is refused (see "Added").
+
 ## 0.1.21 (2026-12-18)
 
 `free` mode (no model) only. A running head printed on a single page is no longer taken for a section of its own,

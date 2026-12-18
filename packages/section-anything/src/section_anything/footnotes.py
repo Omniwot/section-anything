@@ -23,6 +23,9 @@ a rule other than the margin rule drops.
 The option goes by Docling's labels alone. A note that Docling did not label ``footnote`` stays in
 the text. Text that Docling wrongly labels ``footnote`` (body text, a definition, a licence line) is
 taken out of the text all the same and listed as a note.
+
+A Docling document without pages (one made from Word, HTML or Markdown) is one run of text: a
+note's marker is looked for in the whole of it, and each note's `page` is None.
 """
 
 from __future__ import annotations
@@ -41,7 +44,7 @@ class Footnote(TypedDict):
     """A note set apart from the text (`separate_footnotes=True`)."""
 
     text: str  # the note's text exactly as extracted (one page's part of a note that runs onto the next)
-    page: int  # 1-based page it is printed on
+    page: int | None  # 1-based page it is printed on; None for a Docling document without pages
     marker: str  # its marker as printed at its start ("12", "( 3 )", "*"), or "" when it has none
     found_by: str  # "marker": put where its marker is in the text; "position": where Docling put the note
 
@@ -175,6 +178,7 @@ def separate(ext: Any, resolved: list[dict], furniture: set[int], text_furniture
 
     hints = hints_of(ext)
     note_item = dict(hints.notes) if hints is not None and hints.lines_from_docling else {}
+    paged = hints is None or not hints.no_pages  # without pages a marker is looked for in the whole text
     skip = set(note_item)
     parts = section_parts(ext, resolved, furniture | skip)  # the lines a note can be placed by
     same = text_furniture is None or text_furniture == furniture
@@ -265,7 +269,7 @@ def separate(ext: Any, resolved: list[dict], furniture: set[int], text_furniture
                 place = by_position(i)
             first[item] = (place, how)
         k, off = place
-        out.notes[k].append({"text": ln.text, "page": ln.page, "marker": marker.printed if marker else "", "found_by": how})
+        out.notes[k].append({"text": ln.text, "page": ln.page if paged else None, "marker": marker.printed if marker else "", "found_by": how})
         out.offsets[k].append(off)
         prev_note = i
     for k in range(len(resolved)):  # in the order of the places they are referred to
@@ -290,8 +294,11 @@ def _repeated_text(ext: Any) -> set[str]:
 def _non_margin_furniture(ext: Any, lines: set[int]) -> set[int]:
     """Of `lines`, those that the furniture rules other than the margin rule drop: a shape repeated (digits
     masked) at about the same height on many pages, the same text on three pages in a row, the page-number
-    shape, or a running head in the margin zone (`structure._furniture`)."""
-    if not lines:
+    shape, or a running head in the margin zone (`structure._furniture`). None for a Docling document without
+    pages, where those rules are off."""
+    from section_anything.docling_input import has_pages
+
+    if not lines or not has_pages(ext):
         return set()
     from section_anything.structure import _zone_heads
 
