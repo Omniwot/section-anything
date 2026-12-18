@@ -324,12 +324,18 @@ def test_bookmarks_are_matched_on_their_own_line_only(monkeypatch):
     for k in range(200):
         b.heading(f"Rule {k}", 1 if k % 5 == 0 else 2)
         b.para(f"Move piece {k}.")
+    tree = section_anything.section(b.d)
+    assert len(tree.sections) == 200 and hints_of(tree.extraction).no_pages
     calls = []
     real = outline_check._similarity
     monkeypatch.setattr(outline_check, "_similarity", lambda a, c: calls.append(1) or real(a, c))
-    tree = section_anything.section(b.d)
-    assert len(tree.sections) == 200 and len(calls) <= 2 * 200 * 3
-    assert hints_of(tree.extraction).no_pages
+    body = [s for s in tree.resolved if "front_matter" not in s["flags"]]
+    matched = outline_check.match_bookmarks(body, tree.extraction)
+    assert len(matched) == 200 and len(calls) == 200  # one comparison per bookmark: its own line's section
+    assert all(body[k]["title"] == bm.title for k, bm in matched.items())
+    # Free's sections are Docling's own headings: the outline check drops none of them, and so compares none.
+    calls.clear()
+    assert outline_check.demote_unlisted_headings(body, tree.extraction, strict=False).sections == body and not calls
 
 
 def test_a_table_cell_with_formatting_is_read_once_in_its_row():
