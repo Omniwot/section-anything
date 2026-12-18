@@ -3,7 +3,14 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## Unreleased
+## 0.1.21 (2026-12-18)
+
+`free` mode (no model) only. A running head printed on a single page is no longer taken for a section of its own,
+and the sections it held go back to the section it repeats. Documents without such a head are not changed. On 54
+long public PDFs not used in development, 8 changed; two readers judged every changed reading better and none
+worse, but the test could not show that the new parents are right, and some stay wrong as before (see "Measured"
+and "Known gaps"). `quick`, `standard` and `auto` were not run on this code with a real model; they read `free`'s
+result, so they can change too.
 
 ### Changed
 
@@ -18,6 +25,82 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   or is the title or the front matter. The repeated section is the latest one before the head with the same words;
   when the head is not set plainer than that one, nothing changes for it. Documents without such a head are not
   changed.
+
+### Measured
+
+"Development" means the rule was built or checked on those documents; "unseen" means the documents were drawn
+after the code was fixed and read once, with the pass rule written and hashed before the run. All in `free` mode,
+no model.
+
+- **Unseen, long PDFs:** 54 public PDFs of 100 to 1,500 pages (24 without bookmarks, 30 with three or more), checked
+  against every earlier set, and the 30 with bookmarks read again with the bookmarks removed: 84 readings, 0
+  errors. 11 readings changed, from 8 PDFs; the other 73 were the same as 0.1.19's. Two readers, who were not told
+  which version was which, read every change:
+  - section starts removed: 160, of which 0 were judged a real (or borderline) section start;
+  - changed readings: 11 judged better, 0 the same, 0 worse;
+  - sections given a new parent: 108, all decided by the readers. In 7 the new parent is still not right, and in
+    all 7 the parent 0.1.19 gave was not right either. None of the 108 had a right parent in 0.1.19, so this test
+    could not show whether the rule ever moves a section away from a right parent;
+  - lines placed inside the section a head repeats: 9, none judged wrong. All 9 are keyword lines in figure boxes of
+    one manual, so the guards that keep real headings where they are were not exercised by this test;
+  - `possible_misses`: the same lists on all 11 changed readings;
+  - heading F1 against reference keys, the 30 PDFs read without bookmarks: 0.5846 with 0.1.19 and 0.5892 with this
+    release (+0.0047, interval 0.0000 to 0.0109).
+- **Development, READoc arXiv papers (n 905):** heading trees identical to 0.1.19's (heading-tree TEDS difference 0).
+- **Development, 4,053 readings of development documents** (20 sets, trees built from the saved text of each
+  PDF): 44 changed against 0.1.19, 430 section starts removed and 0 added, 0 new errors, and the same
+  `possible_misses` lists in all 44. Every removed start had been judged not a section start when the changed
+  documents were read by hand earlier.
+- An earlier version of this rule was not released: on other unseen long PDFs, many of the sections it moved got
+  a wrong parent. The second change above is the repair, and the unseen test above is its first.
+- **Release checks against 0.1.20 (development, `free` mode, no model):**
+  - Trees from the saved text, 4,053 readings of the 20 sets above: identical to 0.1.20's in 4,009; the other 44
+    are the 44 changed documents above, with the same `possible_misses` lists and warnings as 0.1.20.
+  - Read from the PDF files: 3,741 development PDFs (3,730 of up to 500 pages, and 11 of 501 to 1,100 pages read
+    with raised limits; 100 of them read a second time with the bookmarks removed: 3,841 readings). The extracted
+    text was identical to 0.1.20's, byte for byte, in all 3,729 that were read, and the 12 that were refused or
+    failed gave the same error. 22 readings (18 PDFs) changed; each has at least one running head printed on a
+    single page that 0.1.20 kept as a section. `possible_misses` and warnings: the same on all 22.
+  - Every change not read by hand before (6 long PDFs: a thesis, a report, a compiler manual and three textbooks;
+    35 section starts removed, 14 sections given a new parent) was read in full: 34 of the removed starts
+    are running heads and 1 is the report's title printed again over its first page of text; no removed start
+    was judged a real section start; the 14 new parents are the numbered sections the heads repeated (before, the
+    repeated head itself); 5 PDFs better, 1 the same, 0 worse.
+  - `page_workers` 4 against 1, on the 15 changed or long PDFs of 34 to 493 pages and the 11 of 501 to 1,100 pages:
+    the same extracted text and sections in 26 of 26.
+  - Docling JSON as input: 70 development documents, each in Docling's two layouts (140 runs): the same result as
+    0.1.20 in 140 of 140 (`to_dict()`, Markdown, chunks).
+  - Time: whole `free` call, 6 PDFs (3 of 466 to 493 pages, and the 3 largest changed ones, 1,004 to 1,094 pages),
+    median of 3 runs each: 0.98 to 1.04 times 0.1.20's time (the most, 1.04, on a 1,094-page PDF: 25.6 s against
+    26.6 s). Only these PDFs, on one laptop (Apple M4, macOS), were timed.
+  - Trap set (`benchmarks/section-traps`, 8 made-up PDFs): the same rows as 0.1.20.
+- Not measured: `quick`, `standard` and `auto` with a real model; chunks beyond the trees they are built from;
+  answer accuracy or retrieval with the new sections.
+
+### Known gaps
+
+- **Parents that were wrong before can stay wrong.** In 7 of the 108 unseen parent changes the parent is still not
+  right, as in 0.1.19. The running head says nothing about these: the moved line is itself not a section (a chapter
+  running head, the title half of a heading printed apart from its number), back matter or a chapter opener sits
+  at a level inside the previous chapter, or an unnumbered paragraph heading is set at the level of the numbered
+  subsection it belongs to. Only 8 unseen PDFs changed, and 5 of them carry all the parent changes, so the test is
+  small.
+- **Chapter running heads are not always removed.** When a chapter heading prints its label apart from its title
+  ("CHAPTER 7" over the title), the running head that joins the two ("Chapter 7. ...") is not matched to it, stays
+  a section and can still take real sections.
+- **A chapter can be put inside an earlier section.** In a document without section numbers, when the only earlier
+  copy of a head's words is in a previous chapter and the next chapter's heading is set in another weight and at
+  most half a point larger than that copy, the chapter heading is placed inside the earlier section. Found on a
+  made-up document; none of the changed development or unseen documents showed it.
+- **A placed line goes one level under the held sections.** A placed line that is really a numbered subsection of
+  the repeated section would sit one level too deep (none seen in development).
+- **Time on many same-title sections.** The search for an earlier section with the same words grows with the
+  square of the number of sections that share a title: made-up documents with one same-title section on every
+  page took 0.20 s at 500 pages, 0.79 s at 1,000 and 2.99 s at 2,000 (one run each); with distinct titles, 4,000
+  pages took 0.46 s. At the default page limit (500) it stays under a second.
+- **The model modes change too.** `quick` and `standard` put back strong headings that `free` found (`keep_strong`,
+  on by default), and `auto` reads `free`'s result. On a document with such a head they no longer put the head
+  back, and headings they put back are placed by the new levels. This was not run with a real model.
 
 ## 0.1.20 (2026-12-15)
 
