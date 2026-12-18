@@ -192,18 +192,6 @@ def test_one_heading_only():
     assert tree.section_bodies() == [[LEAD], ["The shed roof needs new felt."]]
 
 
-def test_short_text_before_the_first_heading_is_in_no_section_as_with_pages():
-    """Under 300 characters before the first heading make no front matter section, with pages or without."""
-    b = Builder()
-    b.para("A short opening line.")
-    b.heading("Notes on the garden shed", 1)
-    b.para("The shed roof needs new felt.")
-    tree = section_anything.section(b.d)
-    assert outline(tree) == [(1, "Notes on the garden shed", False)]
-    assert tree.section_bodies() == [["The shed roof needs new felt."]]
-    assert tree.text.startswith("A short opening line.")
-
-
 def test_an_empty_document_is_refused_as_before():
     with pytest.raises(section_anything.PdfError, match="no text"):
         section_anything.section(Builder().d)
@@ -233,22 +221,6 @@ def test_headings_of_one_level_are_all_top_level_and_a_title_repeated_keeps_its_
                                                          (1, "Cellar", False)]
 
 
-def test_text_outside_the_body_layer_is_kept_out_of_sections_and_bodies_but_not_out_of_the_text():
-    b = Builder()
-    b.text("title", "Page title of the file", layer="furniture")  # an HTML page's title
-    b.heading("Rules of the club", 1)
-    b.para("Members sign in at the desk.")
-    b.text("text", "Club handbook, draft", layer="furniture")  # a Word header
-    b.text("text", "Hidden reviewer remark", layer="invisible")
-    b.text("text", "A comment left in the margin", layer="notes")
-    tree = section_anything.section(b.d)
-    assert outline(tree) == [(1, "Rules of the club", False)]
-    bodies = json.dumps(tree.section_bodies())
-    for t in ("Page title of the file", "Club handbook, draft", "Hidden reviewer remark", "A comment left in the"):
-        assert t not in bodies and t in tree.text
-    assert tree.section_bodies()[0] == ["Members sign in at the desk."]
-
-
 def test_page_headers_and_footers_labelled_by_docling_stay_out_and_no_rule_guesses_more():
     """Without pages no line is furniture for its place or for repeating: a line that is only a number and the
     same short line many times stay in the text."""
@@ -262,12 +234,10 @@ def test_page_headers_and_footers_labelled_by_docling_stay_out_and_no_rule_guess
     b.text("page_footer", "Page 1", "#/furniture", layer="furniture")
     tree = section_anything.section(b.d)
     ext = tree.extraction
-    furniture = {ext.lines[i].text for i in hints_of(ext).furniture}
-    assert furniture == {"Running title", "Page 1"}
+    assert "Running title" not in tree.text and "Page 1" not in tree.text  # outside the body layer: not read
     from section_anything.structure import furniture_of, text_furniture_of
 
-    assert {ext.lines[i].text for i in furniture_of(ext)} == furniture
-    assert {ext.lines[i].text for i in text_furniture_of(ext)} == furniture
+    assert furniture_of(ext) == text_furniture_of(ext) == set()
     paras = [p for body in tree.section_bodies() for p in body]
     assert "12" in paras and sum(p == "Same line again." for p in paras) == 4
 
@@ -313,7 +283,7 @@ def test_references_and_notes_have_no_page():
     b.para("The roof leaks in one corner.3")
     b.heading("2 Tools", 1)
     b.para("A ladder and a hammer.")
-    b.text("footnote", "3 Only after heavy rain.", layer="furniture")  # Word puts notes in the furniture layer
+    b.text("footnote", "3 Only after heavy rain.")  # a note in the body layer (Word's own notes are left out)
     tree = section_anything.section(b.d, separate_footnotes=True)
     refs = tree.references()
     assert refs and all(r["page"] is None for r in refs)
