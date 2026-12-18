@@ -16,13 +16,35 @@ JSON file saved with `save_as_json`):
   Docling's levels differ (its heading-hierarchy stage, or markup headings), and is read from the
   height of its box otherwise.
 
-A document whose items carry no page numbers (one that Docling made from a Word, HTML, Markdown or
-plain-text file, or another format without pages) is read too, as one run of text in Docling's
-reading order (`DoclingHints.no_pages`). Its headings take their size from Docling's levels; what
-needs pages is switched off, not guessed: the running header and footer rules (only the items that
-Docling itself labels as page headers or footers, or puts outside the body layer, are left out of
-the text), and every page number and box of the result is None. `has_pages` says which kind an
-extraction is. Used as hints for a PDF (`attach_hints`), such a document gives no hints.
+A document whose items carry no page numbers (one that Docling made from a Word, HTML, Markdown,
+AsciiDoc or plain-text file, or another format without pages) is read too, as one run of text in
+Docling's reading order (`DoclingHints.no_pages`):
+
+- Only Docling's body layer is read, item by item: an item of the body tree is read when its own
+  content layer is body, whatever the layers of the items above it; the furniture tree is never
+  read. What is outside it (a Word file's headers, footers, comments, hidden text, footnotes and
+  endnotes; a web page's title, its footer and the text Docling's HTML reader sets apart before
+  the first heading) is in no output.
+- The document is read as blocks (`_blocks`): a paragraph or list item that Docling stores as runs
+  of bold, italic, linked or code text (an ``inline`` group) is one block, and a heading whose text
+  sits in such runs keeps its label. A table is read once, row by row; a cell whose own text is
+  blank, or whose group holds a table, a picture or a heading, is read from its group, whose blocks
+  follow the cell's row.
+- The sections are the headings Docling labels in the body layer, a contents list's own heading
+  aside: in the free mode no rule adds, drops or joins one, and a printed contents list is text.
+- Headings take their size and level from Docling's levels, the lowest level used as 1. When a
+  document (not a Word file) has more than one title, or a title after other headings, each title
+  is a top-level section with the other headings one level under it; a single title before every
+  other heading stays the document's title.
+- What needs pages is switched off, not guessed: the running header and footer rules (only the
+  items that Docling itself labels as page headers or footers are left out of the text), and every
+  page number and box of the result is None.
+- `DoclingHints.notes_left_out` and `DoclingHints.intro_left_out` count the footnotes and endnotes
+  outside the body layer, and the words a web page's body tree holds outside the body layer before
+  its first heading; `SectionTree.warnings` gives both.
+
+`has_pages` says which kind an extraction is. Used as hints for a PDF (`attach_hints`), such a
+document gives no hints.
 
 docling-core is not needed: everything here reads the JSON form (`export_to_dict()`).
 """
@@ -71,6 +93,8 @@ class DoclingHints:
     # lines sit on one page that is never reported, in boxes that keep only the reading order and the items apart.
     no_pages: bool = False
     mimetype: str | None = None  # Docling's `origin.mimetype` of such a document, when it gives one
+    notes_left_out: int = 0  # such a document's footnotes and endnotes outside the body layer: not read
+    intro_left_out: int = 0  # words a web page holds outside the body layer before its first heading: not read
 
     def same_item(self, a: int, b: int) -> bool:
         """Lines `a` and `b` belong to one Docling heading, or Docling does not say otherwise."""
@@ -206,27 +230,253 @@ def _read(d: dict) -> list[tuple[dict, int, str, tuple[float, float, float, floa
         raise ConfigError(f"malformed DoclingDocument JSON ({type(exc).__name__}: {exc})") from None
 
 
-def _unpaged_pieces(d: dict) -> Iterator[tuple[dict, int, str]]:
-    """(item, item number, text) for each text item and table row in reading order, page provenance ignored: the
-    reading of a document none of whose items has a page (`_pieces` finds nothing)."""
-    for k, item in enumerate(_items(d)):
-        if "data" in item and "table_cells" in (item.get("data") or {}):
-            for row in _table_rows(item):
-                if row:
-                    yield item, k, row
+INLINE = "inline"  # Docling's group of runs (bold, italic, linked or code text) that make one paragraph or heading
+MAX_LEVEL = 100  # a section_header level above this, below 1, or not a whole number is read as no level
+# Docling's `origin.mimetype` of a Word file: its titles are no chapters (`_extraction_without_pages`)
+WORD_MIMETYPES = frozenset({
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+    "application/vnd.ms-word.document.macroenabled.12",
+    "application/vnd.ms-word.template.macroenabled.12",
+    "application/msword",
+})
+
+
+def _level(item: dict) -> int | None:
+    """Docling's level of a heading item, or None when it gives none or one that is not a whole number from 1 to
+    `MAX_LEVEL` (Docling writes only such numbers; a hand-edited JSON may not)."""
+    lv = item.get("level")
+    return lv if isinstance(lv, int) and not isinstance(lv, bool) and 1 <= lv <= MAX_LEVEL else None
+
+
+def _first_inline(d: dict, item: dict) -> dict | None:
+    """The inline group that holds the text of an item whose own text is blank, as docling-core reads it: its first
+    child, which for a title, a heading or a list item may be followed by more children (the section's body, a list
+    item's sub-list), and for any other item must be its only child."""
+    kids = item.get("children") or []
+    text = item.get("text")
+    if not kids or (isinstance(text, str) and text.strip()):
+        return None
+    if len(kids) > 1 and item.get("label") not in HEADING | {"list_item"}:
+        return None
+    first = _resolve(d, kids[0]["$ref"])
+    return first if first.get("label") == INLINE else None
+
+
+def _set_apart_parts(parts: list[str]) -> str:
+    """The parts of an item inside an inline group that is not a run (one with children of its own): joined by a
+    space and set apart by a space on both sides; nothing when none has text."""
+    kept = [p for p in parts if p.strip()]
+    return f" {' '.join(kept)} " if kept else ""
+
+
+def _inline_text(d: dict, group: dict, seen: set[str], read: bool = True) -> tuple[str, set[str], str, set[str]]:
+    """The text of an inline group: (the runs that are read, their labels, the runs left out, their labels).
+
+    A run is read when `read` and its own content layer is body, whatever the group's layer. The runs are joined as
+    they are (each run carries its own spaces, so a word split across runs stays one word), a nested inline group
+    likewise; any other item with children gives its own text and its children's, joined by a space and set apart by
+    a space on both sides; a picture or an empty run adds nothing. Labels are those of the runs with text. Every ref
+    read is marked in `seen`. Walked without recursion."""
+    labels: tuple[set[str], set[str]] = (set(), set())
+    stack: list[tuple[dict, Iterator[dict], list[str], list[str]]] = [
+        (group, iter(group.get("children") or []), [], [])]
+    while True:
+        node, kids, kept, left = stack[-1]
+        child_ref = next(kids, None)
+        if child_ref is not None:
+            ref = child_ref["$ref"]
+            if ref in seen:
+                continue
+            seen.add(ref)
+            child = _resolve(d, ref)
+            text = child.get("text") if child.get("label") != INLINE else None
+            own = text if isinstance(text, str) else ""
+            keep = read and _in_body(child)
+            if own.strip():
+                labels[0 if keep else 1].add(child.get("label") or "text")
+            if not child.get("children"):
+                (kept if keep else left).append(own)
+                continue
+            stack.append((child, iter(child["children"]), [own] if keep else [], [] if keep else [own]))
             continue
-        text = item.get("text")
-        if isinstance(text, str):
-            piece = _clean(text)
-            if piece:
-                yield item, k, piece
+        stack.pop()
+        if node.get("label") == INLINE:
+            kept_text, left_text = "".join(kept), "".join(left)
+        else:
+            kept_text, left_text = _set_apart_parts(kept), _set_apart_parts(left)
+        if not stack:
+            return kept_text, labels[0], left_text, labels[1]
+        stack[-1][2].append(kept_text)
+        stack[-1][3].append(left_text)
 
 
-def _read_unpaged(d: dict) -> list[tuple[dict, int, str]]:
+def _holds_table_picture_or_heading(d: dict, ref: str) -> bool:
+    """The item at `ref`, or an item under it, is a table, a picture or a heading of the body layer."""
+    stack, seen = [ref], set()
+    while stack:
+        r = stack.pop()
+        if r in seen:
+            continue
+        seen.add(r)
+        it = _resolve(d, r)
+        if r.startswith(("#/tables/", "#/pictures/")) or "table_cells" in (it.get("data") or {}):
+            return True
+        if it.get("label") in ("picture", "chart") or (it.get("label") in HEADING and _in_body(it)):
+            return True
+        stack.extend(c["$ref"] for c in it.get("children") or [])
+    return False
+
+
+def _rows_and_groups(d: dict, item: dict, kids: set[str]) -> tuple[list[tuple[str, list[str]]], set[str]]:
+    """A table's rows for a document without pages: [(row text, the cell groups read after the row)] in row order,
+    and the refs of the cell groups whose text is the cell's own (not read again).
+
+    A cell that refers to a group under the table (a cell with bold, a link, code, a picture or a nested table) is
+    read from its text, as the row prints it; but when the cell's own text is blank, or its group holds a table, a
+    picture or a heading, the row prints the cell empty and the group's blocks follow the row (cells of a row in
+    column order; a cell that spans rows or columns is one cell, in its first row)."""
+    cells: dict[int, list[tuple[int, str, str | None]]] = {}
+    from_text: set[str] = set()
+    for c in (item.get("data") or {}).get("table_cells", []):
+        ref = (c.get("ref") or {}).get("$ref")
+        text = c.get("text") or ""
+        group = ref if ref in kids and (not text.strip() or _holds_table_picture_or_heading(d, ref)) else None
+        if ref in kids and group is None:
+            from_text.add(ref)
+        cells.setdefault(c.get("start_row_offset_idx", 0) or 0, []).append(
+            (c.get("start_col_offset_idx", 0) or 0, "" if group else text, group))
+    out = []
+    for _n, row in sorted(cells.items(), key=lambda kv: kv[0]):
+        row.sort(key=lambda x: x[0])
+        groups: list[str] = []
+        for _col, _text, group in row:
+            if group and group not in groups:
+                groups.append(group)
+        out.append((_clean(" ".join(t for _col, t, _g in row)), groups))
+    return out, from_text
+
+
+@dataclass
+class Block:
+    """One block of a document without pages, in reading order: a heading, a paragraph (an inline group's runs
+    joined), a list item, a code block, a caption, a note, or one row of a table (the rows of a table that follow
+    one another share its block number)."""
+
+    item: dict  # the item that gives the label, level and parent: a heading or list item that holds an inline group
+    k: int  # block number in reading order
+    text: str  # cleaned
+    label: str
+    body: bool  # in Docling's body layer: in the body tree, its own content layer body
+    root: str = "body"  # the tree it hangs in: Docling's body tree or its furniture tree
+
+
+def _blocks(d: dict) -> Iterator[Block]:
+    """The document as blocks in Docling's reading order (body tree, then furniture tree), every block with text.
+
+    Only an item of the body tree whose own content layer is body is in the body layer (`Block.body`), whatever the
+    layers of the items above it; nothing of the furniture tree is. An inline group gives one block of the runs that
+    are in the body layer by their own layer, and one more, outside the body layer, of the runs left out (labelled
+    ``footnote`` when all of those are notes). A title, heading or list item whose text sits in an inline group takes
+    that text. A table gives one block per row (`_rows_and_groups`), and a cell group read after a row gives its own
+    blocks there. Walked without recursion."""
+    seen: set[str] = set()
+    k = 0
+    rows_of: tuple[int, int] | None = None  # (id of the table, its block number) while its rows follow one another
+    for root in ("body", "furniture"):
+        stack: list[tuple] = [("ref", c["$ref"]) for c in reversed(d.get(root, {}).get("children", []))]
+        while stack:
+            task = stack.pop()
+            if task[0] == "row":
+                _kind, table, text, body = task
+                if rows_of is None or rows_of[0] != id(table):
+                    rows_of = (id(table), k)
+                    k += 1
+                yield Block(table, rows_of[1], text, table.get("label") or "table", body, root)
+                continue
+            ref = task[1]
+            if ref in seen:
+                continue
+            seen.add(ref)
+            item = _resolve(d, ref)
+            body = root == "body" and _in_body(item)
+            kids = [c["$ref"] for c in item.get("children") or []]
+            label = item.get("label")
+            found: list[tuple[str, str, bool]] = []  # (text, label, body) of the blocks this item gives
+            if label == INLINE:
+                text, labels, left, left_labels = _inline_text(d, item, seen, root == "body")
+                found.append((text, NOTE if labels == {NOTE} else "text", True))
+                found.append((left, NOTE if left_labels == {NOTE} else "text", False))
+                kids = []
+            elif "data" in item and "table_cells" in (item.get("data") or {}):
+                rows, from_text = _rows_and_groups(d, item, set(kids))
+                seen.update(from_text)  # their text is the cell's, already in its row
+                later: list[tuple] = []
+                for row, groups in rows:
+                    if row:
+                        later.append(("row", item, row, body))
+                    later.extend(("ref", g) for g in groups)
+                read = {g for _row, groups in rows for g in groups}
+                later.extend(("ref", c) for c in kids if c not in read and c not in from_text)
+                stack.extend(reversed(later))
+                continue
+            else:
+                group = _first_inline(d, item) if isinstance(item.get("text"), str) else None
+                if group is not None:
+                    seen.add(kids[0])
+                    text, _labels, left, left_labels = _inline_text(d, group, seen, body)
+                    kids = kids[1:]
+                    if body:
+                        found.append((text, label or "text", True))
+                        found.append((left, NOTE if left_labels == {NOTE} else "text", False))
+                    else:
+                        found.append((left, label or "text", False))
+                elif isinstance(item.get("text"), str):
+                    found.append((item["text"], label or "text", body))
+            for text, kind, inside in found:
+                piece = _clean(text)
+                if piece:
+                    rows_of = None
+                    yield Block(item, k, piece, kind, inside, root)
+                    k += 1
+            stack.extend(("ref", c) for c in reversed(kids))
+
+
+def _unpaged_pieces(blocks: list[Block]) -> Iterator[tuple[dict, int, str]]:
+    """(item, block number, text) for each block of the body layer (`_blocks`), page provenance ignored: the reading
+    of a document none of whose items has a page (`_pieces` finds nothing). The item of a block whose label or layer
+    is not its item's own (a paragraph of runs, the runs of a hidden group that are visible) is a copy of the item
+    with the block's label, in the body layer."""
+    for b in blocks:
+        if b.body:
+            same = b.item.get("label") == b.label and _in_body(b.item)
+            yield (b.item if same else {**b.item, "label": b.label, "content_layer": "body"}), b.k, b.text
+
+
+def _read_unpaged(d: dict) -> list[Block]:
     try:
-        return list(_unpaged_pieces(d))
+        return list(_blocks(d))
     except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
         raise ConfigError(f"malformed DoclingDocument JSON ({type(exc).__name__}: {exc})") from None
+
+
+def _set_apart(blocks: list[Block], mimetype: str | None) -> tuple[int, int]:
+    """What Docling keeps outside its body layer and this reading leaves out, for the warnings: (footnotes and
+    endnotes, words before the first heading). Notes are counted per block (a note stored as several runs counts
+    once). Words are counted only for a web page (``text/html``: Docling's HTML reader sets the text before the
+    first heading apart by default, option ``infer_furniture``) that has a heading in its body layer: the blocks of
+    the body tree outside the body layer before that heading, headings, page headers and footers and notes aside."""
+    notes = words = 0
+    heading = False
+    for b in blocks:
+        if b.body:
+            heading = heading or b.label in HEADING
+            continue
+        if b.label == NOTE:
+            notes += 1
+        elif b.root == "body" and not heading and b.label not in HEADING | FURNITURE:
+            words += len(b.text.split())
+    return notes, (words if heading and mimetype == "text/html" else 0)
 
 
 def _in_body(item: dict) -> bool:
@@ -241,25 +491,42 @@ PLACE_WIDTH = 612.0  # the width of every placeholder box of a document without 
 def _extraction_without_pages(d: dict, pieces: list[tuple[dict, int, str]], levels: str) -> Extraction:
     """`extraction_from_docling` for a document whose items have no page (`DoclingHints.no_pages`).
 
-    The lines are the items and table rows in Docling's reading order, on one page that is never reported. Each item
-    gets a placeholder box: all of one width, stacked top to bottom in reading order with one gap between items, a
-    table's rows sharing their table's box (as Docling's PDF items do), a line's height 1.2 times its size. The
-    boxes carry no layout; they keep the order and keep the items apart, so a paragraph is one item and a bookmark
-    from Docling's levels anchors at its own item.
+    The lines are the blocks of the body layer (`_blocks`) in Docling's reading order, on one page that is never
+    reported. Each block gets a placeholder box: all of one width, stacked top to bottom in reading order with one
+    gap between blocks, the rows of a table that follow one another sharing their table's box (as Docling's PDF
+    items do), a line's height 1.2 times its size. The boxes carry no layout; they keep the order and keep the
+    blocks apart, so a paragraph is one block and a bookmark from Docling's levels anchors at its own heading.
 
     A heading's size comes from Docling's level when the document has more than one (as with ``levels="size"``),
     else every heading has one size; the title is set larger than every heading. With more than one level and
-    ``levels="outline"``, the levels are also the document's outline. An item outside the body layer is furniture."""
+    ``levels="outline"``, the levels are also the document's outline: the lowest level Docling uses is 1. When the
+    document has more than one title, or a title after other headings, and is not a Word file, each title is a
+    chapter at level 1 and the other headings are one level under it; a single title before every other heading
+    stays the document's title. Two headings are two Docling items: never one wrapped heading."""
     def heading(item: dict) -> bool:
         return item.get("label") in HEADING and _in_body(item)
 
-    found = {it.get("level") for it, _k, _t in pieces if it.get("label") == "section_header" and _in_body(it)}
-    leveled = len(found - {None}) > 1
-    top = max((lv for lv in found if lv), default=1)
+    heads = [it for it, _k, _t in pieces if heading(it)]
+    levels_found = {_level(it) for it in heads if it.get("label") == "section_header"} - {None}
+    leveled = len(levels_found) > 1
+    top = max(levels_found, default=1)
+    least = min(levels_found, default=1)
+    mimetype = (d.get("origin") or {}).get("mimetype")
+    mimetype = mimetype if isinstance(mimetype, str) and mimetype else None
+    # Titles as chapters: more than one title, or a title after other headings (Markdown's "#" and HTML's <h1> are
+    # Docling titles, "##" and <h2> its level 1). Not in a Word file, whose Title style is no outline level.
+    titles = [it for it in heads if it.get("label") == "title"]
+    chapters = (bool(titles) and (len(titles) > 1 or heads[0].get("label") != "title")
+                and (mimetype or "").lower() not in WORD_MIMETYPES)
+
+    def outline_level(item: dict) -> int:
+        if item.get("label") != "section_header":
+            return 1
+        return (_level(item) or top) - least + 1 + (1 if chapters else 0)
 
     def size_of(item: dict) -> float:
         if item.get("label") == "section_header" and _in_body(item):
-            return BODY_SIZE + 2 * (top + 1 - int(item.get("level") or top)) if leveled else BODY_SIZE + 2
+            return BODY_SIZE + 2 * (top + 1 - (_level(item) or top)) if leveled else BODY_SIZE + 2
         return BODY_SIZE
 
     sizes = [size_of(it) for it, _k, _t in pieces]
@@ -277,9 +544,7 @@ def _extraction_without_pages(d: dict, pieces: list[tuple[dict, int, str]], leve
     height = down
 
     lines: list[Line] = []
-    hints = DoclingHints(lines_from_docling=True, no_pages=True)
-    mimetype = (d.get("origin") or {}).get("mimetype")
-    hints.mimetype = mimetype if isinstance(mimetype, str) and mimetype else None
+    hints = DoclingHints(lines_from_docling=True, no_pages=True, mimetype=mimetype)
     note_items: dict[int, int] = {}
     outline: list[OutlineItem] = []
     cursor = 0
@@ -299,9 +564,10 @@ def _extraction_without_pages(d: dict, pieces: list[tuple[dict, int, str]], leve
             hints.notes[i] = note_items.setdefault(k, len(note_items))
         if label != "caption" and _in_picture(d, item):
             hints.in_picture.add(i)
-        if leveled and levels == "outline" and heading(item):
-            outline.append(OutlineItem(level=int(item.get("level") or top) if label == "section_header" else 1,
-                                       title=text, page=1, y=y1))
+        if heading(item):
+            hints.item[i] = k  # two headings in a row are two Docling items: never one wrapped heading
+            if leveled and levels == "outline":
+                outline.append(OutlineItem(level=outline_level(item), title=text, page=1, y=y1))
     pages = [Page(n=1, width=PLACE_WIDTH, height=height, origin_x=0.0, origin_y=0.0, rotation=0, has_text=True)]
     ext = Extraction(pages, lines, "\n".join(ln.text for ln in lines), outline=outline)
     ext._derived["docling"] = hints
@@ -423,13 +689,18 @@ def extraction_from_docling(doc: Any, levels: str = "outline") -> Extraction:
     was not read out of it, so it comes back like a paragraph.
 
     A document none of whose items has a page (one made from Word, HTML or Markdown) is read in
-    reading order without pages (`_extraction_without_pages`, `DoclingHints.no_pages`)."""
+    reading order without pages, its body layer only (`_blocks`, `_extraction_without_pages`,
+    `DoclingHints.no_pages`)."""
     d = as_dict(doc)
     pieces = _read(d)
     if not pieces:
-        unpaged = _read_unpaged(d)
+        blocks = _read_unpaged(d)
+        unpaged = list(_unpaged_pieces(blocks))
         if unpaged:
-            return _extraction_without_pages(d, unpaged, levels)
+            ext = _extraction_without_pages(d, unpaged, levels)
+            hints = ext._derived["docling"]
+            hints.notes_left_out, hints.intro_left_out = _set_apart(blocks, hints.mimetype)
+            return ext
     found = {it.get("level") for it, *_ in pieces if it.get("label") == "section_header"}
     leveled = len(found - {None}) > 1
     top = max((lv for lv in found if lv), default=1)
