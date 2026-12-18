@@ -336,6 +336,8 @@ section-anything scanned.json                        # the Docling document itse
   box. `tree.text` puts Docling's page headers first and its page footers last on each page. The
   page and character caps apply; the file-size cap and the extraction worker do not, as no PDF is
   read.
+  With `auto`, Docling's levels are not counted as outline evidence for its own headings, so Free's
+  confidence rests on numbering, style and heading names.
 - **A Docling document without pages** (one that Docling made from a Word, HTML, Markdown or
   plain-text file, whose items carry no page numbers) works too. Its text is read in Docling's
   order, and heading levels come from Docling's levels. Nothing about pages is made up: `tree.pages`
@@ -348,8 +350,6 @@ section-anything scanned.json                        # the Docling document itse
   documents built by hand and on a few small Word, HTML and Markdown files converted with Docling
   2.158, not on a collection of real documents. As hints for a PDF (`docling=`), such a document
   gives no hints.
-  With `auto`, Docling's levels are not counted as outline evidence for its own headings, so Free's
-  confidence rests on numbering, style and heading names.
 - `docling=` belongs to one PDF: `section_many` and folder mode refuse it. The MCP server does not
   take Docling output yet.
 
