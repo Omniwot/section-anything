@@ -62,6 +62,9 @@ MIN_SCORE = 0.1
 # list, a defined term), so only stronger evidence is listed (set on development Quick runs).
 MIN_SCORE_MODEL = 0.4
 PAGES_PER_ENTRY = 5
+# Without pages, a document's length in pages: its characters over this many (the median number of characters per
+# page of the Markdown bodies of 70 development Docling documents with pages).
+CHARS_PER_PAGE = 2300
 MIN_ENTRIES = 3
 
 EVIDENCE = {
@@ -208,5 +211,10 @@ def possible_misses(sections: list[dict], ext: Extraction, unresolved: list[Entr
     out.sort(key=lambda x: -x["score"])
     out += [{"page": e.page, "text": e.text, "evidence": [ENTRY_EVIDENCE[e.source]], "score": ENTRY_SCORE}
             for e in unresolved or []]
-    keep = max(MIN_ENTRIES, len(ext.pages) // PAGES_PER_ENTRY)
+    from section_anything.docling_input import has_pages
+
+    # Without pages (a Docling document made from Word, HTML, Markdown, ...) the length counts in pages of
+    # `CHARS_PER_PAGE` characters; the document's one internal page would keep 3 entries whatever its length.
+    pages = len(ext.pages) if has_pages(ext) else len(ext.text) // CHARS_PER_PAGE
+    keep = max(MIN_ENTRIES, pages // PAGES_PER_ENTRY)
     return out[:keep]

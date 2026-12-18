@@ -25,7 +25,9 @@ the text. Text that Docling wrongly labels ``footnote`` (body text, a definition
 taken out of the text all the same and listed as a note.
 
 A Docling document without pages (one made from Word, HTML or Markdown) is one run of text: a
-note's marker is looked for in the whole of it, and each note's `page` is None.
+note's marker is looked for in the whole of it, and each note's `page` is None. Notes that Docling
+keeps outside its body layer (a Word file's footnotes and endnotes, without their markers) are not
+read, so they are not listed; `SectionTree.warnings` gives their number.
 """
 
 from __future__ import annotations

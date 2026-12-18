@@ -527,6 +527,9 @@ def _groups(secs: list[dict[str, Any]], bodies: list[str], max_chars: int, min_c
 
 
 def _sibling(secs: list[dict[str, Any]], a: int, b: int) -> bool:
+    if "page_start" in secs[a] and secs[a]["page_start"] is None and {"front_matter", "doc_title"} & set(
+            secs[a].get("flags") or []):
+        return False  # a Docling document without pages: its front matter and title keep their chunks to themselves
     flags = set(secs[b].get("flags") or [])
     return secs[a].get("parent") == secs[b].get("parent") and not ({"front_matter", "doc_title"} & flags)
 

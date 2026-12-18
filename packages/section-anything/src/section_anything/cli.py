@@ -1,8 +1,8 @@
 """Command line: ``section-anything FILE.pdf --mode quick --format md``.
 
 Docling's output works too: ``section-anything FILE.pdf --docling FILE.json`` uses it as hints for
-the PDF's own lines, and ``section-anything FILE.json`` sections the Docling document itself (for a
-scanned PDF).
+the PDF's own lines, and ``section-anything FILE.json`` sections the Docling document itself (of a
+scanned PDF, or of a Word, HTML, Markdown or plain-text file).
 
 The result goes to stdout (or ``--output``); a one-line cost summary goes to stderr.
 Exit codes: 0 done, 2 bad arguments or configuration, 3 refused by a cost cap, 4 the PDF could not
@@ -40,8 +40,8 @@ def build_parser() -> argparse.ArgumentParser:
                "(see section-anything guidance --help).",
     )
     p.add_argument("pdf", type=Path, nargs="+",
-                   help="PDF file, or Docling's JSON of one; a folder or several PDFs run in folder mode "
-                        "(needs -o DIR)")
+                   help="PDF file, or a Docling document's JSON (of a PDF, or of a Word, HTML, Markdown or plain-text "
+                        "file); a folder or several PDFs run in folder mode (needs -o DIR)")
     p.add_argument("--mode", default="free",
                    help="free (default), quick, standard, auto (free, then quick only where free is unsure), "
                         "or local:<ollama model>")

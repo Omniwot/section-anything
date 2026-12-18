@@ -23,6 +23,17 @@ def heading_text(sec: dict) -> str:
     return " ".join(f"{sec.get('number') or ''} {sec.get('title') or ''}".split())
 
 
+# A line that Markdown reads as a heading: up to three spaces, one to six "#", then a space, a tab or the line's end.
+MARKDOWN_HEADING = re.compile(r"^( {0,3})(#{1,6}(?:[ \t]|$))")
+
+
+def escape_heading_mark(text: str) -> str:
+    """A body paragraph that would read as a Markdown heading ("# step one run it", a shell comment from a code
+    block), with a backslash before its first "#"; any other text as it is. Used for a Docling document without
+    pages, whose paragraphs are whole items that can start that way."""
+    return MARKDOWN_HEADING.sub(r"\1\\\2", text, count=1)
+
+
 def markdown_hashes(sec: dict) -> str:
     """'#' for the document title, '#' x (level + 1) for other headings, at most six."""
     if "doc_title" in (sec.get("flags") or []):
@@ -40,8 +51,9 @@ class Paragraph:
     offsets: list[int] = field(default_factory=list)
 
 
-def reflow_paragraphs(lines: list[Any]) -> list[Paragraph]:
-    """`reflow`, keeping each paragraph's lines."""
+def reflow_paragraphs(lines: list[Any], hyphens: bool = True) -> list[Paragraph]:
+    """`reflow`, keeping each paragraph's lines. `hyphens` False: a line-end hyphen is never undone (the lines of a
+    Docling document without pages are whole items or table rows, never a word broken at a line's end)."""
     if not lines:
         return []
     widths = [ln.x1 - ln.x0 for ln in lines if ln.text.strip()]
@@ -63,7 +75,7 @@ def reflow_paragraphs(lines: list[Any]) -> list[Paragraph]:
             if new_par:
                 paras.append(cur)
                 cur = Paragraph(text, [ln], [0])
-            elif cur.text.endswith("-") and text[:1].islower():
+            elif hyphens and cur.text.endswith("-") and text[:1].islower():
                 cur.lines.append(ln)
                 cur.offsets.append(len(cur.text) - 1)
                 cur.text = cur.text[:-1] + text
@@ -106,18 +118,22 @@ def section_parts(ext: Any, sections: list[dict], furniture: set[int] | None = N
     """Per section: the lines that print its heading (none for front matter; for a run-in heading,
     the line it starts) and its body paragraphs (heading lines and running headers/footers
     removed). Sections must be the resolved dicts (with `first_line`), in document order."""
+    from section_anything.docling_input import has_pages
+
     furniture = furniture or set()
     lines = ext.lines
     starts = [s["first_line"] for s in sections]
     out: list[tuple[list[Any], list[Paragraph]]] = []
+    # A Docling document without pages: no line-end hyphen is undone (each line is a whole item or table row).
+    on = {} if has_pages(ext) else {"hyphens": False}
     for k, sec in enumerate(sections):
         end = starts[k + 1] if k + 1 < len(starts) else len(lines)
         seg = [ln for ln in lines[sec["first_line"]:end] if ln.i not in furniture]
         if "front_matter" in (sec.get("flags") or []):
-            out.append(([], reflow_paragraphs(seg)))
+            out.append(([], reflow_paragraphs(seg, **on)))
             continue
         skip = heading_lines(seg, heading_text(sec))
-        out.append((seg[:max(skip, 1)], reflow_paragraphs(seg[skip:])))
+        out.append((seg[:max(skip, 1)], reflow_paragraphs(seg[skip:], **on)))
     return out
 
 

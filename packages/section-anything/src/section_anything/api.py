@@ -49,7 +49,7 @@ from section_anything.errors import (
     too_many_pages,
     too_much_text,
 )
-from section_anything.export import heading_boxes, heading_text, markdown_hashes, section_parts
+from section_anything.export import escape_heading_mark, heading_boxes, heading_text, markdown_hashes, section_parts
 from section_anything.extract import Extraction
 from section_anything.footnotes import Footnote
 from section_anything.isolate import PdfInput, extract_pdf
@@ -241,12 +241,18 @@ class SectionTree:
     label ``footnote`` stays in the text, and text that Docling wrongly labels ``footnote`` (body
     text, a definition, a licence line) is taken out of the text and listed as a note.
 
-    A Docling document without pages (one that Docling made from a Word, HTML, Markdown or
-    plain-text file, whose items carry no page numbers) has no page numbers or boxes to give, and
-    none is made up: `pages` is 0; each section's `page_start`, `page_end` and `heading_bbox`, each
-    chunk's page fields, each reference's, footnote's and possible miss's `page` are None; the
-    Unstructured export has no ``page_number`` or ``coordinates``, the Docling export no provenance;
-    and `warnings` says so."""
+    A Docling document without pages (one that Docling made from a Word, HTML, Markdown, AsciiDoc
+    or plain-text file, whose items carry no page numbers) is read from Docling's body layer only:
+    what Docling keeps outside it (a Word file's headers, footers, comments, hidden text, footnotes
+    and endnotes; a web page's title, its footer and the text before its first heading) is in no
+    output, and `warnings` gives the number of footnotes and endnotes, and of words before the first
+    heading, left out this way. Its sections are the headings Docling labels, a contents list's own
+    heading aside; text before the first heading is a front-matter section, however short, and when
+    no heading is found the whole text is one, which `warnings` says. It has no page numbers or
+    boxes to give, and none is made up: `pages` is 0; each section's `page_start`, `page_end` and
+    `heading_bbox`, each chunk's page fields, each reference's, footnote's and possible miss's
+    `page` are None; the Unstructured export has no ``page_number`` or ``coordinates``, the Docling
+    export no provenance; and `warnings` says so."""
 
     sections: list[Section]
     mode: str
@@ -378,10 +384,11 @@ class SectionTree:
         out: list[str] = []
         if body and self.extraction is not None and self.resolved:
             bodies = self.section_bodies()
+            paged = self._paged()
             for sec, paras in zip(self.resolved, bodies, strict=True):
                 if "front_matter" not in sec["flags"]:
                     out.append(f"{markdown_hashes(sec)} {heading_text(sec)}")
-                out.extend(paras)
+                out.extend(paras if paged else [escape_heading_mark(p) for p in paras])
             return "\n\n".join(out) + "\n"
         for sec in self.sections:
             if "front_matter" in sec["flags"]:
@@ -473,12 +480,13 @@ class SectionTree:
         In reading order: a ``Title`` per heading (``category_depth`` 0 for the document title and
         level - 1 for the others, ``parent_id`` the enclosing heading's ``element_id``), then a
         ``NarrativeText`` per body paragraph (``parent_id`` its heading). Front matter has no
-        ``Title`` and no ``parent_id``. Every element has ``page_number`` and, from the
-        extraction, ``coordinates`` (PDF points, top-left origin, on its first page); ids are
-        Unstructured's own deterministic hash. `filename` sets ``filename`` (and
-        ``file_directory``). Load with ``unstructured.staging.base.elements_from_dicts``; no extra
-        package is needed to export. With `separate_footnotes`, the notes are not in the
-        paragraphs and are left out (they are in each section's `footnotes`)."""
+        ``Title`` and no ``parent_id``. Each element has ``page_number`` and, from the
+        extraction, ``coordinates`` (PDF points, top-left origin, on its first page), except for a
+        Docling document without pages; ids are Unstructured's own deterministic hash. `filename`
+        sets ``filename`` (and ``file_directory``). Load with
+        ``unstructured.staging.base.elements_from_dicts``; no extra package is needed to export.
+        With `separate_footnotes`, the notes are not in the paragraphs and are left out (they are
+        in each section's `footnotes`)."""
         from section_anything.interop import unstructured_elements
 
         return unstructured_elements(self, filename)
@@ -490,10 +498,10 @@ class SectionTree:
         ``SectionHeaderItem`` at its level, under its enclosing heading; body paragraphs are
         ``TextItem``s under their heading (front matter's at the top level). Items carry
         provenance (page, box, character span) from the extraction, one per page a paragraph
-        is on. `filename` names the document and, when it is the PDF's path, sets ``origin``
-        with Docling's file hash. Needs the docling extra (``docling-core``). With
-        `separate_footnotes`, the notes are not in the paragraphs and are left out (they are in
-        each section's `footnotes`)."""
+        is on (none for a Docling document without pages). `filename` names the document and,
+        when it is the PDF's path, sets ``origin`` with Docling's file hash. Needs the docling
+        extra (``docling-core``). With `separate_footnotes`, the notes are not in the paragraphs
+        and are left out (they are in each section's `footnotes`)."""
         from section_anything.interop import docling_document
 
         return docling_document(self, filename)
@@ -568,9 +576,34 @@ def _public(sec: dict, paged: bool = True) -> dict:
 
 
 NO_PAGES = ("the Docling document has no page numbers (Docling made it from a format without pages, such as Word, "
-            "HTML or Markdown): the sections, chunks and exports give no pages or boxes, and the running header and "
-            "footer rules are off (only what Docling marks as headers, footers or other non-body text is left out of "
-            "the text)")
+            "HTML or Markdown): the sections, chunks and exports give no pages or boxes, the running header and "
+            "footer rules are off, and only Docling's body layer is read")
+NO_HEADING = ("no heading was found in this Docling document (as in a plain-text file, a web page without heading tags, "
+              "or a Word file whose headings are bold paragraphs without heading styles): all of its text is one "
+              "front-matter section")
+
+
+def _notes_left_out(n: int) -> str:
+    """The warning for a Docling document without pages whose footnotes and endnotes are outside its body layer."""
+    if n == 1:
+        return ("1 footnote or endnote that Docling keeps outside the document's body, without its marker, is left out "
+                "(separate_footnotes cannot place it)")
+    return (f"{n:,} footnotes or endnotes that Docling keeps outside the document's body, without their markers, are "
+            "left out (separate_footnotes cannot place them)")
+
+
+def _words_left_out(n: int) -> str:
+    """The warning for a web page whose text before the first heading Docling puts outside its body layer."""
+    if n == 1:
+        return ("1 word before the first heading is outside Docling's body layer (its HTML reader sets such text apart "
+                "by default, option infer_furniture) and is left out")
+    return (f"{n:,} words before the first heading are outside Docling's body layer (its HTML reader sets such text "
+            "apart by default, option infer_furniture) and are left out")
+
+
+def _unpaged_warnings(resolved: list[dict]) -> list[str]:
+    """A Docling document without pages in which no heading was found: its whole text is one front-matter section."""
+    return [NO_HEADING] if resolved and all("front_matter" in s["flags"] for s in resolved) else []
 
 
 def _without_pages(misses: list[PossibleMiss]) -> list[PossibleMiss]:
@@ -596,7 +629,13 @@ def _extraction_warnings(ext: Extraction) -> list[str]:
     from section_anything.docling_input import has_pages
 
     if not has_pages(ext):
-        return [NO_PAGES]
+        hints = ext._derived["docling"]
+        out = [NO_PAGES]
+        if hints.notes_left_out:
+            out.append(_notes_left_out(hints.notes_left_out))
+        if hints.intro_left_out:
+            out.append(_words_left_out(hints.intro_left_out))
+        return out
     out: list[str] = []
     empty = [p.n for p in ext.pages if not p.has_text]
     if empty and len(empty) < len(ext.pages):
@@ -712,7 +751,8 @@ async def asection(
             return SectionTree(
                 sections=[_public(x, paged) for x in resolved], mode="free", model=None, pages=n_pages,
                 usage=usage.summary(), seconds=round(time.monotonic() - t0, 2), extraction=ext, resolved=resolved,
-                auto=auto, possible_misses=misses(metrics), warnings=warnings,
+                auto=auto, possible_misses=misses(metrics),
+                warnings=warnings if paged else warnings + _unpaged_warnings(resolved),
                 separate_footnotes=notes_apart,
             )
         mode = "quick"
@@ -752,7 +792,7 @@ async def asection(
             sections=[_public(x, paged) for x in resolved], mode=mode, model=model, pages=n_pages,
             usage=usage.summary(), seconds=round(time.monotonic() - t0, 2), downgraded=downgraded,
             extraction=ext, resolved=resolved, auto=auto, possible_misses=misses(metrics),
-            warnings=warnings, separate_footnotes=notes_apart,
+            warnings=warnings if paged else warnings + _unpaged_warnings(resolved), separate_footnotes=notes_apart,
         )
 
 

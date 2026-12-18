@@ -44,10 +44,12 @@ def score(gold: list[dict], sections: list[dict]) -> dict:
     cands = []
     for gi, g in enumerate(gold):
         for pj, p in enumerate(pred):
-            if abs(p["page"] - g["page"]) <= 1:
+            # No page on either side (a Docling document without pages): the title alone decides.
+            off = 0 if p["page"] is None or g["page"] is None else abs(p["page"] - g["page"])
+            if off <= 1:
                 s = _sim(g["title"], p["title"])
                 if s >= THRESHOLD:
-                    cands.append((s, -abs(p["page"] - g["page"]), gi, pj))
+                    cands.append((s, -off, gi, pj))
     pairs: dict[int, int] = {}
     used: set[int] = set()
     for _s, _d, gi, pj in sorted(cands, reverse=True):
