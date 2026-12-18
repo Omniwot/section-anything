@@ -263,6 +263,52 @@ def test_contents_entries_that_are_docling_headings_stay_sections():
     assert tree.section_bodies()[0] == ["Contents"]
 
 
+def _sprouts(entries: list[str], entries_as: str) -> Builder:
+    b = Builder("text/markdown")
+    b.title("Sprouting Jar")
+    b.heading("Contents", 1)
+    lst = b.group() if entries_as == "list_item" else "#/body"
+    for entry in entries:
+        if entries_as == "list_item":
+            b.item(entry, lst)
+        else:
+            b.para(entry, lst)
+    for n, part in enumerate(("Rinsing", "Soaking"), 1):
+        b.heading(part, 1)
+        b.para(f"Step {n} of the jar.")
+    return b
+
+
+@pytest.mark.parametrize("entries, entries_as, contents", [
+    (["Chapter 1 Rinsing", "Chapter 2 Soaking"], "list_item", True),
+    (["Rinsing the jars", "Soaking the seeds"], "list_item", True),  # a list item holds the heading's words
+    (["Rinsing ..... 1", "Soaking ..... 2"], "text", True),
+    (["Rinsing the jars ..... 1", "Soaking the seeds ..... 2"], "text", True),  # so does a line with leaders
+    (["Rinsing the jars 1", "Soaking the seeds 2"], "text", True),  # or one that ends in a page number
+    (["Rinsing", "Soaking"], "text", True),  # plain lines equal to the headings
+    (["Rinsing the jars", "Soaking the seeds"], "text", False),  # plain lines that only mention them
+])
+def test_an_entry_holds_a_heading_s_words_only_as_a_list_item_or_a_line_with_leaders_or_a_page(entries, entries_as,
+                                                                                              contents):
+    tree = section_anything.section(_sprouts(entries, entries_as).d)
+    assert names(tree) == ["Sprouting Jar", *([] if contents else ["Contents"]), "Rinsing", "Soaking"]
+
+
+def test_a_contents_heading_over_short_prose_that_mentions_a_later_heading_is_a_section():
+    """Two short paragraphs, one of which uses the next heading's word in passing: a section, not a contents list."""
+    b = Builder("text/markdown")
+    b.title("Seed box")
+    b.heading("Contents", 1)
+    b.para("The box holds twelve paper packets, a wooden dibber and a card of sowing dates.")
+    b.para("Each packet is sealed with wax to keep out damp.")
+    b.heading("Sowing", 1)
+    b.para("Sow the tiny seeds on the surface and press them in.")
+    tree = section_anything.section(b.d)
+    assert names(tree) == ["Seed box", "Contents", "Sowing"]
+    assert tree.section_bodies()[1] == ["The box holds twelve paper packets, a wooden dibber and a card of sowing dates.",
+                                        "Each packet is sealed with wax to keep out damp."]
+
+
 def _keep_prose() -> Builder:
     b = Builder("text/markdown")
     b.title("Orchard Notes")

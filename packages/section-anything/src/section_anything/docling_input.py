@@ -587,8 +587,10 @@ def _contents_heads(pieces: list[tuple[dict, int, str]], heads: set[int]) -> set
     at least half of them name a heading of the document. An entry is a list item, a paragraph line of at most
     `CONTENTS_ENTRY_MAX_WORDS` words, or a heading with no body before the next heading. An entry names a heading
     when its words, without dot leaders, a closing page number and a leading number or label, are the words of
-    another heading that is not one of these entries (that heading's number or label aside or not), or hold them as
-    whole words ("Chapter 2 Soaking ..... 2" names the heading "Soaking")."""
+    another heading that is not one of these entries (that heading's number or label aside or not); a list item, or
+    a line that carries dot leaders or ends in a page-like number, also names a heading whose words it holds as
+    whole words ("Chapter 2 Soaking ..... 2" names the heading "Soaking"). A plain paragraph line must equal the
+    heading: one that only mentions a heading's word in passing names none."""
     from section_anything.structure import ENTRY_LABEL, LEADERS, OPEN_TITLE, TRAILING_PAGE, _despaced
 
     if not heads:
@@ -618,8 +620,16 @@ def _contents_heads(pieces: list[tuple[dict, int, str]], heads: set[int]) -> set
         return label == "list_item" or (label in ("text", "paragraph") and len(text.split()) <= CONTENTS_ENTRY_MAX_WORDS)
 
     def names(j: int, mine: set[int]) -> bool:
-        for key in keys(pieces[j][2], True):
+        item, _k, text = pieces[j]
+        # whole words inside the entry only for a list item or a line with leaders or a closing page number
+        within = (item.get("label") == "list_item" or bool(LEADERS.search(text))
+                  or bool(TRAILING_PAGE.search(_despaced(text))))
+        for key in keys(text, True):
             words = key.split()
+            if not within:
+                if index.get(key, set()) - mine:
+                    return True
+                continue
             for size in range(1, min(len(words), longest) + 1):
                 for at in range(len(words) - size + 1):
                     if index.get(" ".join(words[at:at + size]), set()) - mine:
