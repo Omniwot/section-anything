@@ -244,11 +244,14 @@ class SectionTree:
     A Docling document without pages (one that Docling made from a Word, HTML, Markdown, AsciiDoc
     or plain-text file, whose items carry no page numbers) is read from Docling's body layer only:
     what Docling keeps outside it (a Word file's headers, footers, comments, hidden text, footnotes
-    and endnotes; a web page's title, its footer and the text before its first heading) is in no
-    output, and `warnings` gives the number of footnotes and endnotes, and of words before the first
-    heading, left out this way. Its sections are the headings Docling labels, a contents list's own
-    heading aside; text before the first heading is a front-matter section, however short, and when
-    no heading is found the whole text is one, which `warnings` says. It has no page numbers or
+    and endnotes; a web page's title and the text its HTML reader sets apart before the first
+    heading) is in no output; page furniture that Docling keeps in the body (a site's navigation or
+    sidebar, a footer that holds a heading) is read like any other text. `warnings` gives the number
+    of footnotes and endnotes, and of words before the first heading, left out this way. In `free`
+    mode its sections are the headings Docling labels, a contents list's own heading aside (the
+    model modes choose their own); text before the first heading is a front-matter section, however
+    short, and when no heading is found (also when the only headings are contents lists' own) the
+    whole text is one, which `warnings` says. It has no page numbers or
     boxes to give, and none is made up: `pages` is 0; each section's `page_start`, `page_end` and
     `heading_bbox`, each chunk's page fields, each reference's, footnote's and possible miss's
     `page` are None; the Unstructured export has no ``page_number`` or ``coordinates``, the Docling
@@ -378,7 +381,9 @@ class SectionTree:
     def to_markdown(self, body: bool = False) -> str:
         """Headings as Markdown: the document title (flag ``doc_title``) as '#', other headings
         as '#' x (level + 1), capped at six. With `body`, each heading is followed by its section's
-        text reflowed into paragraphs; otherwise front matter is left out. With `separate_footnotes`,
+        text reflowed into paragraphs; for a Docling document without pages a paragraph that
+        Markdown would read as a heading (one that starts with "#") gets a backslash before its first
+        "#"; otherwise front matter is left out. With `separate_footnotes`,
         the notes are not in the paragraphs, and not printed: they are in each section's
         `footnotes` (`to_dict()`, `to_json()`)."""
         out: list[str] = []
@@ -602,8 +607,16 @@ def _words_left_out(n: int) -> str:
 
 
 def _unpaged_warnings(resolved: list[dict]) -> list[str]:
-    """A Docling document without pages in which no heading was found: its whole text is one front-matter section."""
+    """A Docling document without pages in which no heading was found: its whole text is one front-matter section.
+    A document whose only headings are contents lists' own headings (no sections) gets this warning too."""
     return [NO_HEADING] if resolved and all("front_matter" in s["flags"] for s in resolved) else []
+
+
+def _logged(warnings: list[str]) -> list[str]:
+    """`warnings`, logged as every other warning of a run is."""
+    for warning in warnings:
+        logger.warning("%s", warning)
+    return warnings
 
 
 def _without_pages(misses: list[PossibleMiss]) -> list[PossibleMiss]:
@@ -714,7 +727,8 @@ async def asection(
         if len(ext.text) > s.max_chars:
             raise too_much_text(s.max_chars, len(ext.text), later=())
         if not ext.text.strip():
-            raise PdfError("the Docling document has no text")
+            # Without pages a configuration error: the input is no PDF (with pages, as before)
+            raise (PdfError if docling_input.has_pages(ext) else ConfigError)("the Docling document has no text")
     else:
         ext = await off_loop(
             extract_pdf, pdf_path, settings=s,
@@ -752,7 +766,7 @@ async def asection(
                 sections=[_public(x, paged) for x in resolved], mode="free", model=None, pages=n_pages,
                 usage=usage.summary(), seconds=round(time.monotonic() - t0, 2), extraction=ext, resolved=resolved,
                 auto=auto, possible_misses=misses(metrics),
-                warnings=warnings if paged else warnings + _unpaged_warnings(resolved),
+                warnings=warnings if paged else warnings + _logged(_unpaged_warnings(resolved)),
                 separate_footnotes=notes_apart,
             )
         mode = "quick"
@@ -792,7 +806,8 @@ async def asection(
             sections=[_public(x, paged) for x in resolved], mode=mode, model=model, pages=n_pages,
             usage=usage.summary(), seconds=round(time.monotonic() - t0, 2), downgraded=downgraded,
             extraction=ext, resolved=resolved, auto=auto, possible_misses=misses(metrics),
-            warnings=warnings if paged else warnings + _unpaged_warnings(resolved), separate_footnotes=notes_apart,
+            warnings=warnings if paged else warnings + _logged(_unpaged_warnings(resolved)),
+            separate_footnotes=notes_apart,
         )
 
 

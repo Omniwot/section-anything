@@ -3,7 +3,9 @@
 Gold files list headings as {"level", "title", "page"}; title includes any
 numbering ("2.3 Cell Cycle"). A predicted section matches a gold heading when
 its title (number + title) is ≥85% similar after normalization and it starts
-within ±1 page. Each gold heading matches at most one prediction.
+within ±1 page (when either side has no page, as for a Docling document
+without pages, the title alone decides). Each gold heading matches at most
+one prediction.
 
 Metrics: precision, recall, F1, and level agreement — the share of
 consecutive matched pairs whose relative depth (deeper / same / shallower)
@@ -44,7 +46,7 @@ def score(gold: list[dict], sections: list[dict]) -> dict:
     cands = []
     for gi, g in enumerate(gold):
         for pj, p in enumerate(pred):
-            # No page on either side (a Docling document without pages): the title alone decides.
+            # A page is None on one side or both (a Docling document without pages): the title alone decides.
             off = 0 if p["page"] is None or g["page"] is None else abs(p["page"] - g["page"])
             if off <= 1:
                 s = _sim(g["title"], p["title"])

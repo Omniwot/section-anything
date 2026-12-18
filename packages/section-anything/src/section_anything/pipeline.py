@@ -111,9 +111,12 @@ def _candidates(r: RawSection, ext: Extraction, loc: Locator, toc: Toc) -> list[
 def _assign(raw: list[RawSection], ext: Extraction, loc: Locator, toc: Toc) -> tuple[list, dict]:
     """Give each proposal one start offset no other proposal holds. A claimed offset blocks the offsets within 3
     characters of it; in a Docling document without pages only those on its own line (a heading of one or two
-    characters must not block the heading on the next line)."""
+    characters must not block the heading on the next line). A proposal on a contents line is dropped, except, in a
+    Docling document without pages, one on a line Docling labels as a heading: whether that heading is a contents
+    list's own is decided from what is under it (`docling_input._contents_heads`), not from the contents lines."""
     cands = [_candidates(r, ext, loc, toc) for r in raw]
-    unpaged = _unpaged_heads(ext) is not None
+    heads = _unpaged_heads(ext)
+    unpaged = heads is not None
     dropped = {"toc": 0, "duplicate": 0, "unanchored": 0}
     claimed: list[int] = []
     # Offsets within 3 of a claimed one, while every claimed offset is an int: then "more than 3 from every claimed
@@ -133,7 +136,8 @@ def _assign(raw: list[RawSection], ext: Extraction, loc: Locator, toc: Toc) -> t
         if not cands[i]:
             dropped["unanchored"] += 1  # nothing to anchor on: drop rather than guess
             continue
-        free = [(s, f) for s, f in cands[i] if not toc.contains(s)]
+        on_head = unpaged and raw[i].start_line in heads
+        free = cands[i] if on_head else [(s, f) for s, f in cands[i] if not toc.contains(s)]
         if not free:
             dropped["toc"] += 1
             continue

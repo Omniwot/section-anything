@@ -134,7 +134,8 @@ def _gap_limit(lines: list[Line]) -> float:
 
 def _unpaged_heads(ext: Extraction) -> set[int]:
     """The lines Docling labels as headings in a Docling document without pages, where nothing else ends a contents
-    list (every line is on one page, in one size of body text). Empty for every other input."""
+    list (all lines sit on one page and all body text has one size, so neither a new page nor a change of type ends
+    it). Empty for every other input."""
     hints = getattr(ext, "_derived", {}).get("docling")
     return hints.headers if hints is not None and hints.no_pages else set()
 
@@ -853,13 +854,10 @@ def _anchor_bookmarks(ext: Extraction) -> tuple[list[Anchored], list[OutlineItem
 
 def unpaged_contents_heads(ext: Extraction) -> set[int]:
     """The lines of a Docling document without pages that Docling labels as headings and that are a contents list's
-    own heading: the title line of a contents list (`toc_of`), or a heading that reads as one ("Contents", "Table of
-    contents", `OPEN_TITLE`) right above another heading, when the entries of the list are headings themselves.
-    Empty for every other input."""
-    heads = _unpaged_heads(ext)
-    toc = toc_of(ext).lines if heads else set()
-    return {i for i in heads if (i in toc and TOC_TITLE.match(ext.lines[i].text.strip()))
-            or (i + 1 in heads and OPEN_TITLE.match(_despaced(ext.lines[i].text)))}
+    own heading, decided by what is under the heading (`docling_input._contents_heads`). Empty for every other
+    input."""
+    hints = getattr(ext, "_derived", {}).get("docling")
+    return hints.contents_heads if hints is not None and hints.no_pages else set()
 
 
 def _anchor_own_lines(ext: Extraction) -> tuple[list[Anchored], list[OutlineItem]]:
