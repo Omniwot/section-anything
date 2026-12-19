@@ -337,19 +337,34 @@ section-anything scanned.json                        # the Docling document itse
   page and character caps apply; the file-size cap and the extraction worker do not, as no PDF is
   read.
   With `auto`, Docling's levels are not counted as outline evidence for its own headings, so Free's
-  confidence rests on numbering, style and heading names.
-- **A Docling document without pages** (one that Docling made from a Word, HTML, Markdown or
-  plain-text file, whose items carry no page numbers) works too. Its text is read in Docling's
-  order, and heading levels come from Docling's levels. Nothing about pages is made up: `tree.pages`
-  is 0; `page_start`, `page_end` and `heading_bbox` of each section, the page fields of each chunk,
-  and the `page` of each reference, note and possible miss are None; the Unstructured export has no
-  `page_number` or `coordinates`, and `to_docling_document()` has no provenance; `tree.warnings`
-  says so. The running header and footer rules need pages and are off: only what Docling itself
-  marks as a page header or footer, or puts outside its body layer (Word headers and footers,
-  comments, notes, hidden text, an HTML page's title), is left out of the text. Tested on small
-  documents built by hand and on a few small Word, HTML and Markdown files converted with Docling
-  2.158, not on a collection of real documents. As hints for a PDF (`docling=`), such a document
-  gives no hints.
+  confidence rests on numbering, style and heading names (with pages or without).
+- **A Docling document without pages** (one that Docling made from a Word, HTML, Markdown, AsciiDoc
+  or plain-text file, whose items carry no page numbers) works too, so long documents written in
+  those formats can be sectioned without a PDF. Only Docling's body layer is read, in Docling's
+  order: what Docling keeps outside it (a Word file's headers, footers, comments, hidden text,
+  footnotes and endnotes; a web page's `<title>` and the text its HTML reader sets apart before the
+  first heading) is in no output, and `tree.warnings` gives the number of notes and words left out
+  this way. A paragraph or heading that Docling stores as runs of bold, italic, linked or code text
+  is one paragraph or heading. In `free` mode the sections are the headings Docling labels, a
+  contents list's own heading aside; levels come from Docling's levels, starting at 1, and when a
+  document has several titles each title starts a top-level section (in a Word file whose headings
+  use two or more levels, the headings keep their levels beside the titles). Text before the first
+  heading is a front-matter section; when no heading is found, all the text is one, with a warning.
+  Nothing about pages is made up: `tree.pages` is 0; `page_start`, `page_end` and `heading_bbox` of
+  each section, the page fields of each chunk, and the `page` of each reference, note and possible
+  miss are None; the Unstructured export has no `page_number` or `coordinates`, and
+  `to_docling_document()` has no provenance; `tree.warnings` says so. The running header and footer
+  rules need pages and are off. The page cap does not apply; the character cap does. Known gaps,
+  among others: page furniture that Docling keeps in the body (a site's navigation or sidebar, a
+  footer that holds a heading) is read as text and sections; a heading named Contents is left out
+  only when at least half the lines under it equal later headings, so other contents lists keep
+  their heading as a section; bold paragraphs without heading styles are not headings; Word
+  footnotes, endnotes and comments are left out; a table or a code block is one paragraph. The
+  changelog lists every known gap. Tested with Docling 2.158 in `free` mode on 24 made-up files of
+  these formats, on 612 README files and on 61 real web pages and 39 real Word files not used while
+  building: in those real files, 0 of 61 and 0 of 39 lost a Docling heading (headings named like a
+  contents list aside) or a body word (the figures are in the changelog). The model modes were not
+  run on such documents. As hints for a PDF (`docling=`), such a document gives no hints.
 - `docling=` belongs to one PDF: `section_many` and folder mode refuse it. The MCP server does not
   take Docling output yet.
 
@@ -382,6 +397,10 @@ section-anything report.json --separate-footnotes --format json
   to `tree.warnings`.
 - Markdown output does not print the notes, and `to_unstructured_elements()` and
   `to_docling_document()` leave them out; they are in `to_dict()` / `to_json()` and on the chunks.
+- A Docling document without pages: notes that Docling keeps in the body layer are set apart as
+  above, with `page` None. Word footnotes and endnotes are outside it (Docling 2.158 keeps them
+  after the body, without their markers), so they are not read and cannot be listed;
+  `tree.warnings` gives their number. Checked on made-up files only, not on real Word notes.
 - Experimental: checked on documents converted by one Docling version. The option, the field names
   and where a note is placed may change.
 
@@ -393,13 +412,13 @@ section-anything report.json --separate-footnotes --format json
 |---|---|
 | `number`, `title` | numbering as printed (`"2.3"`, `"Chapter 4"`, or `""`) and the heading text |
 | `level` | 1 = top level, 2 = its subsections, ... The document title (flag `doc_title`) is level 1, beside the top divisions (a document's top-level parts), in every mode |
-| `page_start`, `page_end` | 1-based physical pages |
+| `page_start`, `page_end` | 1-based physical pages; None for a Docling document without pages |
 | `start`, `end` | character range of the section's own text in `tree.text` (up to the next heading) |
 | `flags` | `doc_title` (the document's own title), `front_matter` (text before the first heading), `generated_title` (`standard` wrote a title for text that has no printed heading), `kept_strong` (`quick` or `standard` left out a heading Free had strong evidence for, and it was put back: see `keep_strong` under Settings), `from_contents` (added by the opt-in contents check), and checks such as `start_marker_fuzzy`, `title_not_in_text` |
 | `confidence` | `free` only: 0 to 1, how much of Free's own evidence backs the heading (the PDF's outline lists it; its style is used on several pages and for little else; its number follows the previous one; a standard name such as References; not over ten words). A ranking within a document, fitted mostly on papers and READMEs, not a probability. `None` for front matter and in the model modes |
 | `parent` | index in `tree.sections` of the nearest enclosing section, or `None` |
 | `heading_path` | headings from the outermost enclosing section down to this one: `["1 Introduction", "1.1 Scope"]`. The document title's path is the title alone and front matter's is empty; neither is a parent |
-| `heading_bbox` | where the heading is printed: `{"page": 4, "x0": 65.91, "y0": 545.84, "x1": 128.24, "y1": 560.24}`, PDF points from the page's bottom-left corner (the union box when a heading wraps onto several lines; a Docling-document input keeps Docling's own box). `None` for front matter and for a title a model wrote (flag `generated_title`), which is printed nowhere |
+| `heading_bbox` | where the heading is printed: `{"page": 4, "x0": 65.91, "y0": 545.84, "x1": 128.24, "y1": 560.24}`, PDF points from the page's bottom-left corner (the union box when a heading wraps onto several lines; a Docling-document input keeps Docling's own box). `None` for front matter, for a title a model wrote (flag `generated_title`), which is printed nowhere, and for a Docling document without pages |
 
 - `tree.to_markdown()`: the document title as `#`, every other heading as `#` x (level + 1),
   capped at six. `to_markdown(body=True)` adds each section's text, reflowed into paragraphs,
@@ -421,8 +440,11 @@ section-anything report.json --separate-footnotes --format json
   could not read, in plain words. "no readable text on 3 of 40 pages (pages 2, 17-18)" names the
   pages that gave no text while others did: blank pages, images or scans (which need OCR first), or
   text stored in a way this library does not read. A PDF with more than 5,000 bookmarks gets a note
-  that only the first 5,000 were read. Empty when there is nothing to say. A PDF with no text on
-  any page is still an error.
+  that only the first 5,000 were read. A Docling document without pages gets a note that it has no
+  page numbers, and notes when no heading was found, when footnotes or endnotes outside Docling's
+  body layer were left out, and when a web page's words before its first heading were left out
+  (with their numbers). Empty when there is nothing to say. A PDF with no text on any page is still
+  an error.
 - `tree.references()`: the internal cross-references in the text, each linked to its section
   ([Cross-references](#cross-references)).
 - `tree.lookup(instruction)`: the section an instruction cites by number or title, with the
@@ -518,7 +540,7 @@ Each reference is a dict (`section_anything.Reference`):
 | `start`, `end` | character range in that section's own text (`tree.text[sec["start"]:sec["end"]]`) |
 | `text` | the matched words, whitespace collapsed: `"Section 4.2"`, or `"5"` for a later member of a list |
 | `expression_start`, `expression_end` | range of the whole expression the item belongs to (`"Sections 3, 5 and 9"`) |
-| `page` | 1-based page the reference starts on |
+| `page` | 1-based page the reference starts on; None for a Docling document without pages |
 | `kind` | `single`, `range`, or `relative` (read from where it stands: "this Part", "subsection (2)") |
 | `label`, `number` | the structural word (`"section"`, `"appendix"`, `"paragraph"`) and the number as written, list members and ranges filled in: `"12(3)(b)"`, `"4 to 7"` |
 | `status` | `resolved`, `ambiguous`, `unresolved` or `external` |
@@ -749,12 +771,13 @@ for chunk in HybridChunker().chunk(doc):
 - `to_unstructured_elements()` returns Unstructured's element dicts (its JSON format): a `Title`
   per heading, then a `NarrativeText` per body paragraph. A `Title`'s `category_depth` is 0 for
   the document title and level - 1 for other headings; `parent_id` points to the enclosing
-  heading. Front matter has no `Title`. Each element has `page_number` and `coordinates`.
+  heading. Front matter has no `Title`. Each element has `page_number` and `coordinates`, except
+  for a Docling document without pages.
 - `chunk_by_title` starts a chunk at every `Title`. By default it also merges short sections into
   one chunk; `combine_text_under_n_chars=0` keeps every section apart.
 - `to_docling_document()` returns a `DoclingDocument`: the document title as a `TitleItem`, other
   headings as `SectionHeaderItem`s at their level, and body paragraphs as text items under their
-  heading, with page, box and character span.
+  heading, with page, box and character span (none for a Docling document without pages).
 - `HybridChunker` gives each chunk `meta.headings`: the document title, then the section's
   `heading_path`. Its default tokenizer downloads a Hugging Face model; pass `tokenizer=` to use
   another.

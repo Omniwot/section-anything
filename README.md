@@ -320,8 +320,8 @@ To run Docling's `HybridChunker` or Unstructured's `chunk_by_title` on these hea
 tree with `tree.to_docling_document()` or `tree.to_unstructured_elements()`
 ([how](packages/section-anything/README.md#use-doclings-or-unstructureds-chunkers)). If you already
 run Docling, `section("report.pdf", docling=doc)` takes its layout labels as hints, and
-`section(doc)` sections a scanned PDF from Docling's text, or a Word, HTML or Markdown file that
-Docling converted (no page numbers there)
+`section(doc)` sections a scanned PDF from Docling's text, or a Word, HTML, Markdown, AsciiDoc or
+plain-text file that Docling converted (no page numbers there; known gaps in the changelog)
 ([how](packages/section-anything/README.md#use-with-docling)).
 
 ## Limitations

@@ -3,27 +3,236 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## Unreleased
+## 0.1.22 (unreleased)
+
+A Docling document without page numbers works as the input: one that Docling made from a Word, HTML, Markdown,
+AsciiDoc or plain-text file. 0.1.21 refused such a document with "the Docling document has no text". It is read
+from Docling's body layer, and in `free` mode its sections are the headings that Docling's readers found in the
+markup: this builds on Docling's own heading labels. For PDFs and Docling documents that have page numbers the
+output is the same as 0.1.21's on every development document the release checks ran; the type of the page fields
+and the JSON schema change for every input (see "Changed"). Only `free` mode was run on this code. Read the known
+gaps below before relying on it; several are about web pages and Word files.
 
 ### Added
 
-- **A Docling document without pages works as the input.** A Docling document that Docling made from a Word, HTML,
-  Markdown or plain-text file has no page numbers on its items, and `section(doc)` refused it with "the Docling
-  document has no text". It is now read in Docling's order, with heading levels from Docling's levels. Nothing
-  about pages is made up: `tree.pages` is 0; each section's `page_start`, `page_end` and `heading_bbox`, each
-  chunk's page fields, and the `page` of each reference, note and possible miss are None; the Unstructured export
-  has no `page_number` or `coordinates`, and `to_docling_document()` has no provenance; `tree.warnings` says so.
-  The running header and footer rules need pages and are off for such a document: only what Docling itself marks
-  as a page header or footer, or puts outside its body layer (Word headers and footers, comments, notes, hidden
-  text, an HTML page's title), is left out of the text. `Section.page_start` and `page_end` and `Footnote.page`
-  are now typed `int | None`. A Docling document with page numbers gives the same output as before. Tested on small
-  documents built by hand and on a few small Word, HTML and Markdown files converted with Docling 2.158, not on a
-  collection of real documents.
+- **A Docling document without pages works as the input.** `section(doc)`, and the command line with the
+  document's JSON, read Docling's body layer in Docling's order: the paragraphs, list items, tables and headings
+  that Docling's own text export prints. A paragraph or list item that Docling stores as runs of bold, italic,
+  linked or code text is one paragraph, and a Markdown heading with such runs is one heading. A table is read once;
+  a cell whose own text is blank, or that holds a table, a picture or a heading (a table used for layout), is read
+  after its row, and a heading inside such a cell is a section. A caption that Docling links to its table or
+  picture is read once, where Docling's own text export puts it. Tested with Docling 2.158.
+- **Its sections are Docling's headings.** In `free` mode every heading with text that Docling labels in the body
+  layer is a section, except a contents list's own heading (how that is decided is under "Known gaps"): no rule
+  adds, drops or joins one. Two headings in a row are two sections, and no body line is joined to the heading after
+  it. A printed contents list is text, not a source of sections. Heading levels come from Docling's levels, the
+  lowest level used as 1. When a document has more than one title (Markdown `#`, HTML `<h1>`, Word's Title
+  style), or a title after other headings, each title is a top-level section with the other headings one level
+  under it; in a Word file whose headings use two or more levels, a title is a top-level section and the headings
+  keep Docling's levels, so they sit beside the titles. A single title before every other heading stays the
+  document's title.
+- **Front matter and no heading.** Text before the first heading is a front-matter section, however short. When no
+  heading is found (as in a plain-text file, a web page without heading tags, or a Word file whose headings are
+  bold paragraphs without heading styles), all the text is one front-matter section and `tree.warnings` says so;
+  the same holds when the only headings are contents lists' own headings. Front matter and the document title keep
+  their chunks to themselves. A PDF in which no heading is found gives no sections, as before.
+- **What Docling keeps outside its body layer is not read**, not even into `tree.text`: a Word file's headers,
+  footers, comments, hidden text, footnotes and endnotes; a web page's `<title>` and the text Docling's HTML reader
+  sets apart before the first heading (unless its `infer_furniture` option is off). What Docling keeps in the body
+  is read, page furniture included (see "Known gaps"). `tree.warnings` gives the number of footnotes and endnotes
+  left out this way, and for a web page the number of words before the first heading. Like every other warning,
+  these are logged too.
+- **Nothing about pages is made up.** `tree.pages` is 0; each section's `page_start`, `page_end` and
+  `heading_bbox`, each chunk's page fields, and the `page` of each reference, note and possible miss are None; the
+  Unstructured export has no `page_number` or `coordinates` (its `filetype` is the source's type when Docling
+  recorded one); `to_docling_document()` has no provenance; `tree.warnings` says so, and the command-line summary
+  says "no pages". The running header and footer rules need pages and are off, and no hyphen at the end of a line
+  is taken out to join a word. `possible_misses` keeps up to one entry per 11,500 characters of text (5 pages of
+  2,300 characters), at least 3. In `to_markdown(body=True)` a paragraph that Markdown would read as a heading (a
+  line from a code block that starts with "#") gets a backslash before its first "#".
+- **A document without text is refused as before.** A Docling document whose body layer holds no text raises what
+  0.1.21 raised ("the Docling document has no text", exit code 4 on the command line), so `section_many` and the
+  command line record that file as failed and carry on with the others.
+- `evaluate.score` matches a heading by its title alone when either side has no page.
+
+### Changed
+
+- `Section.page_start` and `page_end`, `Footnote.page` and the `page_start` and `page_end` of the MCP
+  `read_sections` result are now typed `int | None`, and `SectionTree.json_schema()` allows null for them, for every
+  input. PDFs and Docling documents with pages still always give whole numbers; code checked with a type checker
+  may need a None check.
+
+### Measured
+
+"Not used while building" means the files were set aside before any of them was opened, and read once, after the
+code was fixed and the pass marks were written down. "Made-up" means small files written for this test after the
+code was fixed, by an author who saw neither the code nor any earlier test file. "Development" means files that
+were used while building. All in `free` mode, no model, Docling 2.158.0. Every heading figure below leaves out the
+headings named like a contents list (Contents, Content, Table of contents, TOC, Index), whether the library kept
+them as sections or not, and headings without text; how many of those were kept is under "Known gaps".
+
+- **README files, not used while building.** 612 README files of public GitHub repositories (the GitHub part of
+  the READoc data set; the other 612 were used while building; PDF copies of 563 of the 612 were development files
+  of earlier releases), converted by Docling's Markdown reader, and once more as HTML rendered from the same
+  Markdown and converted by Docling's HTML reader (not real web pages). Markdown; HTML:
+  - Docling's headings kept as sections: 9,725 of 9,725; 9,723 of 9,723. Files with a section that is not a Docling
+    heading: 0; 0.
+  - Docling's body-layer words in the section bodies: 653,079 of 653,079; 651,290 of 651,290. Files in which the
+    library prints a word more often than Docling's body layer holds it: 0; 0.
+  - Paragraphs and list items that Docling stores as runs, kept whole: 8,536 of 8,536; 7,911 of 7,911.
+  - Files with a piece of text in the wrong section (each body-layer paragraph, list item, table and code block
+    must stand in the section of the Docling heading before it): 0 of 612; 0 of 612.
+  - Warning about words before the first heading: due in 0 and 40 files, given in exactly those. The no-pages
+    warning: in 612 of 612 files of each kind.
+  - Heading-tree score against the README's own headings (READoc's TEDS, 0 to 100, lines inside code blocks not
+    read as headings), mean over 612 files: 98.18; 98.26. Docling's own Markdown export of the same conversions:
+    97.69; 98.34. The sections are Docling's own headings, so the two are expected to be close. One Markdown file
+    scores 67.4 with both, although its 12 sections are right: three one-line code spans written with three
+    backticks open a code block in the scoring code's reading of the README, which then hides three of its
+    headings.
+  - Library errors: 0; 0. Longest single reading: 0.15 s; 0.02 s (one laptop).
+- **Real web pages and Word files, not used while building.** 61 public web pages and 40 public Word files, set
+  aside before any was opened (another 61 and 40 were used while building). Docling's Word reader could not load 1
+  of the 40 Word files, so n is 39. Files failing each measure, web pages (n 61); Word files (n 39):
+  - a Docling heading lost, or a section that is not a Docling heading: 0; 0 (headings kept: 1,289 of 1,289;
+    316 of 316);
+  - a paragraph or list item stored as runs not kept whole: 0; 0 (3,821 and 436 kept whole);
+  - a body-layer word lost: 0; 0 (187,976 and 64,503 words);
+  - a piece of text in the wrong section: 0; 0;
+  - a warning missing or not due (no pages; no heading; footnotes and endnotes; words before the first heading):
+    0; 0. The last three were due in 49 web pages (words before the first heading), 17 Word files (no heading)
+    and 8 Word files (footnotes or endnotes), and given there, with the right number where it has one, and
+    nowhere else;
+  - library errors and empty results: 0; 0.
+- **Made-up files.** 24 small files (6 Markdown, 6 Word, 6 HTML, 4 AsciiDoc, 2 plain text) with their headings,
+  parents and text written down by their author, converted by Docling's own readers: 24 of 24 passed every check
+  (headings found with the right parents: 1,344 of 1,344; each paragraph whole in one paragraph, runs included; each
+  piece of text in its section; the exact words in `tree.text`, the section bodies, the chunks and
+  `to_markdown(body=True)`; nothing from outside the body layer in any output; the warnings; only section headings as
+  Markdown heading lines). Two limits: the contents lists in these files hold only entries that repeat a heading's
+  words, the shape whose heading the library leaves out (other shapes are under "Known gaps"); and one Word file uses
+  the Title style twice with two heading levels: its headings sit beside the titles, as the check, set before the run,
+  expects for Word files; by the heading ranks the author gave, 4 of its headings would sit under a title instead
+  (1,340 of 1,344 read that way). The longest file, 1,231 headings, took 0.1 s.
+- **For information, Docling documents made from PDFs with their pages removed.** 70 development documents, each
+  converted twice by Docling (with its heading-level stage and without it), then stripped of page numbers: 140
+  runs, no error in 140, and Docling's body-layer words all in `to_markdown(body=True)` in 140 of 140. Such a
+  document is not a supported input: a Docling document made from a PDF has pages, and on these copies Docling's
+  headings are a layout model's guesses, which this reading trusts as they are.
+- **Release checks against 0.1.21 (development, `free` mode, no model):**
+  - Trees from the saved text of each PDF, 3,991 readings of 18 development sets: identical to 0.1.21's in 3,991
+    of 3,991.
+  - Read from the PDF files: 15 long PDFs, identical in every recorded output in 15 of 15. Trap set
+    (`benchmarks/section-traps`, 8 made-up PDFs): the same rows as 0.1.21, and identical outputs in 8 of 8.
+  - Docling JSON with pages as input: 70 development documents, each converted twice by Docling (140 runs):
+    identical in 140 of 140 (`to_dict()`, Markdown, section bodies, chunks, references, the Unstructured export,
+    warnings).
+  - Copies of documents without pages with a page number added to every item: 75 development documents and the 24
+    made-up files above, each with `separate_footnotes` off and on: identical to 0.1.21 in 150 of 150 and 48 of 48.
+  - `SectionTree.json_schema()`: changed only by the `int | None` typing under "Changed".
+
+### Known gaps
+
+All for a Docling document without pages; PDFs and Docling documents with pages are not affected.
+
+- **Contents lists: when a heading named Contents is left out.** A heading named Contents, Table of Contents or a few
+  similar titles (Brief contents, Sommaire, Índice and the like; a closing colon or full stop is allowed) is left out
+  as a section only when the lines right under it are contents entries and at least half of them equal a later heading
+  once a leading number or label ("2.1", "Chapter 2"), dot leaders and a closing page number are taken off. Its
+  heading is then no section, and its lines stay as text of the section before. Every other heading named this way
+  stays a section that holds its list, and no word is lost: a contents list at the end of a document, in a table,
+  worded differently from the headings, or with fewer than half its entries equal to later headings; a list under a
+  title such as "Index", "Content", "Table of content" or "Outline". Entries with uneven labels ("Appendix A",
+  "Step 3"), different accents, or a page number after a single space do not count as equal, and a few rarer shapes
+  (two contents titles in a row, a heading such as "3D" that starts like a number) can go either way; no word is lost
+  in them. The other way round, a list under "Contents" whose short lines equal later headings once numbers are taken
+  off is read as a contents list even when it is not one (a parts list "2 Kettles", "4 Cups" in a document with the
+  headings "Kettles" and "Cups"). In the files not used while building, of 33 such headings in the 612 README files
+  (the same in both forms) 23 were left out and 10 kept (at least 3 of the kept ones head a real contents list under
+  "Content", "Table of content" or "Index"), and of 34 in the 100 real web pages and Word files 16 were left out and
+  18 kept. The heading figures under "Measured" leave headings named this way out of the count either way, so they do
+  not show this gap.
+- **Page furniture that Docling keeps in the body is read.** A web page's navigation, sidebars, site header,
+  on-page contents and a `<footer>` that holds a heading are read as sections and paragraphs: Docling keeps them
+  in the body, and the JSON does not say what they were. A site name in a page's top heading becomes a top-level
+  section that holds the navigation.
+- **Text before a web page's first heading is left out.** Docling's HTML reader puts it outside the body layer by
+  default; it is not read (convert with `infer_furniture` off to keep it), and `tree.warnings` counts its words.
+- **Word footnotes, endnotes and comments are left out.** Docling 2.158 keeps footnotes and endnotes after the body,
+  without their numbers or their markers in the text, so they cannot be placed: they are not read,
+  `separate_footnotes` lists none of them, and `tree.warnings` gives their number. Word comments are left out too,
+  without a warning.
+- **Word files that use the Title style more than once.** Each title is a top-level section; the headings sit
+  beside the titles when the file uses two or more heading levels, and under them when it uses one.
+- **Bold paragraphs are not headings.** Without heading styles or Markdown or HTML heading marks, Docling labels no
+  heading, and the document is one front-matter section with a warning. In 17 of the 39 real Word files above
+  Docling labelled no heading.
+- **A Markdown heading underlined with `===` or `---` that holds italic, bold or code is not a heading.** Docling
+  gives it no text.
+- **Two headings stay two sections.** A chapter label and its title given as two headings ("Chapter 2", then "The
+  hill path") are two sections, the first one empty; so are two Word heading paragraphs that make one heading.
+- **Level numbers.** With one title and one heading level, the headings come out at level 2 under the title; with
+  more levels, at level 1 beside it. With one title and one heading level, a heading that starts with a number
+  ("4. Frost guard") can be read one level higher and take the headings after it as its subsections. A heading
+  that starts with "Chapter" and a word ("Chapter about crops") is split into the number "Chapter about" and a
+  title; its words are kept, but a lookup by the full title does not find it.
+- **Tables, code and lists lose some shape.** A table is one paragraph in the section bodies, the Markdown and the
+  chunks (`tree.text` keeps one line per row); a code block is one paragraph without its line breaks and spacing;
+  numbered list items lose their numbers (Docling keeps the number apart from the item's text).
+- **Captions** are placed where Docling's own text export places them, also where the source shows them elsewhere.
+- **Permalink signs stay in titles.** A ¶, § or # that a web page puts at the end of a heading stays in the
+  section's title.
+- **A `.txt` file is read by Docling's Markdown reader**: a line that starts with "#" becomes a heading without its
+  "#", and wrapped or list-like lines can be joined.
+- **Repeated text stays in the text.** Without pages no line is taken for a running header or footer; only what
+  Docling itself labels as a page header or footer is left out.
+- **Confidence is lower.** Free's confidence counts a heading style used on two or more pages, which cannot happen
+  without pages, so it is lower and `auto` is more likely to call the model. Not measured on this code.
+- **Partly paged documents.** A Docling document in which only some items carry a page reads as before: items
+  without a page are left out, without a warning.
+- **Older Docling JSON.** In JSON written by older Docling versions (schema older than 1.11.0) the runs of a
+  paragraph are joined with a space, as docling-core joins them when it loads such a file. Tested on made-up files
+  only.
+- **Hand-built JSON.** A heading level that is not a whole number Docling would write (0, "2", True) can put the
+  heading at the deepest level; a caption whose table stands inside a paragraph of runs is read at the end of the
+  document. Docling's readers do not write these shapes. Control characters between words (form feed and the like)
+  are taken out, which joins the two words, as with pages.
+- **An empty body is refused.** A document whose body layer is empty is refused with "the Docling document has no
+  text", also when it has text outside the body layer. The message of the character cap says "PDF" for a JSON file
+  too, and the command line's summary of several files counts JSON files as PDFs.
+- **Caps.** `max_pages` and `--max-pages` never refuse a document without pages; the character cap (`max_chars`,
+  5,000,000 characters by default) applies.
+- **Time with the outline check on for `quick` or `standard`.** When `demote_unlisted_headings` includes `quick` or
+  `standard` (it is `free` only by default), that check compares each heading of Docling's heading list with every
+  section of a document without pages that has two or more heading levels, so its time grows with the square of
+  the number of headings. With the default settings no mode runs it without pages. A faster matching was built for
+  this release and taken out before the final tests, because it could not be checked.
+- **Spreadsheets and slides take the path with pages.** Docling gives XLSX and PowerPoint files pages, so they are
+  read as Docling documents with pages, as in 0.1.21 (a slide's speaker notes are in `tree.text`). Not tested here.
+
+### Not tested
+
+- `quick`, `standard` and `auto` with a real model, and local models, on documents without pages (only the unit
+  tests' stand-in model).
+- The LangChain, LlamaIndex, Haystack and LightRAG loaders with such documents. They pass the None page fields on;
+  LlamaIndex shows `page_start: None` among the metadata its model reads, and LightRAG's loader joins a word that a
+  hyphen splits at a line end, which this reading does not.
+- `section_many` and folder mode with such documents, beyond unit tests (the MCP server does not take Docling output);
+  Docling versions other than 2.158.0; PowerPoint, ODT, EPUB, LaTeX, JATS, CSV, audio and e-mail conversions; memory
+  on a very large JSON file; Windows.
+- Web pages with headings inside header, navigation or side elements, and Word files with Word's own heading
+  numbering, custom heading styles, text boxes or tracked changes, beyond what the real files above happen to hold;
+  `separate_footnotes` on real Word notes.
+- Chunk sizes, the section text of `to_json(text=True)`, the Unstructured element types, and references and possible
+  misses beyond their page fields; `to_docling_document()` and partly paged documents beyond a few development
+  files.
+- Among the real files, the no-heading and notes warnings were due only in Word files.
 
 ### Documentation
 
-- The package README and the `docling_input` module no longer say that a Docling document without page
-  information is refused (see "Added").
+- The package README describes Docling documents without pages, their warnings and their known gaps; the output
+  tables say which fields are None for them. The root README names plain-text and AsciiDoc files among Docling's
+  conversions.
 
 ## 0.1.21 (2026-12-18)
 
