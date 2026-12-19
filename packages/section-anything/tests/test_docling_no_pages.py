@@ -193,21 +193,46 @@ def test_one_heading_only():
     assert tree.section_bodies() == [[LEAD], ["The shed roof needs new felt."]]
 
 
-def test_an_empty_document_is_refused_as_before(tmp_path, capsys):
-    """No text in the body layer: the input is refused with "the Docling document has no text", as before, now as an
-    error about the input (exit 2 from the command line), never one about a PDF."""
-    for d in (Builder().d, Builder("text/html").d):
-        with pytest.raises(section_anything.ConfigError, match="^the Docling document has no text$") as got:
-            section_anything.section(d)
-        assert not isinstance(got.value, section_anything.PdfError)
+def _empty_page(tmp_path) -> str:
     b = Builder("text/html")
     b.group()  # a list with no items: still no text
     b.text("title", "Page title only", layer="furniture")  # a web page's <title>, outside the body layer
-    path = tmp_path / "made-up.json"
+    path = tmp_path / "empty.json"
     path.write_text(json.dumps(b.d), encoding="utf-8")
-    assert main([str(path)]) == 2
+    return str(path)
+
+
+def _good_doc(tmp_path) -> str:
+    d, _texts = three_levels()
+    path = tmp_path / "good.json"
+    path.write_text(json.dumps(d), encoding="utf-8")
+    return str(path)
+
+
+def test_an_empty_document_raises_the_no_text_error_of_release_0_1_21(tmp_path, capsys):
+    """No text in the body layer (nothing, an empty list, only a page title): PdfError "the Docling document has no
+    text", exit 4 from the command line, as release 0.1.21 gives."""
+    for d in (Builder().d, Builder("text/html").d):
+        with pytest.raises(section_anything.PdfError, match="^the Docling document has no text$"):
+            section_anything.section(d)
+    assert main([_empty_page(tmp_path)]) == 4
+    assert "the Docling document has no text" in capsys.readouterr().err
+
+
+def test_a_batch_records_an_empty_document_as_failed_and_sections_the_next(tmp_path):
+    results = list(section_anything.section_many([_empty_page(tmp_path), _good_doc(tmp_path)], "free",
+                                                 on_error="record"))
+    assert [r.tree is None for r in results] == [True, False]
+    assert isinstance(results[0].error, section_anything.PdfError)
+    assert [s["title"] for s in results[1].tree.sections][:2] == ["Field Guide to Quiet Lakes", "Shorelines"]
+
+
+def test_the_command_line_with_two_files_sections_the_good_one_after_an_empty_one(tmp_path, capsys):
+    out = tmp_path / "out"
+    assert main([_empty_page(tmp_path), _good_doc(tmp_path), "-o", str(out)]) == 4  # one failed
     err = capsys.readouterr().err
-    assert "the Docling document has no text" in err and "PDF" not in err
+    assert "1 done, 1 failed" in err and "the Docling document has no text" in err
+    assert [p.name for p in out.iterdir()] == ["good.md"]
 
 
 def test_headings_of_one_level_are_all_top_level_and_a_title_repeated_keeps_its_place():

@@ -381,9 +381,10 @@ class SectionTree:
     def to_markdown(self, body: bool = False) -> str:
         """Headings as Markdown: the document title (flag ``doc_title``) as '#', other headings
         as '#' x (level + 1), capped at six. With `body`, each heading is followed by its section's
-        text reflowed into paragraphs; for a Docling document without pages a paragraph that
-        Markdown would read as a heading (one that starts with "#") gets a backslash before its first
-        "#"; otherwise front matter is left out. With `separate_footnotes`,
+        text reflowed into paragraphs. Without `body`, front matter is left out. For a Docling
+        document without pages, a body paragraph that Markdown would read as a heading (up to three
+        spaces, one to six "#", then a space, a tab or the line's end) gets a backslash before its
+        first "#". With `separate_footnotes`,
         the notes are not in the paragraphs, and not printed: they are in each section's
         `footnotes` (`to_dict()`, `to_json()`)."""
         out: list[str] = []
@@ -727,8 +728,7 @@ async def asection(
         if len(ext.text) > s.max_chars:
             raise too_much_text(s.max_chars, len(ext.text), later=())
         if not ext.text.strip():
-            # Without pages a configuration error: the input is no PDF (with pages, as before)
-            raise (PdfError if docling_input.has_pages(ext) else ConfigError)("the Docling document has no text")
+            raise PdfError("the Docling document has no text")
     else:
         ext = await off_loop(
             extract_pdf, pdf_path, settings=s,

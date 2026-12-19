@@ -400,10 +400,15 @@ class Block:
     root: str = "body"  # the tree it hangs in: Docling's body tree or its furniture tree
 
 
+# Letters that render blank: braille blank, Hangul fillers
+BLANK_LETTERS = frozenset("\u2800\u3164\u115f\u1160\uffa0")
+
+
 def _visible(text: str) -> bool:
-    """`text` has a character that shows: not only spaces, zero-width or other format characters, control characters
-    or combining marks."""
-    return any(not (unicodedata.category(c)[0] in "ZM" or unicodedata.category(c) in ("Cc", "Cf")) for c in text)
+    """`text` has a character that shows: not only spaces, zero-width or other format characters, control characters,
+    combining marks or letters that render blank (`BLANK_LETTERS`)."""
+    return any(not (unicodedata.category(c)[0] in "ZM" or unicodedata.category(c) in ("Cc", "Cf")
+                    or c in BLANK_LETTERS) for c in text)
 
 
 def _captions(d: dict) -> tuple[dict[str, list[str]], list[str]]:
@@ -573,80 +578,97 @@ def _in_body(item: dict) -> bool:
 
 PLACE_WIDTH = 612.0  # the width of every placeholder box of a document without pages
 CONTENTS_ENTRY_MAX_WORDS = 16  # a paragraph line of a contents list: at most this many words
-# The end of a heading that a contents title may carry: spaces, a colon, a permalink sign ("Contents:", "Contents¶")
-TITLE_END = re.compile(r"[\s:¶§#]+$")
+# The end of a heading that a contents title may carry: spaces, a colon, a full stop, a permalink sign
+TITLE_END = re.compile(r"[\s:.¶§#]+$")
+# A closing page-like number after a tab or two spaces (after dot leaders it goes with the leaders)
+CLOSING_PAGE = re.compile(r"(?:\t|\s{2,})(?:\d{1,4}|[ivxlc]{1,7})\s*$", re.I)
+# A list item's own mark at the start: "a)", "b.", "ii)"
+ITEM_MARK = re.compile(r"^\s*(?:[a-z]|[ivxlc]{1,7})[.)]\s+", re.I)
+
+
+def _contents_key(text: str) -> str:
+    """The key of a contents entry or a heading: its canonical text after dropping, in this order, dot leaders with
+    what follows them, a closing page-like number (1 to 4 digits or a roman numeral, after a tab or two spaces), and
+    a leading number or label ("2.1", "a)", "Chapter 2", "Part II:"); a text that is nothing but its number or label
+    keeps it."""
+    from section_anything.structure import ENTRY_LABEL, LEADERS
+
+    t = LEADERS.split(text, maxsplit=1)[0]
+    t = CLOSING_PAGE.sub("", t)
+    m = ENTRY_LABEL.match(t) or ITEM_MARK.match(t)
+    if m and t[m.end():].strip():
+        t = t[m.end():]
+    return canon(t)
 
 
 def _contents_heads(pieces: list[tuple[dict, int, str]], heads: set[int]) -> set[int]:
-    """The heading lines (`heads`, indexes into `pieces`) that are a contents list's own heading, decided by what is
-    under the heading, never by its title alone.
+    """The heading lines (`heads`, indexes into `pieces`) that are a contents list's own heading, by equality only.
 
-    A heading H is one when its text, without spaces at the ends, a closing colon and a closing permalink sign, reads
-    as a contents title (`structure.OPEN_TITLE`: "Contents", "Table of contents", not "Outline" or "In this
-    chapter"), and the blocks after it, up to the first block that is not an entry, are entries, at least one, and
-    at least half of them name a heading of the document. An entry is a list item, a paragraph line of at most
-    `CONTENTS_ENTRY_MAX_WORDS` words, or a heading with no body before the next heading. An entry names a heading
-    when its words, without dot leaders, a closing page number and a leading number or label, are the words of
-    another heading that is not one of these entries (that heading's number or label aside or not); a list item, or
-    a line that carries dot leaders or ends in a page-like number, also names a heading whose words it holds as
-    whole words ("Chapter 2 Soaking ..... 2" names the heading "Soaking"). A plain paragraph line must equal the
-    heading: one that only mentions a heading's word in passing names none."""
-    from section_anything.structure import ENTRY_LABEL, LEADERS, OPEN_TITLE, TRAILING_PAGE, _despaced
+    A heading H is one when (a) its text, without spaces at the ends and without a closing colon, full stop or
+    permalink sign, reads as a contents title (`structure.OPEN_TITLE`: "Contents", "Table of contents", not
+    "Outline" or "In this chapter"), and (b) the blocks right after H form a run of entries, at least one, and at
+    least half of the entries name a later heading.
 
-    if not heads:
+    An entry is a list item, a paragraph line of at most `CONTENTS_ENTRY_MAX_WORDS` words, or a heading whose text
+    equals a later heading's (a contents entry that Docling labelled a heading). The run ends at the first block that
+    is none of these. An entry names a later heading when its key (`_contents_key`) equals the key of a heading that
+    comes after the run. Nothing is matched by containment or by single words. Linear in the number of blocks: the
+    runs of entries and the last place of each heading key and text are found once, and an entry's key is taken
+    only in a run that follows a contents title."""
+    from section_anything.structure import OPEN_TITLE, _despaced
+
+    titles = [h for h in sorted(heads) if OPEN_TITLE.match(_despaced(TITLE_END.sub("", pieces[h][2].strip())))]
+    if not titles:
         return set()
+    n = len(pieces)
 
-    def keys(text: str, entry: bool) -> set[str]:
-        t = _despaced(text)
-        if entry:
-            t = TRAILING_PAGE.sub("", LEADERS.split(t)[0])
-        out = {canon(t)}
-        m = ENTRY_LABEL.match(t)
-        if m and t[m.end():].strip():
-            out.add(canon(t[m.end():]))
-        return out - {""}
+    def raw(j: int) -> str:
+        # the item's own text keeps its tabs and double spaces when it is the block's text
+        item, _k, text = pieces[j]
+        own = item.get("text")
+        return own if isinstance(own, str) and _clean(own) == text else text
 
-    index: dict[str, set[int]] = {}  # a heading's words -> the headings that read so
-    for i in heads:
-        for key in keys(pieces[i][2], False):
-            index.setdefault(key, set()).add(i)
-    longest = max(len(key.split()) for key in index) if index else 0
+    last_key: dict[str, int] = {}  # a heading key -> the last heading line with it
+    last_text: dict[str, int] = {}  # a heading's canonical text -> the last heading line with it
+    head_text: dict[int, str] = {}
+    for i in sorted(heads):
+        key = _contents_key(raw(i))
+        if key:
+            last_key[key] = i
+        head_text[i] = canon(pieces[i][2])
+        last_text[head_text[i]] = i
 
     def entry(j: int) -> bool:
         item, _k, text = pieces[j]
         if j in heads:
-            return j + 1 == len(pieces) or j + 1 in heads
+            return last_text.get(head_text[j], -1) > j
         label = item.get("label")
-        return label == "list_item" or (label in ("text", "paragraph") and len(text.split()) <= CONTENTS_ENTRY_MAX_WORDS)
+        return label == "list_item" or (label in ("text", "paragraph")
+                                        and len(text.split()) <= CONTENTS_ENTRY_MAX_WORDS)
 
-    def names(j: int, mine: set[int]) -> bool:
-        item, _k, text = pieces[j]
-        # whole words inside the entry only for a list item or a line with leaders or a closing page number
-        within = (item.get("label") == "list_item" or bool(LEADERS.search(text))
-                  or bool(TRAILING_PAGE.search(_despaced(text))))
-        for key in keys(text, True):
-            words = key.split()
-            if not within:
-                if index.get(key, set()) - mine:
-                    return True
-                continue
-            for size in range(1, min(len(words), longest) + 1):
-                for at in range(len(words) - size + 1):
-                    if index.get(" ".join(words[at:at + size]), set()) - mine:
-                        return True
-        return False
+    is_entry = [entry(j) for j in range(n)]
+    run_end = list(range(n))  # for an entry: the last entry of its run
+    for j in range(n - 2, -1, -1):
+        if is_entry[j] and is_entry[j + 1]:
+            run_end[j] = run_end[j + 1]
+    named: dict[int, tuple[int, list[int]]] = {}  # a run's last entry -> (its first, counts of naming entries)
 
     out: set[int] = set()
-    for h in sorted(heads):
-        if not OPEN_TITLE.match(_despaced(TITLE_END.sub("", pieces[h][2].strip()))):
+    for h in titles:
+        if h + 1 >= n or not is_entry[h + 1]:
             continue
-        entries = []
-        j = h + 1
-        while j < len(pieces) and entry(j):
-            entries.append(j)
-            j += 1
-        mine = {h, *entries}
-        if entries and 2 * sum(names(j, mine) for j in entries) >= len(entries):
+        e = run_end[h + 1]
+        if e not in named:
+            s = h + 1
+            while s > 0 and is_entry[s - 1]:
+                s -= 1
+            counts = [0]
+            for j in range(s, e + 1):
+                key = _contents_key(raw(j))
+                counts.append(counts[-1] + (bool(key) and last_key.get(key, -1) > e))
+            named[e] = (s, counts)
+        s, counts = named[e]
+        if 2 * (counts[e - s + 1] - counts[h + 1 - s]) >= e - h:
             out.add(h)
     return out
 
@@ -699,7 +721,7 @@ def _extraction_without_pages(d: dict, pieces: list[tuple[dict, int, str]], leve
                    if it.get("label") == "section_header" and _in_body(it)), default=BODY_SIZE)
     sizes = [biggest + 2 if it.get("label") == "title" and _in_body(it) else s
              for (it, _k, _t), s in zip(pieces, sizes, strict=True)]
-    gap = 2 * max(sizes, default=BODY_SIZE)  # wider than the paragraph break of `export.reflow` after any line
+    gap = 2 * max(sizes)  # wider than the paragraph break of `export.reflow` after a line of any size
     boxes: dict[int, tuple[float, float]] = {}  # item number -> (distance of its top from the page's top, height)
     down = gap
     for (_it, k, _t), size in zip(pieces, sizes, strict=True):
@@ -856,14 +878,13 @@ def extraction_from_docling(doc: Any, levels: str = "outline") -> Extraction:
 
     A document none of whose items has a page (one made from Word, HTML or Markdown) is read in
     reading order without pages, its body layer only (`_blocks`, `_extraction_without_pages`,
-    `DoclingHints.no_pages`); such a document without pages whose body layer holds no text gives an extraction
-    without lines (and `section` refuses it: "the Docling document has no text")."""
+    `DoclingHints.no_pages`)."""
     d = as_dict(doc)
     pieces = _read(d)
     if not pieces:
         blocks = _read_unpaged(d)
         unpaged = list(_unpaged_pieces(blocks))
-        if unpaged or not d.get("pages"):
+        if unpaged:
             ext = _extraction_without_pages(d, unpaged, levels)
             hints = ext._derived["docling"]
             hints.notes_left_out, hints.intro_left_out = _set_apart(blocks, hints.mimetype)
