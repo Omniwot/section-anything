@@ -161,7 +161,7 @@ def test_env_alias_same_tree(paper_pdf, clean_env):
     clean_env.setenv("SECTIONANY_EXTRACT_TIMEOUT_SECONDS", "60")
     clean_env.setenv("SECTIONANY_MAX_USD_PER_DOC", "0.25")
     old = section_anything.section(paper_pdf)
-    for long, short, *_ in ALIASES:
+    for long, *_ in ALIASES:
         clean_env.delenv(long)
     clean_env.setenv("SECTIONANY_EXTRACT_TIMEOUT", "60")
     clean_env.setenv("SECTIONANY_MAX_USD", "0.25")
