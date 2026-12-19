@@ -27,6 +27,12 @@ environment variable works as before, and the output for a given input is the sa
 - `tree.summary()` also gives the number of sections as `section_count`, a name that cannot be taken for the list of
   sections in `to_dict()`. The older `sections` count stays. `to_dict()` and the JSON output do not gain the key.
 
+- **Saved extractions: a newer file still loads.** `Extraction.load` ignores keys it does not know (at the top of
+  the file and in each page, line and bookmark), so a file that a later release writes with an added field loads
+  here, without that field; a missing required key is still a `TypeError`. Files written by 0.1.22 load as before
+  and save back to the same bytes (checked on the eight PDFs of the trap set). 0.1.22 itself still refuses a file
+  with an added field.
+
 ### Documentation
 
 - A [Stability](docs/STABILITY.md) page says what 1.0 will promise: which names, options, flags, environment

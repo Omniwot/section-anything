@@ -198,3 +198,66 @@ def test_summary_section_count(paper_pdf):
     d = tree.to_dict()
     assert "section_count" not in d and d["sections"] == tree.sections
     assert list(d)[:6] == ["section_anything", "mode", "model", "pages", "sections", "flagged"]  # order as before
+
+
+# ── saved extractions: a newer file with keys this version does not know still loads ──
+
+
+def _hand_made() -> section_anything.Extraction:
+    from section_anything.extract import Line, OutlineItem, Page
+
+    texts = ["1 Opening", "Some plain words here.", "2 Closing"]
+    lines, cursor = [], 0
+    for i, text in enumerate(texts):
+        lines.append(Line(i=i, page=1 + i // 2, text=text, x0=72.0, y0=700.0 - 20 * i, x1=300.0, y1=712.0 - 20 * i,
+                          size=14.0 if i != 1 else 10.0, bold=i != 1, start=cursor, end=cursor + len(text),
+                          words=[0, 1, 72.0, 80.0], italic=i == 1))
+        cursor += len(text) + 1
+    pages = [Page(n=n, width=612.0, height=792.0, origin_x=0.0, origin_y=0.0, rotation=0, has_text=True)
+             for n in (1, 2)]
+    outline = [OutlineItem(level=1, title="Opening", page=1, y=712.0), OutlineItem(level=1, title="Closing", page=2)]
+    return section_anything.Extraction(pages, lines, "\n".join(texts), outline=outline, artifacts={1: "Pagination"},
+                                       outline_cut=True)
+
+
+def test_extraction_round_trip_is_byte_identical(tmp_path, paper_pdf):
+    for ext in (_hand_made(), section_anything.extract_pdf(paper_pdf)):
+        a, b = tmp_path / "a.json", tmp_path / "b.json"
+        ext.save(a)
+        back = section_anything.Extraction.load(a)
+        back.save(b)
+        assert a.read_bytes() == b.read_bytes()
+        assert back.text == ext.text and back.lines == ext.lines and back.pages == ext.pages
+        assert back.outline == ext.outline and back.artifacts == ext.artifacts and back.outline_cut == ext.outline_cut
+
+
+def test_extraction_with_unknown_keys_loads(tmp_path):
+    import json
+
+    plain, newer = tmp_path / "plain.json", tmp_path / "newer.json"
+    _hand_made().save(plain)
+    raw = json.loads(plain.read_text())
+    raw["a_new_top_level_key"] = {"anything": [1, 2]}
+    raw["pages"][0]["a_new_page_key"] = 3
+    raw["lines"][1]["direction"] = "rtl"  # only some lines carry it
+    raw["outline"][0]["a_new_bookmark_key"] = None
+    newer.write_text(json.dumps(raw))
+    got, want = section_anything.Extraction.load(newer), section_anything.Extraction.load(plain)
+    assert got.lines == want.lines and got.pages == want.pages and got.outline == want.outline
+    assert got.text == want.text and got.version == want.version and got.artifacts == want.artifacts
+    again = tmp_path / "again.json"
+    got.save(again)
+    assert again.read_bytes() == plain.read_bytes()  # the unknown keys are not written back
+
+
+def test_extraction_missing_key_still_fails(tmp_path):
+    import json
+
+    path = tmp_path / "broken.json"
+    _hand_made().save(path)
+    raw = json.loads(path.read_text())
+    del raw["lines"][0]["text"]
+    raw["lines"][1]["direction"] = "rtl"
+    path.write_text(json.dumps(raw))
+    with pytest.raises(TypeError):
+        section_anything.Extraction.load(path)

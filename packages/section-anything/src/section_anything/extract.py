@@ -180,14 +180,27 @@ class Extraction:
 
     @classmethod
     def load(cls, path: Path) -> Extraction:
+        """Read what `save` wrote. A key this version does not know (a field that a newer version added to the
+        file, to a page, a line or a bookmark) is ignored, so a newer file still loads; a missing required key
+        is still an error."""
         raw = json.loads(path.read_text())
-        lines = [Line(**ln) for ln in raw["lines"]]
+        lines = _records(Line, raw["lines"])
         return cls(
-            [Page(**p) for p in raw["pages"]], lines, "\n".join(ln.text for ln in lines), raw.get("version", 1),
-            [OutlineItem(**o) for o in raw.get("outline", [])],
+            _records(Page, raw["pages"]), lines, "\n".join(ln.text for ln in lines), raw.get("version", 1),
+            _records(OutlineItem, raw.get("outline", [])),
             {int(i): str(kind) for i, kind in raw.get("artifacts", [])},
             bool(raw.get("outline_cut", False)),
         )
+
+
+def _records(kind: type[T], items: list[dict[str, Any]]) -> list[T]:
+    """`kind(**item)` for each item, as before; only when that fails, each item without the keys `kind` has no
+    field for (a newer file), so a file of this version takes the same path and costs the same."""
+    try:
+        return [kind(**item) for item in items]
+    except TypeError:
+        known = {f.name for f in fields(kind)}  # type: ignore[arg-type]
+        return [kind(**{k: v for k, v in item.items() if k in known}) for item in items]
 
 
 # pypdfium2 (PDFium) is not thread-safe: every use in a process must hold this lock. Without it,
