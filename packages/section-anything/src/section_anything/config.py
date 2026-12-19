@@ -1,8 +1,8 @@
 """Library settings.
 
 Values come from, in order of precedence: arguments passed in code, then environment variables
-named ``SECTIONANY_<FIELD>`` (for example ``SECTIONANY_MAX_USD_PER_DOC``), then the defaults
-below. No ``.env`` file is read and nothing is ever written to ``os.environ``.
+named ``SECTIONANY_<FIELD>`` (for example ``SECTIONANY_MAX_USD_PER_DOC``), then the shorter names in
+`ENV_ALIASES`, then the defaults below. No ``.env`` file is read and nothing is ever written to ``os.environ``.
 
 The provider follows the model: ``claude-*`` models go to Anthropic's own API (the optional
 ``anthropic`` extra), everything else to an OpenAI-compatible endpoint, unless ``provider`` names one.
@@ -14,11 +14,12 @@ to ``ANTHROPIC_API_KEY`` only while the requests go to Anthropic's own endpoint.
 
 from __future__ import annotations
 
+import logging
 import os
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, PrivateAttr, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 from section_anything.errors import ConfigError
 
@@ -30,6 +31,38 @@ CLAUDE_PREFIX = "claude-"  # model ids sent to Anthropic's own API unless `provi
 ANTHROPIC_EXTRA = "Claude models need the anthropic extra: pip install 'section-anything[anthropic]'"
 
 Provider = Literal["openai", "anthropic"]
+
+logger = logging.getLogger(__name__)
+
+# Shorter environment names for two settings, the same as their `section()` keyword and command-line flag
+# (`max_usd` and ``--max-usd``; `extract_timeout` and ``--extract-timeout``). Each sets the field as its long name
+# does; the long name, which keeps working, wins when both are set.
+ENV_ALIASES = {
+    "max_usd_per_doc": "SECTIONANY_MAX_USD",
+    "extract_timeout_seconds": "SECTIONANY_EXTRACT_TIMEOUT",
+}
+
+
+class _EnvAliases(PydanticBaseSettingsSource):
+    """The `ENV_ALIASES` names, read after the ``SECTIONANY_<FIELD>`` names and, like them, in any case."""
+
+    def get_field_value(self, field: Any, field_name: str) -> tuple[Any, str, bool]:  # not used: see __call__
+        return None, field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        env = {k.lower(): v for k, v in os.environ.items()}
+        out: dict[str, Any] = {}
+        for name, alias in ENV_ALIASES.items():
+            value = env.get(alias.lower())
+            if value is None:
+                continue
+            full = env.get(f"sectionany_{name}")
+            if full is None:
+                out[name] = value
+            elif full != value:
+                logger.warning("%s and SECTIONANY_%s are both set, to different values: SECTIONANY_%s is used",
+                               alias, name.upper(), name.upper())
+        return out
 
 
 class Price(BaseModel):
@@ -212,6 +245,18 @@ class Settings(BaseSettings):
     langfuse: bool = False  # trace calls with Langfuse (needs the `langfuse` extra)
 
     _key_from_openai_env: bool = PrivateAttr(default=False)
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """pydantic-settings' own order, with the `ENV_ALIASES` names read right after the environment."""
+        return init_settings, env_settings, _EnvAliases(settings_cls), dotenv_settings, file_secret_settings
 
     @field_validator("provider", mode="before")
     @classmethod

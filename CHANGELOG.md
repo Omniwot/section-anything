@@ -17,6 +17,16 @@ environment variable works as before, and the output for a given input is the sa
   argument still works; passing two different `Usage` objects through both is refused with `ConfigError`, and so is
   `usage=` on `section_many` and `asection_many`, which keep one `Usage` per document.
 
+- **One name for a setting across Python, the command line and the environment.** `--extract-timeout` is the same
+  flag as `--timeout`, named as the Python argument `extract_timeout`; the environment variables
+  `SECTIONANY_EXTRACT_TIMEOUT` and `SECTIONANY_MAX_USD` set the same settings as `SECTIONANY_EXTRACT_TIMEOUT_SECONDS`
+  and `SECTIONANY_MAX_USD_PER_DOC`, named as `extract_timeout` and `max_usd`. The old names keep working, with no
+  warning; when an old and a new environment name are both set, the old one is used (and a warning is logged if
+  their values differ). A variable that 0.1.22 ignored now counts: if `SECTIONANY_MAX_USD` or
+  `SECTIONANY_EXTRACT_TIMEOUT` is set in your environment for another reason, unset it.
+- `tree.summary()` also gives the number of sections as `section_count`, a name that cannot be taken for the list of
+  sections in `to_dict()`. The older `sections` count stays. `to_dict()` and the JSON output do not gain the key.
+
 ### Documentation
 
 - A [Stability](docs/STABILITY.md) page says what 1.0 will promise: which names, options, flags, environment

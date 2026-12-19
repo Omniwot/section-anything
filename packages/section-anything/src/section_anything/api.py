@@ -351,12 +351,15 @@ class SectionTree:
         return float(self.usage.get("cost_usd") or 0.0)
 
     def summary(self) -> dict:
-        """Mode, model, size, calls, tokens and cost of the run (and `auto`, for mode "auto")."""
+        """Mode, model, size, calls, tokens and cost of the run (and `auto`, for mode "auto"). `sections` and
+        `section_count` are both the number of sections (`section_count` is the name that cannot be taken for
+        the list of `to_dict()`, which leaves it out)."""
         out = {
             "mode": self.mode,
             "model": self.model,
             "pages": self.pages,
             "sections": len(self.sections),
+            "section_count": len(self.sections),
             "flagged": sum(bool(s["flags"]) for s in self.sections),
             "calls": self.usage.get("calls", 0),
             "input_tokens": self.usage.get("input_tokens", 0),
@@ -411,7 +414,9 @@ class SectionTree:
         from section_anything import __version__
 
         sections = [{**s, "text": self.text[s["start"]:s["end"]]} for s in self.sections] if text else self.sections
-        out: TreeDict = {"section_anything": __version__, **self.summary(), "usage": self.usage,  # type: ignore[typeddict-item]
+        summary = self.summary()
+        del summary["section_count"]  # `sections` below is the list itself
+        out: TreeDict = {"section_anything": __version__, **summary, "usage": self.usage,  # type: ignore[typeddict-item]
                          "sections": sections, "possible_misses": [dict(m) for m in self.possible_misses],
                          "warnings": list(self.warnings)}
         if references:

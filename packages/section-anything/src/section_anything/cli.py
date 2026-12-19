@@ -87,9 +87,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help=f"refuse PDFs with more pages (default {defaults['max_pages'].default})")
     p.add_argument("--max-chars", type=int, default=None, metavar="N",
                    help=f"refuse PDFs with more characters of text (default {defaults['max_chars'].default:,})")
-    p.add_argument("--timeout", type=float, default=None, metavar="SECONDS",
+    p.add_argument("--timeout", "--extract-timeout", dest="timeout", type=float, default=None, metavar="SECONDS",
                    help=f"extraction time limit in seconds (default {defaults['extract_timeout_seconds'].default:g}); "
-                        "a large PDF usually needs all four limits raised")
+                        "a large PDF usually needs all four limits raised. --extract-timeout is the same flag, "
+                        "named as the Python argument extract_timeout")
     p.add_argument("--page-workers", type=int, default=None, metavar="N",
                    help="read the pages of a PDF of 32 pages or more in N worker processes at once (1-4, default 1), "
                         "joined into the same text one worker gives; each can take as much memory as one worker, so "

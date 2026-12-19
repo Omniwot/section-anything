@@ -101,16 +101,26 @@ Stable unless listed below:
 
 ## Command line
 
-`section-anything`: every flag is stable except `--parallel-windows`, `--separate-footnotes`, `--page-workers`,
+`section-anything`: every flag is stable, `--extract-timeout` included, except `--parallel-windows`, `--separate-footnotes`, `--page-workers`,
 `--workers` and `--extract-workers`, which may change. `section-anything guidance` and `section-anything-mcp`: every
 flag is stable. The exit codes are stable: for one PDF 0 done, 2 bad arguments or configuration, 3 refused by a cost
 cap, 4 the PDF could not be read, 1 anything else; in folder mode 0 every PDF done or skipped, 4 one or more failed,
 2 bad arguments or configuration, 1 anything else.
 
+## Names that match
+
+Each `section()` argument that has a command-line flag and an environment variable uses one name for all three:
+`max_usd`, `--max-usd`, `SECTIONANY_MAX_USD`; `extract_timeout`, `--extract-timeout`, `SECTIONANY_EXTRACT_TIMEOUT`;
+`max_pages`, `--max-pages`, `SECTIONANY_MAX_PAGES`; and so on. The older names `SECTIONANY_MAX_USD_PER_DOC`,
+`--timeout` and `SECTIONANY_EXTRACT_TIMEOUT_SECONDS` stay stable and work as before; where an older and a newer
+environment name are both set, the older one is used. `tree.summary()` gives the number of sections as
+`section_count` beside the older `sections`. `Settings` keeps its field names (`max_usd_per_doc`,
+`extract_timeout_seconds`).
+
 ## Environment variables
 
-Every `SECTIONANY_<NAME>` variable that sets a `Settings` field is stable as a name, plus `OPENAI_API_KEY` and
-`ANTHROPIC_API_KEY`, except these, which may change: `SECTIONANY_PAGE_WORKERS`, `SECTIONANY_LLM_STALL_SECONDS`,
+Every `SECTIONANY_<NAME>` variable that sets a `Settings` field is stable as a name, plus `SECTIONANY_MAX_USD` and
+`SECTIONANY_EXTRACT_TIMEOUT` (see above), `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`, except these, which may change: `SECTIONANY_PAGE_WORKERS`, `SECTIONANY_LLM_STALL_SECONDS`,
 `SECTIONANY_STORE_PROMPTS` and `SECTIONANY_LANGFUSE`. The loader packages read a few variables of
 their own with the same prefix (the LightRAG package's `SECTIONANY_MODE` and `SECTIONANY_SYNTHETIC_TITLES`); those
 belong to that package, not to the library, and `Settings` ignores `SECTIONANY_*` variables it does not know.

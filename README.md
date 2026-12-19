@@ -204,7 +204,7 @@ Four input limits protect against oversized files, checked in this order:
 | file size, before anything is parsed | 100 MB | `--max-mb` | `max_mb=` | `SECTIONANY_MAX_MB` |
 | pages | 500 | `--max-pages` | `max_pages=` | `SECTIONANY_MAX_PAGES` |
 | characters of text | 5,000,000 | `--max-chars` | `max_chars=` | `SECTIONANY_MAX_CHARS` |
-| extraction time | 120 s | `--timeout` | `extract_timeout=` | `SECTIONANY_EXTRACT_TIMEOUT_SECONDS` |
+| extraction time | 120 s | `--timeout` or `--extract-timeout` | `extract_timeout=` | `SECTIONANY_EXTRACT_TIMEOUT_SECONDS` or `SECTIONANY_EXTRACT_TIMEOUT` |
 
 A refusal says how to raise the limit it hit and names the ones checked after it; a PDF of several
 thousand pages usually needs all four raised. All settings:

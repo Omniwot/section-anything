@@ -210,7 +210,7 @@ never from the command line.
 
 Four input limits protect against oversized files and are checked in this order: file size
 (`--max-mb`, default 100, before anything is parsed), pages (`--max-pages`, 500), characters of text
-(`--max-chars`, 5,000,000) and extraction time (`--timeout`, 120 seconds). A refusal says how to
+(`--max-chars`, 5,000,000) and extraction time (`--timeout`, also spelled `--extract-timeout`, 120 seconds). A refusal says how to
 raise the limit it hit (flag, Python argument and environment variable, with a value that would
 fit) and names the limits checked after it, because a PDF of several thousand pages usually needs
 all four raised. See [Configuration](#configuration) for the Python and environment forms.
@@ -816,7 +816,10 @@ claude mcp add --transport stdio section-anything -- section-anything-mcp --max-
 ## Configuration
 
 Every setting can be passed in code or set as an environment variable `SECTIONANY_<NAME>`.
-Arguments win over the environment. **No `.env` file is read, and nothing is ever written to
+Arguments win over the environment. Two settings also take a shorter environment name, the same as their
+`section()` argument and command-line flag: `SECTIONANY_MAX_USD` (`max_usd=`, `--max-usd`) and
+`SECTIONANY_EXTRACT_TIMEOUT` (`extract_timeout=`, `--extract-timeout`); the long names keep working and win when
+both are set. **No `.env` file is read, and nothing is ever written to
 `os.environ`.**
 
 | Setting | Default | |
@@ -828,7 +831,7 @@ Arguments win over the environment. **No `.env` file is read, and nothing is eve
 | `SECTIONANY_LOCAL_MODEL` | (none) | Ollama tag for `local` |
 | `SECTIONANY_OLLAMA_BASE_URL` | `http://localhost:11434/v1` | |
 | `SECTIONANY_PRICES` / `prices=` | built-in list | JSON `{"model": {"input": 2.0, "output": 10.0, "cached": 0.1}}`, USD per 1M tokens, merged over the built-in list. Optional: `cache_write`, `cache_write_1h`, and `long_prompt_tokens` with a `long_prompt` price for longer prompts |
-| `SECTIONANY_MAX_USD_PER_DOC` / `max_usd=` | `0.50` | per-document cost cap |
+| `SECTIONANY_MAX_USD_PER_DOC` or `SECTIONANY_MAX_USD` / `max_usd=` / `--max-usd` | `0.50` | per-document cost cap |
 | `SECTIONANY_OVER_BUDGET` / `over_budget=` | `downgrade` | or `fail` |
 | `SECTIONANY_MAX_MB` / `max_mb=` / `--max-mb` | 100 | file size in MB; a larger file is refused before anything is parsed. The four input limits (this one and the three below) are checked in this order, and each refusal says how to raise its limit and names the ones checked after it |
 | `SECTIONANY_MAX_PAGES` / `max_pages=` / `--max-pages` | 500 | pages; counted from the page tree, without parsing page content |
@@ -838,7 +841,7 @@ Arguments win over the environment. **No `.env` file is read, and nothing is eve
 | `SECTIONANY_KEEP_STRONG` / `keep_strong=` | `ask` | `quick` and `standard` (and `local`): Free's headings with evidence that needs no model (the outline lists them, their number follows the previous one, a standard name such as References) that the model's answer leaves out are put back when the outline lists them, and otherwise shown to the model once more in one call per document to keep or reject (`ask`); `restore` puts them all back without a call, `off` leaves the answer as it is. Decisions are in `tree.usage["kept_strong"]`. On a random 980 of the held-out READoc documents, Claude Haiku 5.5, `ask` raised `quick`'s heading-tree TEDS by 1.76 (95% CI 1.36 to 2.18) |
 | `SECTIONANY_CONTENTS_CHECK` / `contents_check=` | `[]` | modes (JSON list of `free`, `quick`, `standard`) in which bookmark and contents entries that no section covers are looked for in the body and added (flag `from_contents`); entries not found go to `tree.possible_misses`. Off by default: it removed under 1% of `free`'s missed headings on held-out documents |
 | `SECTIONANY_HEADING_GUIDANCE` / `Settings(heading_guidance=...)` | (empty) | `standard` only: text appended to the model's instructions on every call, for documents of one type (see [Optional collection tuning](#optional-collection-tuning-heading_guidance)). Off by default; a sheet written from unrepresentative samples can lower accuracy. `quick`, `auto` and `local` ignore it and log a warning |
-| `SECTIONANY_EXTRACT_TIMEOUT_SECONDS` / `extract_timeout=` / `--timeout` | 120 | seconds; the extraction worker is killed after this. The refusal suggests a value from the pace so far |
+| `SECTIONANY_EXTRACT_TIMEOUT_SECONDS` or `SECTIONANY_EXTRACT_TIMEOUT` / `extract_timeout=` / `--timeout` or `--extract-timeout` | 120 | seconds; the extraction worker is killed after this. The refusal suggests a value from the pace so far |
 | `SECTIONANY_EXTRACT_MEMORY_MB` | 4096 | worker memory limit (Linux only; 0 = none) |
 | `SECTIONANY_ISOLATE_EXTRACTION` | `true` | run extraction in a separate process |
 | `SECTIONANY_PAGE_WORKERS` / `page_workers=` / `--page-workers` | 1 | worker processes that read the pages of one PDF of 32 pages or more at once (1 to 4); same result as one (see [Long PDFs](#long-pdfs-pages-read-in-several-worker-processes-page_workers-off-by-default)) |

@@ -92,3 +92,109 @@ def test_write_guidance_takes_usage(tmp_path, monkeypatch):
     assert new == old
     with pytest.raises(ConfigError, match="not both"):
         section_anything.write_guidance(samples, api_key="sk-test", usage=Usage(), _usage=Usage())
+
+
+# ── consistent names, kept beside the old ones ──
+
+ALIASES = [("SECTIONANY_MAX_USD_PER_DOC", "SECTIONANY_MAX_USD", "max_usd_per_doc", "1.5", 1.5),
+           ("SECTIONANY_EXTRACT_TIMEOUT_SECONDS", "SECTIONANY_EXTRACT_TIMEOUT", "extract_timeout_seconds", "45", 45.0)]
+
+
+@pytest.fixture
+def clean_env(monkeypatch):
+    for long, short, *_ in ALIASES:
+        monkeypatch.delenv(long, raising=False)
+        monkeypatch.delenv(short, raising=False)
+    return monkeypatch
+
+
+@pytest.mark.parametrize(("long", "short", "field", "raw", "value"), ALIASES)
+def test_env_alias_sets_the_same_field(clean_env, long, short, field, raw, value):
+    clean_env.setenv(long, raw)
+    old = section_anything.Settings()
+    clean_env.delenv(long)
+    clean_env.setenv(short, raw)
+    new = section_anything.Settings()
+    assert getattr(old, field) == getattr(new, field) == value
+    assert old.model_dump() == new.model_dump()
+    clean_env.delenv(short)
+    clean_env.setenv(short.lower(), raw)  # any case, as the long names
+    assert getattr(section_anything.Settings(), field) == value
+
+
+@pytest.mark.parametrize(("long", "short", "field", "raw", "value"), ALIASES)
+def test_env_long_name_wins(clean_env, caplog, long, short, field, raw, value):
+    clean_env.setenv(long, raw)
+    clean_env.setenv(short, raw)
+    with caplog.at_level("WARNING"):
+        assert getattr(section_anything.Settings(), field) == value
+    assert not caplog.records  # the same value: nothing to say
+    clean_env.setenv(short, "7")
+    with caplog.at_level("WARNING"):
+        assert getattr(section_anything.Settings(), field) == value
+    assert f"both set, to different values: {long} is used" in caplog.text
+
+
+@pytest.mark.parametrize(("long", "short", "field", "raw", "value"), ALIASES)
+def test_env_alias_loses_to_arguments_and_is_checked(clean_env, long, short, field, raw, value):
+    clean_env.setenv(short, raw)
+    assert getattr(section_anything.Settings(**{field: 2.0}), field) == 2.0
+    assert getattr(section_anything.Settings().with_overrides(**{field: 3.0}), field) == 3.0
+    clean_env.setenv(short, "-1")
+    with pytest.raises(ValueError):
+        section_anything.Settings()
+    clean_env.delenv(short)
+    clean_env.setenv(long, "-1")
+    with pytest.raises(ValueError):  # the same refusal as the long name gives
+        section_anything.Settings()
+
+
+def test_unset_aliases_add_nothing(clean_env):
+    from section_anything.config import _EnvAliases
+
+    assert _EnvAliases(section_anything.Settings)() == {}
+    clean_env.setenv("SECTIONANY_MAX_USD_PER_DOC", "1.5")  # only the long name: the aliases add nothing
+    assert _EnvAliases(section_anything.Settings)() == {}
+
+
+def test_env_alias_same_tree(paper_pdf, clean_env):
+    clean_env.setenv("SECTIONANY_EXTRACT_TIMEOUT_SECONDS", "60")
+    clean_env.setenv("SECTIONANY_MAX_USD_PER_DOC", "0.25")
+    old = section_anything.section(paper_pdf)
+    for long, short, *_ in ALIASES:
+        clean_env.delenv(long)
+    clean_env.setenv("SECTIONANY_EXTRACT_TIMEOUT", "60")
+    clean_env.setenv("SECTIONANY_MAX_USD", "0.25")
+    _same(old, section_anything.section(paper_pdf))
+
+
+def test_cli_extract_timeout_is_timeout(paper_pdf, capsys):
+    from section_anything.cli import _options, build_parser, main
+
+    old = _options(build_parser().parse_args([str(paper_pdf), "--timeout", "33"]))
+    new = _options(build_parser().parse_args([str(paper_pdf), "--extract-timeout", "33"]))
+    assert old == new and old["extract_timeout"] == 33.0
+    assert main([str(paper_pdf), "--format", "json", "--body", "-q", "--timeout", "60"]) == 0
+    a = capsys.readouterr().out
+    assert main([str(paper_pdf), "--format", "json", "--body", "-q", "--extract-timeout", "60"]) == 0
+    b = capsys.readouterr().out
+
+    def drop_time(out: str) -> dict:
+        import json
+
+        data = json.loads(out)
+        data.pop("seconds")
+        return data
+
+    assert drop_time(a) == drop_time(b)
+    assert main([str(paper_pdf), "--extract-timeout", "0"]) == 2  # refused like --timeout 0
+    assert main([str(paper_pdf), "--timeout", "0"]) == 2
+
+
+def test_summary_section_count(paper_pdf):
+    tree = section_anything.section(paper_pdf)
+    s = tree.summary()
+    assert s["section_count"] == s["sections"] == len(tree.sections) == 5
+    d = tree.to_dict()
+    assert "section_count" not in d and d["sections"] == tree.sections
+    assert list(d)[:6] == ["section_anything", "mode", "model", "pages", "sections", "flagged"]  # order as before
