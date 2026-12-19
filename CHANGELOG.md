@@ -6,7 +6,7 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 ## Unreleased
 
 Interface work toward 1.0. Nothing here changes the sections found for any document: every old name, option, flag and
-environment variable works as before, and the output for a given input is the same as 0.1.22's.
+environment variable works as before, and the sections, JSON and Markdown for a given input are the same as 0.1.22's.
 
 ### Added
 
@@ -16,7 +16,6 @@ environment variable works as before, and the output for a given input is the sa
   `record` and leaves the run's totals in the `Usage`, as the README already described. The private `_usage`
   argument still works; passing two different `Usage` objects through both is refused with `ConfigError`, and so is
   `usage=` on `section_many` and `asection_many`, which keep one `Usage` per document.
-
 - **One name for a setting across Python, the command line and the environment.** `--extract-timeout` is the same
   flag as `--timeout`, named as the Python argument `extract_timeout`; the environment variables
   `SECTIONANY_EXTRACT_TIMEOUT` and `SECTIONANY_MAX_USD` set the same settings as `SECTIONANY_EXTRACT_TIMEOUT_SECONDS`
@@ -26,13 +25,11 @@ environment variable works as before, and the output for a given input is the sa
   `SECTIONANY_EXTRACT_TIMEOUT` is set in your environment for another reason, unset it.
 - `tree.summary()` also gives the number of sections as `section_count`, a name that cannot be taken for the list of
   sections in `to_dict()`. The older `sections` count stays. `to_dict()` and the JSON output do not gain the key.
-
 - **Saved extractions: a newer file still loads.** `Extraction.load` ignores keys it does not know (at the top of
   the file and in each page, line and bookmark), so a file that a later release writes with an added field loads
   here, without that field; a missing required key is still a `TypeError`. Files written by 0.1.22 load as before
   and save back to the same bytes (checked on the eight PDFs of the trap set). 0.1.22 itself still refuses a file
   with an added field.
-
 - `AutoInfo` (the shape of `tree.auto`) and `ReferencedSection` (the shape of `Chunk.referenced`) are exported from
   `section_anything`; they stay importable from `section_anything.api` and `section_anything.chunking`.
 
@@ -44,8 +41,8 @@ environment variable works as before, and the output for a given input is the sa
 
 ### Python versions
 
-- Python 3.11, 3.12 and 3.13 are the versions promised, and the library's tests run on all three in CI (3.11 only
-  before). The package's classifiers name 3.13. `requires-python` stays `>=3.11`, so nothing that installs today
+- Python 3.11, 3.12 and 3.13 are the versions promised, and the CI workflow runs the library's tests on all three
+  (3.11 only before). The package's classifiers name 3.13. `requires-python` stays `>=3.11`, so nothing that installs today
   stops installing.
 
 ### Documentation
