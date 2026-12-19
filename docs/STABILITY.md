@@ -125,6 +125,11 @@ Every `SECTIONANY_<NAME>` variable that sets a `Settings` field is stable as a n
 their own with the same prefix (the LightRAG package's `SECTIONANY_MODE` and `SECTIONANY_SYNTHETIC_TITLES`); those
 belong to that package, not to the library, and `Settings` ignores `SECTIONANY_*` variables it does not know.
 
+## Python versions
+
+Python 3.11, 3.12 and 3.13 are promised: the tests run on all three. A later Python release is added once the tests
+pass on it; until then it may work but is not promised. Dropping a version is named in the changelog first.
+
 ## Saved extractions
 
 `Extraction.save` and `Extraction.load` and the JSON they write may change: the format is versioned by

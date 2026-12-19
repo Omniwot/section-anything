@@ -1149,7 +1149,7 @@ pip install lightrag-section-anything             # LightRAG parser engines
   most laptops) and truncates silently. Candidate batches are kept small, but give the model a
   larger context (for example a Modelfile with `num_ctx 8192`) for long documents. Quality with
   local models has not been measured.
-- Python 3.11 or newer.
+- Python 3.11, 3.12 or 3.13: the versions tested. Newer versions may work but are not tested.
 
 ## Licence
 

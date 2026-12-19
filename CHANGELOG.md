@@ -33,6 +33,12 @@ environment variable works as before, and the output for a given input is the sa
   and save back to the same bytes (checked on the eight PDFs of the trap set). 0.1.22 itself still refuses a file
   with an added field.
 
+### Python versions
+
+- Python 3.11, 3.12 and 3.13 are the versions promised, and the library's tests run on all three in CI (3.11 only
+  before). The package's classifiers name 3.13. `requires-python` stays `>=3.11`, so nothing that installs today
+  stops installing.
+
 ### Documentation
 
 - A [Stability](docs/STABILITY.md) page says what 1.0 will promise: which names, options, flags, environment

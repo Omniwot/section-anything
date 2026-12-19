@@ -228,7 +228,7 @@ higher on papers (CI -0.3 to +2.1, not significant); this is not confirmed on he
 
 ## Install
 
-Python 3.11 or newer:
+Python 3.11, 3.12 or 3.13 (the versions tested; newer ones are not tested yet):
 
 ```sh
 pip install section-anything
