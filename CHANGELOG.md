@@ -3,7 +3,7 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## 0.1.22 (unreleased)
+## 0.1.22 (2026-12-19)
 
 A Docling document without page numbers works as the input: one that Docling made from a Word, HTML, Markdown,
 AsciiDoc or plain-text file. 0.1.21 refused such a document with "the Docling document has no text". It is read
