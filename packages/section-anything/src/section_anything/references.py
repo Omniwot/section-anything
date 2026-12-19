@@ -28,11 +28,13 @@ Every reference gets a status, and nothing is dropped:
 - ``ambiguous``: several sections carry the number and nothing in the text says which
   (`candidates`, nearest first; ``several_candidates``), or the referring section has a numbered
   list of its own with that number (``local_numbering``). Never the first match.
-- ``unresolved``: no target, with `reason`: ``no_such_number``, ``no_such_label`` (the document
-  has no heading of that kind), ``no_enclosing_label`` ("this Part" outside every Part),
+- ``unresolved``: no target, with `reason`: ``no_such_number``, ``no_such_title`` (no section has the
+  title a reference names), ``no_such_label`` (the document has no heading of that kind), ``no_enclosing_label`` ("this Part" outside every Part),
   ``external_context`` (text that changes another document, or another document was named last),
   ``quoted_text``, ``target_document_unclear`` ("of that specification"), ``direction_mismatch`` ("section 9 above", but 9
-  comes later), ``range_out_of_order``.
+  comes later), ``range_out_of_order``, ``target_deeper_than_tree`` (the cited part is deeper than the tree and
+  no section above it can be linked).
+- A ``resolved`` link with `partial` true has the reason ``target_deeper_than_tree``.
 - ``external``: the words around it name another document (``named_document``, ``citation``);
   never linked.
 

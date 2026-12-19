@@ -18,6 +18,7 @@ _EXPORTS = {
     "section": "section_anything.api",
     "asection": "section_anything.api",
     "SectionTree": "section_anything.api",
+    "AutoInfo": "section_anything.api",
     "Section": "section_anything.api",
     "HeadingBox": "section_anything.api",
     "Footnote": "section_anything.footnotes",
@@ -32,6 +33,7 @@ _EXPORTS = {
     "section_numbers": "section_anything.lookup",
     "chunk_sections": "section_anything.chunking",
     "Chunk": "section_anything.chunking",
+    "ReferencedSection": "section_anything.chunking",
     "section_many": "section_anything.batch",
     "asection_many": "section_anything.batch",
     "DocumentResult": "section_anything.batch",
@@ -57,6 +59,7 @@ _EXPORTS = {
 }
 
 __all__ = [
+    "AutoInfo",
     "Chunk",
     "DEFAULT_PRICES",
     "ConfigError",
@@ -75,6 +78,7 @@ __all__ = [
     "PossibleMiss",
     "Price",
     "Reference",
+    "ReferencedSection",
     "Section",
     "SectionIndex",
     "SectionAnythingError",
@@ -100,9 +104,19 @@ __all__ = [
 ]
 
 if TYPE_CHECKING:
-    from section_anything.api import HeadingBox, PossibleMiss, Section, SectionTree, TreeDict, asection, resolve_mode, section
+    from section_anything.api import (
+        AutoInfo,
+        HeadingBox,
+        PossibleMiss,
+        Section,
+        SectionTree,
+        TreeDict,
+        asection,
+        resolve_mode,
+        section,
+    )
     from section_anything.batch import DocumentResult, asection_many, section_many
-    from section_anything.chunking import Chunk, chunk_sections
+    from section_anything.chunking import Chunk, ReferencedSection, chunk_sections
     from section_anything.config import DEFAULT_PRICES, Price, Settings
     from section_anything.errors import (
         ConfigError,

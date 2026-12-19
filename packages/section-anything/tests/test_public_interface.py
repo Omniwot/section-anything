@@ -261,3 +261,40 @@ def test_extraction_missing_key_still_fails(tmp_path):
     path.write_text(json.dumps(raw))
     with pytest.raises(TypeError):
         section_anything.Extraction.load(path)
+
+
+# ── small additions ──
+
+
+def test_auto_info_and_referenced_section_are_exported():
+    from section_anything.api import AutoInfo
+    from section_anything.chunking import ReferencedSection
+
+    assert {"AutoInfo", "ReferencedSection"} <= set(section_anything.__all__)
+    assert section_anything.AutoInfo is AutoInfo and section_anything.ReferencedSection is ReferencedSection
+
+
+def test_cli_model_call_failure_exits_1_with_its_message(paper_pdf, monkeypatch, capsys):
+    """An uncaught exception ended the command with exit code 1 and a traceback; the code stays 1."""
+    import section_anything.api as api
+    from section_anything.cli import main
+
+    def fail(*_a, **_k):
+        raise section_anything.LlmCallFailed("model call failed after 2 attempts: made-up error")
+
+    monkeypatch.setattr(api, "section", fail)
+    assert main([str(paper_pdf), "--mode", "quick"]) == 1
+    err = capsys.readouterr().err
+    assert err == "section-anything: model call failed after 2 attempts: made-up error\n"
+
+
+def test_cli_guidance_model_call_failure_exits_1(tmp_path, monkeypatch, capsys):
+    from section_anything.cli import main
+
+    async def fail(*_a, **_k):
+        raise section_anything.LlmCallFailed("model call failed after 2 attempts: made-up error")
+
+    monkeypatch.setattr(g, "awrite_guidance", fail)
+    samples = [write_pdf(tmp_path / f"{n}.pdf", [[("1 Part one", 14, True), *body(4)]]) for n in "ab"]
+    assert main(["guidance", *map(str, samples)]) == 1
+    assert capsys.readouterr().err == "section-anything guidance: model call failed after 2 attempts: made-up error\n"

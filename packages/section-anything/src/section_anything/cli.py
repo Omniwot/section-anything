@@ -26,7 +26,14 @@ import sys
 import time
 from pathlib import Path
 
-from section_anything.errors import ConfigError, CostCapExceeded, ExtractionFailed, ExtractionTimeout, PdfError
+from section_anything.errors import (
+    ConfigError,
+    CostCapExceeded,
+    ExtractionFailed,
+    ExtractionTimeout,
+    LlmCallFailed,
+    PdfError,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -170,6 +177,9 @@ def guidance_main(argv: list[str]) -> int:
     except (ConfigError, ValueError) as exc:
         print(f"section-anything guidance: {exc}", file=sys.stderr)
         return 2
+    except LlmCallFailed as exc:  # exit 1 as before ("anything else"), with the message in place of a traceback
+        print(f"section-anything guidance: {exc}", file=sys.stderr)
+        return 1
     if args.output:
         args.output.write_text(sheet, encoding="utf-8")
     else:
@@ -247,6 +257,9 @@ def main(argv: list[str] | None = None) -> int:
     except (ConfigError, ValueError) as exc:  # includes invalid settings values
         print(f"section-anything: {exc}", file=sys.stderr)
         return 2
+    except LlmCallFailed as exc:  # exit 1 as before ("anything else"), with the message in place of a traceback
+        print(f"section-anything: {exc}", file=sys.stderr)
+        return 1
 
     out = _render(tree, args)
     if args.output:

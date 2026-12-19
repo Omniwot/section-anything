@@ -46,8 +46,9 @@ Stable, in `section_anything.__all__` (32):
   `PdfError`, `PdfTooLarge`, `ExtractionTimeout`, `ExtractionFailed`, with their bases
 - `__version__`
 
-Stable, outside `__all__` (2): `section_anything.api.AutoInfo` (the shape of `tree.auto`) and
-`section_anything.chunking.ReferencedSection` (the shape of `Chunk.referenced`).
+Stable, also in `__all__` from the release after 0.1.22 (2): `AutoInfo` (the shape of `tree.auto`; also
+`section_anything.api.AutoInfo`) and `ReferencedSection` (the shape of `Chunk.referenced`; also
+`section_anything.chunking.ReferencedSection`).
 
 May change (15):
 

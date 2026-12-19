@@ -33,6 +33,15 @@ environment variable works as before, and the output for a given input is the sa
   and save back to the same bytes (checked on the eight PDFs of the trap set). 0.1.22 itself still refuses a file
   with an added field.
 
+- `AutoInfo` (the shape of `tree.auto`) and `ReferencedSection` (the shape of `Chunk.referenced`) are exported from
+  `section_anything`; they stay importable from `section_anything.api` and `section_anything.chunking`.
+
+### Changed
+
+- **Command line: a model call that fails after its retries prints its message** (`section-anything: model call
+  failed after ...`) in place of a Python traceback. The exit code stays 1, as before; folder mode still records
+  the PDF as failed and exits 4, as before. The same for `section-anything guidance`.
+
 ### Python versions
 
 - Python 3.11, 3.12 and 3.13 are the versions promised, and the library's tests run on all three in CI (3.11 only
@@ -41,6 +50,8 @@ environment variable works as before, and the output for a given input is the sa
 
 ### Documentation
 
+- The package README lists every flag of the command line, exit code 1 among the exit codes, and every value of a
+  section's `flags`; the `references` module's docstring names every `reason` value.
 - [Known limits](docs/LIMITS.md) lists every known gap of the releases up to 0.1.22 in one place, in plain words:
   what is read, the sections `free` finds, time, the model modes, parallel work, cross-references and lookup, and
   Docling input. The READMEs' Limitations link to it in place of the list headed "known gaps in 0.1.18". No gap is

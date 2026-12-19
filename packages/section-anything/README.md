@@ -204,9 +204,47 @@ section-anything manual.pdf --max-mb 500 --max-pages 5000 --max-chars 30000000 -
 
 The result goes to stdout (or `-o FILE`), a one-line summary with the cost to stderr. Exit codes:
 0 done, 2 configuration (for example no API key), 3 refused by the cost cap, 4 the PDF could not
-be read. In folder mode (below): 0 every PDF done or skipped, 4 one or more PDFs failed (the others
-are written), 2 configuration, before any PDF is read. API keys are read from the environment only,
-never from the command line.
+be read, 1 anything else (for example a model call that failed after its retries: its message is printed). In
+folder mode (below): 0 every PDF done or skipped, 4 one or more PDFs failed (the others are written, and a failed
+model call counts as a failed PDF), 2 configuration, before any PDF is read, 1 anything else (for example an
+output that cannot be written). `section-anything guidance` uses the codes of one PDF. API keys are read from the
+environment only, never from the command line.
+
+Every flag:
+
+| Flag | Default | What it does |
+|---|---|---|
+| `PDF ...` | | one PDF or Docling JSON file; a folder or several files run in folder mode |
+| `--mode` | `free` | `free`, `quick`, `standard`, `auto` or `local:<ollama model>` |
+| `--format {md,json}` | `md` | Markdown headings, or JSON with spans, usage and cost |
+| `--body` | off | each section's text too (Markdown reflowed under its heading; JSON `text`) |
+| `--references` | off | the internal cross-references as JSON in place of the sections |
+| `--max-usd` | 0.50 | per-document cost cap in USD |
+| `--over-budget {downgrade,fail}` | `downgrade` | over the cap: downgrade standard -> quick -> free, or fail |
+| `--model` | the configured model | model for `quick` and `standard` |
+| `--provider {openai,anthropic}` | from the model | API for `--model` |
+| `--base-url` | OpenAI's endpoint | endpoint for the provider |
+| `--parallel-windows` | off | `standard`: read the windows of a long document at the same time (see above) |
+| `--docling JSON` | none | Docling's output of the same PDF as hints (one PDF only) |
+| `--separate-footnotes` | off | experimental: with Docling JSON as the input, set the notes apart (see below) |
+| `--max-mb MB` | 100 | file size limit |
+| `--max-pages N` | 500 | page limit |
+| `--max-chars N` | 5,000,000 | limit on characters of text |
+| `--timeout SECONDS`, also `--extract-timeout` | 120 | extraction time limit |
+| `--page-workers N` | 1 | worker processes for the pages of one PDF of 32 pages or more (1 to 4) |
+| `-o`, `--output` | stdout | output file; in folder mode, the output folder |
+| `-q`, `--quiet` | off | no summary on stderr |
+| `--version` | | print the version |
+| `--recursive` | off | folder mode: also PDFs in subfolders |
+| `--skip-existing` | off | folder mode: skip PDFs whose output file exists |
+| `--max-usd-total` | none | folder mode: cost cap for the whole run |
+| `--workers N` | 1 | folder mode: PDFs whose model calls wait at the same time (1 to 16) |
+| `--extract-workers N` | 1 | folder mode with `--workers`: PDFs read at once (1 to 4) |
+
+`section-anything guidance SAMPLES ...` takes `-o`/`--output`, `--model`, `--provider`, `--base-url`, `--max-usd`
+(the cap for the whole sheet), `--max-mb`, `--max-pages`, `--max-chars` and `-q`/`--quiet`, as above.
+`section-anything-mcp` takes `--root DIR` (repeatable) and `--max-usd` (see [MCP server](#mcp-server)).
+`--help` on each command gives the full text.
 
 Four input limits protect against oversized files and are checked in this order: file size
 (`--max-mb`, default 100, before anything is parsed), pages (`--max-pages`, 500), characters of text
@@ -417,7 +455,7 @@ section-anything report.json --separate-footnotes --format json
 | `level` | 1 = top level, 2 = its subsections, ... The document title (flag `doc_title`) is level 1, beside the top divisions (a document's top-level parts), in every mode |
 | `page_start`, `page_end` | 1-based physical pages; None for a Docling document without pages |
 | `start`, `end` | character range of the section's own text in `tree.text` (up to the next heading) |
-| `flags` | `doc_title` (the document's own title), `front_matter` (text before the first heading), `generated_title` (`standard` wrote a title for text that has no printed heading), `kept_strong` (`quick` or `standard` left out a heading Free had strong evidence for, and it was put back: see `keep_strong` under Settings), `from_contents` (added by the opt-in contents check), and checks such as `start_marker_fuzzy`, `title_not_in_text` |
+| `flags` | `doc_title` (the document's own title), `front_matter` (text before the first heading), `generated_title` (`standard` wrote a title for text that has no printed heading), `kept_strong` (`quick` or `standard` left out a heading Free had strong evidence for, and it was put back: see `keep_strong` under Settings), `from_contents` (added by the opt-in contents check), and the checks of the model modes' answers: `start_marker_fuzzy` (the section's start was found only by a fuzzy match), `start_marker_not_found` (not found; the section starts where the model's line points), `end_marker_not_found` and `end_mismatch` (`standard`: the end the model gave was not found, or disagrees with the next heading), `title_not_in_text` (a title the model read from the text is not near the section's start) |
 | `confidence` | `free` only: 0 to 1, how much of Free's own evidence backs the heading (the PDF's outline lists it; its style is used on several pages and for little else; its number follows the previous one; a standard name such as References; not over ten words). A ranking within a document, fitted mostly on papers and READMEs, not a probability. `None` for front matter and in the model modes |
 | `parent` | index in `tree.sections` of the nearest enclosing section, or `None` |
 | `heading_path` | headings from the outermost enclosing section down to this one: `["1 Introduction", "1.1 Scope"]`. The document title's path is the title alone and front matter's is empty; neither is a parent |
