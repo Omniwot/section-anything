@@ -209,7 +209,7 @@ def _good_doc(tmp_path) -> str:
     return str(path)
 
 
-def test_an_empty_document_raises_the_no_text_error_of_release_0_1_21(tmp_path, capsys):
+def test_an_empty_document_is_refused_as_before(tmp_path, capsys):
     """No text in the body layer (nothing, an empty list, only a page title): PdfError "the Docling document has no
     text", exit 4 from the command line, as release 0.1.21 gives."""
     for d in (Builder().d, Builder("text/html").d):
