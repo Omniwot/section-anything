@@ -39,7 +39,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
-from section_anything.api import _require_price, _settings_for
+from section_anything.api import _public_usage, _require_price, _settings_for
 from section_anything.config import ANTHROPIC_BASE_URL, BROWSER_PREFIX, LOCAL_PREFIX, OPENAI_BASE_URL, Price, Settings
 from section_anything.errors import ConfigError, CostCapExceeded, limit_hint
 from section_anything.extract import Extraction
@@ -514,6 +514,7 @@ async def awrite_guidance(
     max_chars: int | None = None,
     progress: Progress | None = None,
     parallel_reads: bool = False,
+    usage: Usage | None = None,
     _usage: Usage | None = None,
     _writers: int | None = None,
 ) -> str:
@@ -521,6 +522,7 @@ async def awrite_guidance(
     as before; default one per call, at most `WRITERS_MAX` (see `_writer_pool` for when it falls to 1)."""
     if not isinstance(parallel_reads, bool):  # as `section` refuses parallel_windows: 1, "no" or None are refused
         raise ConfigError(f"parallel_reads must be True or False, not {parallel_reads!r}")
+    _usage = _public_usage(usage, _usage)
     s = _settings_for(settings, api_key=api_key, base_url=base_url, provider=provider, max_usd_per_doc=max_usd,
                       prices=prices, max_pages=max_pages, max_mb=max_mb, max_chars=max_chars)
     model = (model or s.standard_model).strip()
@@ -553,7 +555,7 @@ def write_guidance(samples: Sequence[PdfInput], **opts: Any) -> str:
     the cap for the whole job (default the per-document cap, `SECTIONANY_MAX_USD_PER_DOC`, $0.50). The
     job is estimated before any model call and refused with `CostCapExceeded` when the estimate is
     over the cap; every call is checked against the cap again. `progress` is callback(fraction,
-    message).
+    message). `usage` (a `Usage`) is the tally the job counts into, as for `section`.
 
     The model calls that write from different parts of the samples run at the same time (at most four)
     when the cap could pay for all of them at once; their results are merged in sample order. Local

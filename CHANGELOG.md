@@ -8,6 +8,15 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 Interface work toward 1.0. Nothing here changes the sections found for any document: every old name, option, flag and
 environment variable works as before, and the output for a given input is the same as 0.1.22's.
 
+### Added
+
+- **`Usage` is exported, with a public way to pass it.** `section_anything.Usage` (the same class as
+  `section_anything.llm.Usage`) and a `usage=` argument on `section`, `asection`, `write_guidance` and
+  `awrite_guidance`: ``section(pdf, "quick", usage=Usage(sink=record))`` hands every model call's record to
+  `record` and leaves the run's totals in the `Usage`, as the README already described. The private `_usage`
+  argument still works; passing two different `Usage` objects through both is refused with `ConfigError`, and so is
+  `usage=` on `section_many` and `asection_many`, which keep one `Usage` per document.
+
 ### Documentation
 
 - A [Stability](docs/STABILITY.md) page says what 1.0 will promise: which names, options, flags, environment

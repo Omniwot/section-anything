@@ -844,7 +844,7 @@ Arguments win over the environment. **No `.env` file is read, and nothing is eve
 | `SECTIONANY_PAGE_WORKERS` / `page_workers=` / `--page-workers` | 1 | worker processes that read the pages of one PDF of 32 pages or more at once (1 to 4); same result as one (see [Long PDFs](#long-pdfs-pages-read-in-several-worker-processes-page_workers-off-by-default)) |
 | `SECTIONANY_LLM_TIMEOUT_SECONDS`, `SECTIONANY_LOCAL_TIMEOUT_SECONDS` | 300, 600 | total time per call, including streaming (cloud models, local models); a call past it is stopped and retried once like any timeout, so one call can take up to twice this |
 | `SECTIONANY_LLM_STALL_SECONDS` / `Settings(llm_stall_seconds=...)` | (none: off) | Claude models: end an attempt when no data at all (no event, no ping) has arrived for this many seconds, then retry it. Off by default because a healthy call can be quiet for a long time while the model thinks; set it only from measured quiet times (`longest_quiet_ms` in `Usage.attempt_stats`, which has each attempt's timings, waits and rate-limit headers). With it set, `section_many` runs PDFs one at a time even with `workers` above 1 |
-| `SECTIONANY_STORE_PROMPTS` | `false` | keep prompt text in call records passed to a `Usage(sink=...)` |
+| `SECTIONANY_STORE_PROMPTS` | `false` | keep prompt text in call records passed to a `Usage(sink=...)` (see [Costs and caps](#costs-and-caps)) |
 | `SECTIONANY_LANGFUSE` | `false` | trace calls with Langfuse (needs the `langfuse` extra and Langfuse's own keys); OpenAI-client calls only, Claude calls are not traced |
 
 Or build a `Settings` object once: `section(pdf, "quick", settings=Settings(max_usd_per_doc=1.0))`.
@@ -987,6 +987,24 @@ differently. If you run one, results are welcome in an issue.
   expected to happen.
 - **A total for many PDFs.** `section_many(..., max_usd_total=)` and `--max-usd-total` lower each
   PDF's cap to what is left of the total (see [Many PDFs](#many-pdfs)).
+- **Call records and running totals (`Usage`).** Pass a `Usage` to see each model call as it finishes:
+
+  ```python
+  from section_anything import Usage, section
+
+  async def record(call: dict) -> None:  # one dict per model call: step, model, status, tokens, cost_usd, ...
+      print(call["step"], call["status"], call["cost_usd"])
+
+  usage = Usage(sink=record)
+  tree = section("paper.pdf", "quick", usage=usage)
+  print(usage.calls, usage.cost_usd, usage.attempt_stats[:1])
+  ```
+
+  `write_guidance(..., usage=)` takes one too. The `Usage` also holds what a run spent when it failed. The cap
+  counts what a `Usage` already holds, so pass a new one for each document; `section_many` keeps one per
+  document itself and refuses `usage=`. Prompt text is in the records only with `SECTIONANY_STORE_PROMPTS`. An
+  error raised by the sink is logged and never stops the run. `Usage` and the records' keys may change in a minor
+  release ([Stability](https://github.com/Omniwot/section-anything/blob/main/docs/STABILITY.md)).
 - The built-in prices are list prices from October 2026. Check your provider's prices and
   override them with `SECTIONANY_PRICES`.
 - Claude prices include cache reads and writes, and Claude Haiku 5.5's higher price for prompts

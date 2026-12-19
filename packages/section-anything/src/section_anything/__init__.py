@@ -53,6 +53,7 @@ _EXPORTS = {
     "PdfTooLarge": "section_anything.errors",
     "ExtractionTimeout": "section_anything.errors",
     "ExtractionFailed": "section_anything.errors",
+    "Usage": "section_anything.llm",
 }
 
 __all__ = [
@@ -81,6 +82,7 @@ __all__ = [
     "Settings",
     "TreeDict",
     "UnpricedModelError",
+    "Usage",
     "__version__",
     "asection",
     "asection_many",
@@ -117,6 +119,7 @@ if TYPE_CHECKING:
     from section_anything.footnotes import Footnote
     from section_anything.guidance import awrite_guidance, write_guidance
     from section_anything.isolate import PdfInput, check_pdf, extract_pdf
+    from section_anything.llm import Usage
     from section_anything.references import Reference, find_references
 
 

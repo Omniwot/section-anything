@@ -79,6 +79,9 @@ class _Batch:
             raise ConfigError(f"max_usd_total must be 0 or more, not {max_usd_total!r}")
         if kwargs.get("docling") is not None:
             raise ConfigError("docling= is Docling's output of one PDF: call section() on each PDF with its own")
+        if kwargs.get("usage") is not None:
+            raise ConfigError("usage= counts one run: section_many keeps a Usage for each document (see each result's "
+                              "cost_usd); for call records, call section() on each PDF with its own Usage")
         if not isinstance(kwargs.get("separate_footnotes", False), bool):
             raise ConfigError(f"separate_footnotes must be True or False, not {kwargs['separate_footnotes']!r}")
         self.paths = [Path(p) for p in pdfs]

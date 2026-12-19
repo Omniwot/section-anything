@@ -51,8 +51,8 @@ Stable, outside `__all__` (2): `section_anything.api.AutoInfo` (the shape of `tr
 May change (15):
 
 - in `__all__`: `resolve_mode`, `DEFAULT_PRICES`, `extract_pdf`, `check_pdf`, `Extraction`, `find_references`,
-  `Footnote`;
-- outside it: `section_anything.evaluate.score_sections`, `section_anything.llm.Usage`, the saved extraction
+  `Footnote`, `Usage` (the running tally and call-record sink, also importable as `section_anything.llm.Usage`);
+- outside it: `section_anything.evaluate.score_sections`, the saved extraction
   format (`section_anything.extract.Page`, `Line`, `OutlineItem`, `EXTRACTOR_VERSION`, `TEXT_COMPATIBLE_SINCE`) and
   `section_anything.mcp_server.build_server`.
 
@@ -67,13 +67,13 @@ starts with an underscore (`_usage`, `_extract`, `_sources`, `_writers`).
 Stable unless listed below:
 
 - `section` and `asection`: `page_workers`, `parallel_windows` and `separate_footnotes` may change (the last is
-  experimental).
+  experimental), and so does `usage`, with `Usage`.
 - `section_many` and `asection_many`: `workers` and `extract_workers` may change.
 - `SectionTree`: the fields `usage` and `extraction` may change; `resolved` is private. Building a tree by hand (the
   dataclass constructor) may change. `references(review=...)`, `to_unstructured_elements()` and
   `to_docling_document()` may change (the exports follow other projects' formats).
 - `chunk_sections`: `footnotes` may change.
-- `write_guidance` and `awrite_guidance`: `parallel_reads` may change.
+- `write_guidance` and `awrite_guidance`: `parallel_reads` and `usage` may change.
 - `extract_pdf`: `stop` is private.
 - `Settings`: the fields are stable as their environment variables below; the methods (`provider_for`,
   `base_url_for`, `api_key_for`, `price_for`, `all_prices`, `with_overrides`) may change.

@@ -157,7 +157,14 @@ def price_of(model: str, inp: int, cached: int, out: int, settings: Settings | N
 class Usage:
     """Running totals for one document. Every attempt, and every token-count request (`ask_count`, a record of
     its own with a status in `COUNT_STATUSES` and cost 0), is also handed to `sink` (an audit log, for example) as
-    soon as it finishes."""
+    soon as it finishes.
+
+    Public use: ``usage = Usage(sink=record)``, then ``section(pdf, "quick", usage=usage)`` (or `write_guidance`).
+    `sink` is an async callable, ``await sink(record)``, given one dict per model call; an error in it is logged and
+    never fails the run. Afterwards `calls`, `input_tokens`, `output_tokens`, `cost_usd` (also when the run
+    failed), `attempt_stats`, `undercounted` and `count_requests` hold what happened; `summary()` is what
+    `tree.usage` shows. This class and the record's keys may change in a minor release (see the Stability page).
+    Pass a new `Usage` for each document: the cost cap counts what it already holds."""
 
     calls: int = 0
     input_tokens: int = 0

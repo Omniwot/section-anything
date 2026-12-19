@@ -665,6 +665,18 @@ def _extraction_warnings(ext: Extraction) -> list[str]:
     return out
 
 
+def _public_usage(usage: object, private: Usage | None) -> Usage | None:
+    """The `Usage` a run counts into: the public `usage=` argument, else the private `_usage` (`section_many`).
+    Refuses anything that is not a `Usage`, and two different ones."""
+    if usage is None:
+        return private
+    if not isinstance(usage, Usage):
+        raise ConfigError(f"usage must be a section_anything.Usage, not {type(usage).__name__}")
+    if private is not None and private is not usage:
+        raise ConfigError("pass usage= or _usage=, not both")
+    return usage
+
+
 def _settings_for(settings: Settings | None, **overrides: Any) -> Settings:
     base = settings if settings is not None else Settings()
     prices = overrides.pop("prices", None)
@@ -694,6 +706,7 @@ async def asection(
     docling: DoclingDocument | Mapping[str, Any] | str | os.PathLike[str] | None = None,
     parallel_windows: bool = False,
     separate_footnotes: bool = False,
+    usage: Usage | None = None,
     _usage: Usage | None = None,
     _extract: Callable[..., Awaitable[Any]] | None = None,
 ) -> SectionTree:
@@ -707,6 +720,7 @@ async def asection(
         raise ConfigError(f"parallel_windows must be True or False, not {parallel_windows!r}")
     if not isinstance(separate_footnotes, bool):
         raise ConfigError(f"separate_footnotes must be True or False, not {separate_footnotes!r}")
+    _usage = _public_usage(usage, _usage)
     s = _settings_for(settings, api_key=api_key, base_url=base_url, provider=provider, max_usd_per_doc=max_usd,
                       prices=prices, over_budget=over_budget, max_pages=max_pages, max_mb=max_mb,
                       max_chars=max_chars, extract_timeout_seconds=extract_timeout, page_workers=page_workers)
@@ -879,6 +893,12 @@ def section(
     `max_pages`, `max_chars` (characters of text) and `extract_timeout` (seconds), which are checked
     in that order and whose refusals say how to raise them, `progress` (callback(fraction, message))
     and `settings` (a `Settings` object).
+
+    `usage` (a `Usage`, default None: a new one) is the running tally the run counts into: calls, tokens and cost,
+    and with ``Usage(sink=...)`` every model call's record as soon as it finishes (``await sink(record)``; with
+    ``SECTIONANY_STORE_PROMPTS`` the record holds the prompt text). Read it after the run, also when the run
+    failed, for what was spent. The per-document cap counts what the `Usage` already holds, so pass a new one for
+    each document. `tree.usage` is its summary either way.
 
     `page_workers` (1 to 4, default 1) reads the pages of one PDF in that many worker processes at
     once and joins the results into the same extraction one worker makes. It applies only to PDFs of
