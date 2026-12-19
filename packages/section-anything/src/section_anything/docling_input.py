@@ -578,23 +578,35 @@ def _in_body(item: dict) -> bool:
 
 PLACE_WIDTH = 612.0  # the width of every placeholder box of a document without pages
 CONTENTS_ENTRY_MAX_WORDS = 16  # a paragraph line of a contents list: at most this many words
-# The end of a heading that a contents title may carry: spaces, a colon, a full stop, a permalink sign
-TITLE_END = re.compile(r"[\s:.¶§#]+$")
-# A closing page-like number after a tab or two spaces (after dot leaders it goes with the leaders)
-CLOSING_PAGE = re.compile(r"(?:\t|\s{2,})(?:\d{1,4}|[ivxlc]{1,7})\s*$", re.I)
+TITLE_END = ":.¶§#"  # what a contents title may carry at its end, spaces aside: "Contents:", "Contents.", "Contents¶"
+WIDE_GAP = re.compile(r"[ \t]{2,}|\t")  # a run of spaces and tabs that is not one space
+PAGE_NUMBER = re.compile(r"\d{1,4}|[ivxlc]{1,7}", re.I)  # a page-like number: 1 to 4 digits or a roman numeral
 # A list item's own mark at the start: "a)", "b.", "ii)"
 ITEM_MARK = re.compile(r"^\s*(?:[a-z]|[ivxlc]{1,7})[.)]\s+", re.I)
+
+
+def _title_text(text: str) -> str:
+    """A heading's text without spaces at its ends and without the closing marks of `TITLE_END` (plain string
+    steps: the time grows with the text's length only)."""
+    end = len(text)
+    while end and (text[end - 1].isspace() or text[end - 1] in TITLE_END):
+        end -= 1
+    return text[:end].strip()
 
 
 def _contents_key(text: str) -> str:
     """The key of a contents entry or a heading: its canonical text after dropping, in this order, dot leaders with
     what follows them, a closing page-like number (1 to 4 digits or a roman numeral, after a tab or two spaces), and
     a leading number or label ("2.1", "a)", "Chapter 2", "Part II:"); a text that is nothing but its number or label
-    keeps it."""
+    keeps it. Runs of spaces and tabs are collapsed first (a single space stays a space, any other run becomes one
+    tab), so the time grows with the text's length only."""
     from section_anything.structure import ENTRY_LABEL, LEADERS
 
-    t = LEADERS.split(text, maxsplit=1)[0]
-    t = CLOSING_PAGE.sub("", t)
+    t = WIDE_GAP.sub("\t", text)
+    t = LEADERS.split(t, maxsplit=1)[0].rstrip()
+    head, gap, tail = t.rpartition("\t")
+    if gap and PAGE_NUMBER.fullmatch(tail):
+        t = head
     m = ENTRY_LABEL.match(t) or ITEM_MARK.match(t)
     if m and t[m.end():].strip():
         t = t[m.end():]
@@ -610,14 +622,14 @@ def _contents_heads(pieces: list[tuple[dict, int, str]], heads: set[int]) -> set
     least half of the entries name a later heading.
 
     An entry is a list item, a paragraph line of at most `CONTENTS_ENTRY_MAX_WORDS` words, or a heading whose text
-    equals a later heading's (a contents entry that Docling labelled a heading). The run ends at the first block that
-    is none of these. An entry names a later heading when its key (`_contents_key`) equals the key of a heading that
+    equals a later heading's and that a heading follows right after (a contents entry that Docling labelled a
+    heading); a heading with any body under it is no entry. The run ends at the first block that is none of these. An entry names a later heading when its key (`_contents_key`) equals the key of a heading that
     comes after the run. Nothing is matched by containment or by single words. Linear in the number of blocks: the
     runs of entries and the last place of each heading key and text are found once, and an entry's key is taken
     only in a run that follows a contents title."""
     from section_anything.structure import OPEN_TITLE, _despaced
 
-    titles = [h for h in sorted(heads) if OPEN_TITLE.match(_despaced(TITLE_END.sub("", pieces[h][2].strip())))]
+    titles = [h for h in sorted(heads) if OPEN_TITLE.match(_despaced(_title_text(pieces[h][2])))]
     if not titles:
         return set()
     n = len(pieces)
@@ -640,8 +652,8 @@ def _contents_heads(pieces: list[tuple[dict, int, str]], heads: set[int]) -> set
 
     def entry(j: int) -> bool:
         item, _k, text = pieces[j]
-        if j in heads:
-            return last_text.get(head_text[j], -1) > j
+        if j in heads:  # a copy of a later heading with no body of its own: a heading follows it
+            return last_text.get(head_text[j], -1) > j and j + 1 in heads
         label = item.get("label")
         return label == "list_item" or (label in ("text", "paragraph")
                                         and len(text.split()) <= CONTENTS_ENTRY_MAX_WORDS)

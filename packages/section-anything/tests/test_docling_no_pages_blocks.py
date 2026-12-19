@@ -389,6 +389,39 @@ def test_a_nested_contents_list_over_parts_that_open_with_sub_headings_is_left_o
     assert names(tree) == ["Bee Notes", "Part one", "Hives", "Choosing a hive", "Part two", "Honey"]
 
 
+def _seconds(d: dict) -> float:
+    import time
+
+    best = 99.0
+    for _ in range(2):
+        t0 = time.perf_counter()
+        section_anything.section(d)
+        best = min(best, time.perf_counter() - t0)
+    return best
+
+
+def _kit(head: str, item: str, mimetype: str = "text/markdown") -> dict:
+    b = Builder(mimetype)
+    b.title("Kit")
+    b.heading(head, 1)
+    b.item(item, b.group())
+    b.heading("Salt", 1)
+    b.para("Keep it dry.")
+    return b.d
+
+
+@pytest.mark.parametrize("odd, plain", [
+    (lambda: _kit("Salt " + "." * 20_000 + " and pepper", "Salt"), lambda: _kit("Salt " + "a" * 20_000 + " and pepper",
+                                                                                "Salt")),
+    (lambda: _kit("Contents", "Salt" + " " * 40_000 + "y"), lambda: _kit("Contents", "Salt" + "a" * 40_000 + "y")),
+    (lambda: _kit("Contents", "Salt" + "\t " * 10_000 + "y", WORD), lambda: _kit("Contents", "Salt" + "ab" * 10_000 + "y",
+                                                                                 WORD)),
+], ids=["heading with 20,000 dots", "list item with 40,000 spaces", "10,000 tab-and-space pairs"])
+def test_long_runs_of_dots_spaces_or_tabs_take_no_longer_than_letters(odd, plain):
+    """The time of the no-pages reader grows with the length of the text, whatever the characters."""
+    assert _seconds(odd()) <= 2 * _seconds(plain()) + 0.1
+
+
 def test_the_contents_rule_takes_time_in_line_with_the_blocks_on_a_long_contents_list():
     """4,000 list items of 100 words under "Contents" and a heading of 200 words: no slower than the same document
     under an ordinary heading by more than a small margin (each word window used to be compared)."""
@@ -428,6 +461,28 @@ def test_a_contents_heading_over_short_prose_that_mentions_a_later_heading_is_a_
     assert names(tree) == ["Seed box", "Contents", "Sowing"]
     assert tree.section_bodies()[1] == ["The box holds twelve paper packets, a wooden dibber and a card of sowing dates.",
                                         "Each packet is sealed with wax to keep out damp."]
+
+
+@pytest.mark.parametrize("body", ["A stove, two pans and a wind shield.",
+                                  "The box holds a stove, two pans that nest inside each other, a folding wind "
+                                  "shield, a spare gas canister and a short guide to lighting the burner safely."])
+def test_a_contents_section_whose_sub_heading_comes_again_later_is_a_section(body):
+    """"Overview" under "Contents" has a body, so it is no contents entry, though a later part has an "Overview" too."""
+    b = Builder("text/markdown")
+    b.title("Camp Stove")
+    b.heading("Contents", 1)
+    b.heading("Overview", 2)
+    b.para(body)
+    b.heading("Lighting", 1)
+    b.heading("Overview", 2)
+    b.para("Open the valve a quarter turn.")
+    b.heading("Cleaning", 1)
+    b.para("Wipe the burner when cold.")
+    tree = section_anything.section(b.d)
+    assert names(tree) == ["Camp Stove", "Contents", "Overview", "Lighting", "Overview", "Cleaning"]
+    assert [s["heading_path"] for s in tree.sections[1:]] == [
+        ["Contents"], ["Contents", "Overview"], ["Lighting"], ["Lighting", "Overview"], ["Cleaning"]]
+    assert tree.section_bodies()[2] == [body]
 
 
 def _keep_prose() -> Builder:
@@ -713,10 +768,10 @@ def test_no_rule_of_the_free_mode_drops_a_docling_heading(head):
     assert names(tree).count(head.rstrip()) == 4 and len(names(tree)) == 9
 
 
-def test_contents_entries_that_docling_labels_as_headings_followed_by_intro_lines_keep_the_heading():
-    """A web page whose contents list is a run of headings followed by 32 short intro lines: the short lines are
-    entries too, and 2 of 34 entries name a later heading, so the first "Contents" is a section (a known gap of the
-    rule); a heading "Contents" over a paragraph is a section like any other."""
+def test_contents_entries_that_docling_labels_as_headings_are_sections_and_the_contents_heading_is_not():
+    """A web page whose contents list is a run of headings: "Setup" is a copy of a later heading with a heading right
+    after it, so it is an entry; "Turns" has the intro under it, so it ends the run (1 of 1 names a later heading).
+    The copies stay sections; a heading "Contents" over a paragraph is a section like any other."""
     b = Builder("text/html")
     b.title("River Rules")
     b.heading("Contents", 1)
@@ -730,7 +785,7 @@ def test_contents_entries_that_docling_labels_as_headings_followed_by_intro_line
     b.heading("Contents", 1)
     b.para("The box holds a board and forty tiles.")
     tree = section_anything.section(b.d)
-    assert names(tree) == ["River Rules", "Contents", "Setup", "Turns", "Setup", "Turns", "Contents"]
+    assert names(tree) == ["River Rules", "Setup", "Turns", "Setup", "Turns", "Contents"]
 
 
 def test_a_printed_contents_list_makes_no_section_without_pages():
