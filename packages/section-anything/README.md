@@ -1100,18 +1100,17 @@ finding F145). 0.1.12 fixes the first three: re-scored at no cost on the saved o
 on these papers (95% CI +0.64 to +1.03). The scores above are 0.1.11's.
 
 **Docling 2.158 (re-checked December 2026).** Docling's heading levels have improved since the October
-run in the table. On a random sample of 100 of the 905 papers, scored the same way (one run, 13 December
-2026), Docling 2.158.0 with its heading hierarchy option on (`HeadingHierarchyOptions(enabled=True)`, what
-the CLI's `--heading-hierarchy` sets; every other option at its default; its own Markdown export scored)
-scores 57.3, against 51.2 for the saved Docling 2.140 outputs on the same papers: +6.0 (paired bootstrap
-95% CI 4.3 to 7.9; higher on 48 papers, lower on 5, by more than 0.5 points). With its default settings
-(heading hierarchy off, so every section heading comes out at one level) Docling 2.158.0 scores 42.7. On
-the same 100 papers the saved October `standard` outputs (gpt-6-luna, 21 October 2026, the run behind the
-earlier 70.0; not release 0.1.11 in the table and not the current release) score 69.4, 12.2 above Docling
-2.158.0 with the option (95% CI 8.5 to 15.6; higher on 81 papers, lower on 16). `free` and `quick` were
-not scored on this sample. The sample is not a small copy of the 905: Docling 2.140 scores 1.8 points
-higher on it than on all 905 (51.2 against 49.4) and October `standard` 0.6 lower (69.4 against 70.0), so
-these figures do not replace the table, which was not re-run. As above, only the heading tree is
+run in the table. On all 905 papers, scored the same way (one run per paper, 13 to 19 December 2026),
+Docling 2.158.0 with its heading hierarchy option on (`HeadingHierarchyOptions(enabled=True)`, what the
+CLI's `--heading-hierarchy` sets; every other option at its default; its own Markdown export scored)
+scores 56.0, against 49.4 for the saved Docling 2.140 outputs in the table: +6.6 (paired bootstrap
+95% CI 6.0 to 7.2; higher on 515 papers, lower on 45, by more than 0.5 points). With its default
+settings (heading hierarchy off, so every section heading comes out at one level), Docling 2.158.0 scores
+42.7 on a random 100 of them; that setting was not run on the rest. On all 905 papers the saved October
+`standard` outputs (gpt-6-luna, 21 October 2026, the run behind the earlier 70.0; saved outputs, not re-run;
+not release 0.1.11 in the table and not the current release) score 70.0, 14.0 above Docling 2.158.0 with
+the option (95% CI 12.9 to 15.1; higher on 730 papers, lower on 128). `free` and `quick` were not
+scored in this re-check, and the table's rows were not re-run. As above, only the heading tree is
 compared; Docling also does layout, tables and OCR.
 
 **`free` in 0.1.18.** 0.1.18 matches many more PDFs' bookmarks to their heading lines (with the section
