@@ -346,25 +346,26 @@ section-anything scanned.json                        # the Docling document itse
   first heading) is in no output, and `tree.warnings` gives the number of notes and words left out
   this way. A paragraph or heading that Docling stores as runs of bold, italic, linked or code text
   is one paragraph or heading. In `free` mode the sections are the headings Docling labels, a
-  contents list's own heading aside; levels come from Docling's levels, starting at 1, and when a
-  document has several titles each title starts a top-level section (in a Word file whose headings
-  use two or more levels, the headings keep their levels beside the titles). Text before the first
-  heading is a front-matter section; when no heading is found, all the text is one, with a warning.
-  Nothing about pages is made up: `tree.pages` is 0; `page_start`, `page_end` and `heading_bbox` of
-  each section, the page fields of each chunk, and the `page` of each reference, note and possible
-  miss are None; the Unstructured export has no `page_number` or `coordinates`, and
-  `to_docling_document()` has no provenance; `tree.warnings` says so. The running header and footer
-  rules need pages and are off. The page cap does not apply; the character cap does. Known gaps,
-  among others: page furniture that Docling keeps in the body (a site's navigation or sidebar, a
-  footer that holds a heading) is read as text and sections; a heading named Contents is left out
-  only when at least half the lines under it equal later headings, so other contents lists keep
-  their heading as a section; bold paragraphs without heading styles are not headings; Word
-  footnotes, endnotes and comments are left out; a table or a code block is one paragraph. The
-  changelog lists every known gap. Tested with Docling 2.158 in `free` mode on 24 made-up files of
-  these formats, on 612 README files and on 61 real web pages and 39 real Word files not used while
-  building: in those real files, 0 of 61 and 0 of 39 lost a Docling heading (headings named like a
-  contents list aside) or a body word (the figures are in the changelog). The model modes were not
-  run on such documents. As hints for a PDF (`docling=`), such a document gives no hints.
+  contents list's own heading aside; levels come from Docling's levels, starting at 1 (at 2 when a
+  document has one title and one heading level), and when a document has several titles each title
+  starts a top-level section (in a Word file whose headings use two or more levels, the headings
+  keep their levels beside the titles). Text before the first heading is a front-matter section;
+  when no heading is found, all the text is one, with a warning. Nothing about pages is made up:
+  `tree.pages` is 0; `page_start`, `page_end` and `heading_bbox` of each section, the page fields of
+  each chunk, and the `page` of each reference, note and possible miss are None; the Unstructured
+  export has no `page_number` or `coordinates`, and `to_docling_document()` has no provenance;
+  `tree.warnings` says so. The running header and footer rules need pages and are off. The page cap
+  does not apply; the character cap does. Known gaps, among others: page furniture that Docling
+  keeps in the body (a site's navigation or sidebar, a footer that holds a heading) is read as text
+  and sections; a heading named Contents is left out only when at least half the lines under it
+  equal later headings, so other contents lists keep their heading as a section; bold paragraphs
+  without heading styles are not headings; Word footnotes, endnotes and comments are left out; a
+  table or a code block is one paragraph. The changelog lists every known gap. Tested with Docling
+  2.158 in `free` mode on 24 made-up files of these formats, on 612 README files and on 61 real web
+  pages and 39 real Word files not used while building: in those real files, 0 of 61 and 0 of 39
+  lost a Docling heading (headings named like a contents list aside) or a body word (the figures are
+  in the changelog). The model modes were not run on such documents. As hints for a PDF
+  (`docling=`), such a document gives no hints.
 - `docling=` belongs to one PDF: `section_many` and folder mode refuse it. The MCP server does not
   take Docling output yet.
 

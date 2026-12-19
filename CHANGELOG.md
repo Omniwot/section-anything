@@ -75,8 +75,8 @@ them as sections or not, and headings without text; how many of those were kept 
   the READoc data set; the other 612 were used while building; PDF copies of 563 of the 612 were development files
   of earlier releases), converted by Docling's Markdown reader, and once more as HTML rendered from the same
   Markdown and converted by Docling's HTML reader (not real web pages). Markdown; HTML:
-  - Docling's headings kept as sections: 9,725 of 9,725; 9,723 of 9,723. Files with a section that is not a Docling
-    heading: 0; 0.
+  - Docling's headings kept as sections, headings named like a contents list and headings without text not counted:
+    9,725 of 9,725; 9,723 of 9,723. Files with a section that is not a Docling heading: 0; 0.
   - Docling's body-layer words in the section bodies: 653,079 of 653,079; 651,290 of 651,290. Files in which the
     library prints a word more often than Docling's body layer holds it: 0; 0.
   - Paragraphs and list items that Docling stores as runs, kept whole: 8,536 of 8,536; 7,911 of 7,911.
@@ -86,16 +86,13 @@ them as sections or not, and headings without text; how many of those were kept 
     warning: in 612 of 612 files of each kind.
   - Heading-tree score against the README's own headings (READoc's TEDS, 0 to 100, lines inside code blocks not
     read as headings), mean over 612 files: 98.18; 98.26. Docling's own Markdown export of the same conversions:
-    97.69; 98.34. The sections are Docling's own headings, so the two are expected to be close. One Markdown file
-    scores 67.4 with both, although its 12 sections are right: three one-line code spans written with three
-    backticks open a code block in the scoring code's reading of the README, which then hides three of its
-    headings.
+    97.69; 98.34. The sections are Docling's own headings, so the two are expected to be close.
   - Library errors: 0; 0. Longest single reading: 0.15 s; 0.02 s (one laptop).
 - **Real web pages and Word files, not used while building.** 61 public web pages and 40 public Word files, set
   aside before any was opened (another 61 and 40 were used while building). Docling's Word reader could not load 1
   of the 40 Word files, so n is 39. Files failing each measure, web pages (n 61); Word files (n 39):
-  - a Docling heading lost, or a section that is not a Docling heading: 0; 0 (headings kept: 1,289 of 1,289;
-    316 of 316);
+  - a Docling heading lost (headings named like a contents list and headings without text not counted), or a section
+    that is not a Docling heading: 0; 0 (headings kept: 1,289 of 1,289; 316 of 316);
   - a paragraph or list item stored as runs not kept whole: 0; 0 (3,821 and 436 kept whole);
   - a body-layer word lost: 0; 0 (187,976 and 64,503 words);
   - a piece of text in the wrong section: 0; 0;
@@ -112,8 +109,9 @@ them as sections or not, and headings without text; how many of those were kept 
   Markdown heading lines). Two limits: the contents lists in these files hold only entries that repeat a heading's
   words, the shape whose heading the library leaves out (other shapes are under "Known gaps"); and one Word file uses
   the Title style twice with two heading levels: its headings sit beside the titles, as the check, set before the run,
-  expects for Word files; by the heading ranks the author gave, 4 of its headings would sit under a title instead
-  (1,340 of 1,344 read that way). The longest file, 1,231 headings, took 0.1 s.
+  expects for Word files; by the heading ranks the author gave, some of its headings would sit under a title instead
+  (see "Word files that use the Title style more than once" under "Known gaps"). The longest file, 1,231 headings,
+  took 0.1 s.
 - **For information, Docling documents made from PDFs with their pages removed.** 70 development documents, each
   converted twice by Docling (with its heading-level stage and without it), then stripped of page numbers: 140
   runs, no error in 140, and Docling's body-layer words all in `to_markdown(body=True)` in 140 of 140. Such a
@@ -144,14 +142,14 @@ All for a Docling document without pages; PDFs and Docling documents with pages 
   worded differently from the headings, or with fewer than half its entries equal to later headings; a list under a
   title such as "Index", "Content", "Table of content" or "Outline". Entries with uneven labels ("Appendix A",
   "Step 3"), different accents, or a page number after a single space do not count as equal, and a few rarer shapes
-  (two contents titles in a row, a heading such as "3D" that starts like a number) can go either way; no word is lost
-  in them. The other way round, a list under "Contents" whose short lines equal later headings once numbers are taken
-  off is read as a contents list even when it is not one (a parts list "2 Kettles", "4 Cups" in a document with the
-  headings "Kettles" and "Cups"). In the files not used while building, of 33 such headings in the 612 README files
-  (the same in both forms) 23 were left out and 10 kept (at least 3 of the kept ones head a real contents list under
-  "Content", "Table of content" or "Index"), and of 34 in the 100 real web pages and Word files 16 were left out and
-  18 kept. The heading figures under "Measured" leave headings named this way out of the count either way, so they do
-  not show this gap.
+  (two contents titles in a row, a contents entry that Docling labelled a heading whose heading comes before it, a
+  heading such as "3D" that starts like a number) can go either way; no word is lost in them. The other way round, a
+  list under "Contents" whose short lines equal later headings once numbers are taken off is read as a contents list
+  even when it is not one (a parts list "2 Kettles", "4 Cups" in a document with the headings "Kettles" and "Cups").
+  In the files not used while building, of 33 headings named like a contents list (Contents, Content, Table of
+  contents, TOC or Index) in the 612 README files (the same in both forms), 23 were left out and 10 kept, and of 34 in
+  the 100 real web pages and Word files, 16 were left out and 18 kept. The heading figures under "Measured" leave
+  headings named this way out of the count either way, so they do not show this gap.
 - **Page furniture that Docling keeps in the body is read.** A web page's navigation, sidebars, site header,
   on-page contents and a `<footer>` that holds a heading are read as sections and paragraphs: Docling keeps them
   in the body, and the JSON does not say what they were. A site name in a page's top heading becomes a top-level
@@ -165,17 +163,18 @@ All for a Docling document without pages; PDFs and Docling documents with pages 
 - **Word files that use the Title style more than once.** Each title is a top-level section; the headings sit
   beside the titles when the file uses two or more heading levels, and under them when it uses one.
 - **Bold paragraphs are not headings.** Without heading styles or Markdown or HTML heading marks, Docling labels no
-  heading, and the document is one front-matter section with a warning. In 17 of the 39 real Word files above
-  Docling labelled no heading.
+  heading, and the document is one front-matter section with a warning. Docling labelled no heading in 17 of the 39
+  real Word files above (each was one front-matter section with the warning); how many of them set their headings as
+  bold paragraphs was not counted.
 - **A Markdown heading underlined with `===` or `---` that holds italic, bold or code is not a heading.** Docling
   gives it no text.
 - **Two headings stay two sections.** A chapter label and its title given as two headings ("Chapter 2", then "The
   hill path") are two sections, the first one empty; so are two Word heading paragraphs that make one heading.
-- **Level numbers.** With one title and one heading level, the headings come out at level 2 under the title; with
-  more levels, at level 1 beside it. With one title and one heading level, a heading that starts with a number
-  ("4. Frost guard") can be read one level higher and take the headings after it as its subsections. A heading
-  that starts with "Chapter" and a word ("Chapter about crops") is split into the number "Chapter about" and a
-  title; its words are kept, but a lookup by the full title does not find it.
+- **Level numbers.** With one title and one heading level, the headings come out at level 2, though the title is not
+  their parent (a document title never is); with more levels, at level 1 beside it. With one title and one heading
+  level, a heading that starts with a number ("4. Frost guard") can be read one level higher and take the headings
+  after it as its subsections. A heading that starts with "Chapter" and a word ("Chapter about crops") is split into
+  the number "Chapter about" and a title; its words are kept, but a lookup by the full title does not find it.
 - **Tables, code and lists lose some shape.** A table is one paragraph in the section bodies, the Markdown and the
   chunks (`tree.text` keeps one line per row); a code block is one paragraph without its line breaks and spacing;
   numbered list items lose their numbers (Docling keeps the number apart from the item's text).
