@@ -41,6 +41,10 @@ environment variable works as before, and the output for a given input is the sa
 
 ### Documentation
 
+- [Known limits](docs/LIMITS.md) lists every known gap of the releases up to 0.1.22 in one place, in plain words:
+  what is read, the sections `free` finds, time, the model modes, parallel work, cross-references and lookup, and
+  Docling input. The READMEs' Limitations link to it in place of the list headed "known gaps in 0.1.18". No gap is
+  fixed here.
 - A [Stability](docs/STABILITY.md) page says what 1.0 will promise: which names, options, flags, environment
   variables and output keys are stable, which may change, and which are private, and that the sections found for a
   given document are not promised (they change as the rules improve). Both READMEs link to it.

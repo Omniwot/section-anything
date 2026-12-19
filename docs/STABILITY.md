@@ -29,6 +29,7 @@ and values. Code that reads the output should ignore keys and values it does not
 - Default model ids, the built-in price list (`DEFAULT_PRICES`) and the `auto` threshold: models are retired and
   prices change.
 - Benchmark scores and timings.
+- A fix for any of the [known limits](LIMITS.md). Fixing them is not a condition of 1.0; they are stated as limits.
 
 ## Python names
 

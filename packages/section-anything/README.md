@@ -361,7 +361,8 @@ section-anything scanned.json                        # the Docling document itse
   and sections; a heading named Contents is left out only when at least half the lines under it
   equal later headings, so other contents lists keep their heading as a section; bold paragraphs
   without heading styles are not headings; Word footnotes, endnotes and comments are left out; a
-  table or a code block is one paragraph. The changelog lists every known gap. Tested with Docling
+  table or a code block is one paragraph. [Known limits](https://github.com/Omniwot/section-anything/blob/main/docs/LIMITS.md)
+  lists every known gap. Tested with Docling
   2.158 in `free` mode on 24 made-up files of these formats, on 612 README files and on 61 real web
   pages and 39 real Word files not used while building: in those real files, 0 of 61 and 0 of 39
   lost a Docling heading (headings named like a contents list aside) or a body word (the figures are
@@ -1070,7 +1071,8 @@ own HTML, each draw scored once), 0.1.18's rules scored +9.60, +9.45, +11.93 and
 three were measured before later repairs in the release, the fourth on the released code. On long PDFs
 with bookmarks that are not short papers (manuals, textbooks, long papers; three sets of 40, no answer
 keys), the 95 trees that changed were read by hand: 62 better, 31 equal, 2 worse, with one real heading
-lost in each set. What is lost and why is under [Limitations](#limitations) and in the
+lost in each set. What is lost and why is in
+[Known limits](https://github.com/Omniwot/section-anything/blob/main/docs/LIMITS.md) and the
 [changelog](https://github.com/Omniwot/section-anything/blob/main/CHANGELOG.md).
 
 Before 0.1.11 this table read `standard` 70.0 (October), `quick` 68.0 (release 0.1.2) and `free` 60.0
@@ -1132,17 +1134,9 @@ pip install lightrag-section-anything             # LightRAG parser engines
   is weaker than `quick` on papers. When the bookmarks look complete it drops headings they do not
   list, so bookmarks that stop at the top levels lose real deeper headings (about 6% of READMEs
   lose more than 5 points); set `SECTIONANY_DEMOTE_UNLISTED_HEADINGS='[]'` to turn this off.
-- `free` with bookmarks, known gaps in 0.1.18 (it uses the bookmarks of many more PDFs than 0.1.17, so
-  more documents meet these):
-  - headings the bookmarks do not list are dropped, as for every bookmarked PDF before: paper titles
-    when the bookmarks start at "Introduction", bold run-in paragraph headings, note boxes;
-  - a real heading directly above a heading the bookmarks name can be lost. One was lost in each of
-    three hand reads of 40 long PDFs; the last, an unnumbered part heading whose bookmark points to
-    the wrong page, is not repaired;
-  - a bookmark with a very short or repeated title can land on a line of running text and add a false
-    section (5 false sections seen in 4 of 40 documents, four of them this way);
-  - in one textbook, list items that were already false sections moved to chapter level;
-  - the bar set before the hand reads, no real heading lost, was not met in any of the four rounds.
+- Every known limit, with the bookmark, level, parent, page-span, time, model-mode and Docling gaps that
+  the releases' tests found, is listed in one place:
+  [Known limits](https://github.com/Omniwot/section-anything/blob/main/docs/LIMITS.md).
 - `quick` and `standard` send text to the provider you configure; results vary slightly between
   runs.
 - `local` uses Ollama's OpenAI-compatible endpoint, whose default context is small (4k tokens on

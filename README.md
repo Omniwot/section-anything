@@ -334,17 +334,8 @@ plain-text file that Docling converted (no page numbers there; known gaps in the
   complete, it drops headings they do not list; if the bookmarks stop at the top levels, real deeper
   headings are lost (about 6% of READMEs lose more than 5 points). Turn this off with
   `SECTIONANY_DEMOTE_UNLISTED_HEADINGS='[]'`.
-- `free` with bookmarks, known gaps in 0.1.18 (it uses the bookmarks of many more PDFs than 0.1.17, so
-  more documents meet these):
-  - headings the bookmarks do not list are dropped, as for every bookmarked PDF before: paper titles
-    when the bookmarks start at "Introduction", bold run-in paragraph headings, note boxes;
-  - a real heading directly above a heading the bookmarks name can be lost. One was lost in each of
-    three hand reads of 40 long PDFs; the last, an unnumbered part heading whose bookmark points to
-    the wrong page, is not repaired;
-  - a bookmark with a very short or repeated title can land on a line of running text and add a false
-    section (5 false sections seen in 4 of 40 documents, four of them this way);
-  - in one textbook, list items that were already false sections moved to chapter level;
-  - the bar set before the hand reads, no real heading lost, was not met in any of the four rounds.
+- Every known limit, with the bookmark, level, parent, page-span, time, model-mode and Docling gaps that
+  the releases' tests found, is listed in one place: [Known limits](docs/LIMITS.md).
 - `quick` and `standard` send text to the provider you configure.
 
 ## Repository
