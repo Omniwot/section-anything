@@ -20,7 +20,8 @@ Quick mode's output can vary slightly between runs. Try it on that paper in the 
 (Free mode, no key needed), or in the browser on the [Hugging Face Space](https://huggingface.co/spaces/Omniwot/section-anything) (Free mode
 on any PDF, plus saved Quick check and Standard runs on three example papers; don't upload confidential documents).
 
-> **Pre-release (0.1).** The API may change before 1.0.
+> **Pre-release (0.1).** The API may change before 1.0. What 1.0 will promise, and what it will not:
+> [Stability](docs/STABILITY.md).
 
 **Website:** https://omniwot.github.io/section-anything/ (how it works, benchmarks, examples)
 

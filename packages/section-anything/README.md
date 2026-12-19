@@ -1,6 +1,7 @@
 # section-anything
 
-> **Pre-release (0.1).** The API may change before 1.0.
+> **Pre-release (0.1).** The API may change before 1.0. What 1.0 will promise, and what it will not:
+> [Stability](https://github.com/Omniwot/section-anything/blob/main/docs/STABILITY.md).
 
 Find the sections of a PDF: every heading, its level, the pages it spans and its exact
 character range in the extracted text. One call, with a dial from free rules to an LLM that

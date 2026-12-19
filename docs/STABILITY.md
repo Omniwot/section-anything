@@ -1,0 +1,121 @@
+# Stability
+
+Section Anything is a personal project and still a pre-release (0.1). This page sets out what version 1.0 and every
+1.x release after it will promise about the library's interface: which names, options, flags, environment variables
+and output keys are stable, which may change, and which are private. Until 1.0 the page is the plan: any change to
+an item listed as stable is named in the [changelog](../CHANGELOG.md).
+
+## What the labels mean
+
+- **Stable.** Not removed, renamed or given a different meaning in any 1.x release. A removal waits for 2.0, and
+  the old form first gives a `DeprecationWarning` for at least one minor release.
+- **May change.** Public and documented, but may change in a 1.x minor release: these are experimental options,
+  options measured on few documents or one platform, and shapes that follow another project's format. The
+  changelog names every such change.
+- **Private.** Not promised. Some private names can be imported today because the library's own modules or its
+  loader packages use them; do not build on them.
+
+Adding is not breaking: any release can add names, optional parameters, flags, environment variables, output keys
+and values. Code that reads the output should ignore keys and values it does not know.
+
+## What is not promised
+
+- **The sections found for a given document.** The rules improve from release to release, so the sections, levels,
+  titles, page spans and character spans found for the same document can change in any release, as can the text
+  extracted from it. The changelog says which outputs changed and on what documents that was measured.
+- The wording of error messages, warnings (`tree.warnings`, logged warnings), `Lookup.note`, `AutoInfo.reason` and
+  `PossibleMiss.evidence`. The exception types and their bases are stable; so is the rule that a message never
+  quotes document text.
+- Default model ids, the built-in price list (`DEFAULT_PRICES`) and the `auto` threshold: models are retired and
+  prices change.
+- Benchmark scores and timings.
+
+## Python names
+
+Stable, in `section_anything.__all__` (32):
+
+- `section`, `asection`, `SectionTree`, `Section`, `HeadingBox`, `TreeDict`, `PossibleMiss`
+- `Chunk`, `chunk_sections`
+- `section_many`, `asection_many`, `DocumentResult`
+- `Settings`, `Price`, `PdfInput`
+- `Reference`
+- `Lookup`, `lookup_section`, `SectionIndex`, `section_numbers`
+- `write_guidance`, `awrite_guidance`
+- the exceptions `SectionAnythingError`, `ConfigError`, `UnpricedModelError`, `CostCapExceeded`, `LlmCallFailed`,
+  `PdfError`, `PdfTooLarge`, `ExtractionTimeout`, `ExtractionFailed`, with their bases
+- `__version__`
+
+Stable, outside `__all__` (2): `section_anything.api.AutoInfo` (the shape of `tree.auto`) and
+`section_anything.chunking.ReferencedSection` (the shape of `Chunk.referenced`).
+
+May change (15):
+
+- in `__all__`: `resolve_mode`, `DEFAULT_PRICES`, `extract_pdf`, `check_pdf`, `Extraction`, `find_references`,
+  `Footnote`;
+- outside it: `section_anything.evaluate.score_sections`, `section_anything.llm.Usage`, the saved extraction
+  format (`section_anything.extract.Page`, `Line`, `OutlineItem`, `EXTRACTOR_VERSION`, `TEXT_COMPATIBLE_SINCE`) and
+  `section_anything.mcp_server.build_server`.
+
+Private (11), although importable: `section_anything.lookup.number_path`; `section_anything.export.heading_text`,
+`markdown_hashes`, `section_bodies`, `heading_lines` and `reflow`; `section_anything.structure.furniture_of` and
+`text_furniture_of`; `section_anything.references.reference_records`; `section_anything.bridge.BrowserBridge` and
+`BridgeError`. Every other name not listed on this page is private too, and so is every name or parameter that
+starts with an underscore (`_usage`, `_extract`, `_sources`, `_writers`).
+
+### Parameters, methods and fields
+
+Stable unless listed below:
+
+- `section` and `asection`: `page_workers`, `parallel_windows` and `separate_footnotes` may change (the last is
+  experimental).
+- `section_many` and `asection_many`: `workers` and `extract_workers` may change.
+- `SectionTree`: the fields `usage` and `extraction` may change; `resolved` is private. Building a tree by hand (the
+  dataclass constructor) may change. `references(review=...)`, `to_unstructured_elements()` and
+  `to_docling_document()` may change (the exports follow other projects' formats).
+- `chunk_sections`: `footnotes` may change.
+- `write_guidance` and `awrite_guidance`: `parallel_reads` may change.
+- `extract_pdf`: `stop` is private.
+- `Settings`: the fields are stable as their environment variables below; the methods (`provider_for`,
+  `base_url_for`, `api_key_for`, `price_for`, `all_prices`, `with_overrides`) may change.
+- `Price`: the fields are stable; the methods (`for_prompt`, `cost`, `estimate`) may change.
+- `SectionIndex`: the constructor, `lookup`, `number_of` and `title_of` are stable; its other methods and
+  attributes are private.
+
+### Output keys
+
+- `Section`: the 12 keys `number`, `title`, `level`, `page_start`, `page_end`, `start`, `end`, `flags`,
+  `confidence`, `parent`, `heading_path`, `heading_bbox`, and `text` (with `to_dict(text=True)`) are stable;
+  `footnotes` may change.
+- `flags` values: `doc_title`, `front_matter`, `generated_title`, `kept_strong` and `from_contents` are stable; the
+  check flags (`start_marker_fuzzy`, `start_marker_not_found`, `end_marker_not_found`, `end_mismatch`,
+  `title_not_in_text`) may change.
+- `HeadingBox`, `AutoInfo`, `PossibleMiss`: keys stable.
+- `TreeDict` (what `to_dict()` returns and `to_json()` writes): keys stable, except `usage`, whose keys may change.
+- `Chunk` fields and `prefixed_text`: stable, except `footnotes`. `ReferencedSection`: stable.
+- `Reference`: keys and `status` values stable; `reason` values may change.
+- `Lookup`: keys and `step` values stable.
+- `Footnote`: may change.
+- Markdown (`to_markdown()`): the heading layout is stable.
+- The command line's `--references` JSON: may change. It is not described by `SectionTree.json_schema()`.
+- MCP server: tool names and their parameters are stable; the text layout of `outline_pdf` may change.
+
+## Command line
+
+`section-anything`: every flag is stable except `--parallel-windows`, `--separate-footnotes`, `--page-workers`,
+`--workers` and `--extract-workers`, which may change. `section-anything guidance` and `section-anything-mcp`: every
+flag is stable. The exit codes are stable: for one PDF 0 done, 2 bad arguments or configuration, 3 refused by a cost
+cap, 4 the PDF could not be read, 1 anything else; in folder mode 0 every PDF done or skipped, 4 one or more failed,
+2 bad arguments or configuration, 1 anything else.
+
+## Environment variables
+
+Every `SECTIONANY_<NAME>` variable that sets a `Settings` field is stable as a name, plus `OPENAI_API_KEY` and
+`ANTHROPIC_API_KEY`, except these, which may change: `SECTIONANY_PAGE_WORKERS`, `SECTIONANY_LLM_STALL_SECONDS`,
+`SECTIONANY_STORE_PROMPTS` and `SECTIONANY_LANGFUSE`. The loader packages read a few variables of
+their own with the same prefix (the LightRAG package's `SECTIONANY_MODE` and `SECTIONANY_SYNTHETIC_TITLES`); those
+belong to that package, not to the library, and `Settings` ignores `SECTIONANY_*` variables it does not know.
+
+## Saved extractions
+
+`Extraction.save` and `Extraction.load` and the JSON they write may change: the format is versioned by
+`EXTRACTOR_VERSION`, and extractions saved by an older version should be made again.

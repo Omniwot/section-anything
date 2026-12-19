@@ -3,6 +3,17 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+Interface work toward 1.0. Nothing here changes the sections found for any document: every old name, option, flag and
+environment variable works as before, and the output for a given input is the same as 0.1.22's.
+
+### Documentation
+
+- A [Stability](docs/STABILITY.md) page says what 1.0 will promise: which names, options, flags, environment
+  variables and output keys are stable, which may change, and which are private, and that the sections found for a
+  given document are not promised (they change as the rules improve). Both READMEs link to it.
+
 ## 0.1.22 (2026-12-19)
 
 A Docling document without page numbers works as the input: one that Docling made from a Word, HTML, Markdown,
