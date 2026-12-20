@@ -412,9 +412,7 @@ def test_cli_guidance_model_call_failure_exits_1(tmp_path, monkeypatch, capsys):
     samples = [write_pdf(tmp_path / f"{n}.pdf", [[("1 Part one", 14, True), *body(4)]]) for n in "ab"]
     assert main(["guidance", *map(str, samples)]) == 1
     assert fake.calls >= 2
-    err = capsys.readouterr().err
-    assert err.startswith("section-anything guidance: model call failed after 2 attempts: ValueError")
-    assert "Traceback" not in err
+    assert capsys.readouterr().err == "section-anything guidance: model call failed after 2 attempts: ValueError\n"
 
 
 @pytest.mark.parametrize("corrupt", ["line_is_list", "line_is_null", "line_is_string", "lines_is_dict", "page_is_list",
