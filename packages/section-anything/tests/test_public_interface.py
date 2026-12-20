@@ -484,3 +484,66 @@ def test_limit_edge_band_lines_leave_the_section_text(tmp_path):
     assert "Bold words in the band" in tree.text
     assert "Bold words in the band" not in md and "Bold words in the band" not in chunks
     assert [s["title"] for s in tree.sections] == ["Opening", "Closing"]
+
+
+# ── a reused Usage: the cap's messages say what it already held ──
+
+
+def test_cap_messages_name_what_a_reused_usage_held(paper_pdf, monkeypatch):
+    _fake(monkeypatch)
+    used = Usage()
+    used.cost_usd = 0.4999  # spent by earlier runs
+    tree = section_anything.section(paper_pdf, "standard", api_key="sk-test", max_usd=0.5, usage=used)
+    assert tree.mode == "free" and tree.downgraded == [
+        "standard: estimated $0.00, over the $0.50 per-document cap with the $0.50 the Usage passed in already held",
+        "quick: estimated $0.00, over the $0.50 per-document cap with the $0.50 the Usage passed in already held"]
+    used = Usage()
+    used.cost_usd = 0.0003  # under a cent: shown to four places
+    with pytest.raises(section_anything.CostCapExceeded) as err:
+        section_anything.section(paper_pdf, "quick", api_key="sk-test", max_usd=0.0003, over_budget="fail",
+                                 usage=used)
+    assert str(err.value).startswith("quick: estimated $0.00, over the $0.00 per-document cap with the $0.0003 the "
+                                     "Usage passed in already held (a safety limit; to allow more, use --max-usd ")
+
+
+def test_cap_messages_for_a_fresh_usage_are_as_before(paper_pdf, monkeypatch):
+    """0.1.22's wording, byte for byte, with no Usage, a new one, or the private `_usage`."""
+    _fake(monkeypatch)
+    want = ["standard: estimated $0.00, over the $0.00 per-document cap",
+            "quick: estimated $0.00, over the $0.00 per-document cap"]
+    for kw in ({}, {"usage": Usage()}, {"_usage": Usage()}):
+        tree = section_anything.section(paper_pdf, "standard", api_key="sk-test", max_usd=0.00001, **kw)
+        assert tree.downgraded == want
+        with pytest.raises(section_anything.CostCapExceeded) as err:
+            section_anything.section(paper_pdf, "quick", api_key="sk-test", max_usd=0.00001, over_budget="fail", **kw)
+        assert str(err.value) == ("quick: estimated $0.00, over the $0.00 per-document cap (a safety limit; to allow "
+                                  "more, use --max-usd 0.01, max_usd=0.01 in Python, or "
+                                  "SECTIONANY_MAX_USD_PER_DOC=0.01)")
+
+
+def test_cap_reached_mid_run_names_what_a_reused_usage_held(paper_pdf, monkeypatch):
+    """The cap can also be reached during the calls; that message, too, says what the Usage held before the run."""
+    import section_anything.pipeline as pipeline
+
+    _fake(monkeypatch)
+    real = pipeline.run
+
+    async def run(ext, strategy, *args, **kwargs):
+        if strategy == "rules":
+            return await real(ext, strategy, *args, **kwargs)
+        raise llm._cap_reached(kwargs["usage"], 0.5)
+
+    monkeypatch.setattr(pipeline, "run", run)
+    fresh = section_anything.section(paper_pdf, "quick", api_key="sk-test", max_usd=0.5, usage=Usage())
+    assert fresh.downgraded[0] == ("quick: Run stopped at $0.00: the next call would pass the $0.50 per-document cap "
+                                   "(a safety limit; to allow more, use --max-usd 1.00, max_usd=1.00 in Python, or "
+                                   "SECTIONANY_MAX_USD_PER_DOC=1.00)")
+    used = Usage()
+    used.cost_usd = 0.4
+    tree = section_anything.section(paper_pdf, "quick", api_key="sk-test", max_usd=0.5, usage=used)
+    assert tree.downgraded[0] == fresh.downgraded[0].replace("$0.00", "$0.40") + (
+        " The Usage passed in already held $0.40 of that before this run.")
+    used = Usage()
+    used.cost_usd = 0.4
+    with pytest.raises(section_anything.CostCapExceeded, match=r"already held \$0\.40 of that before this run\.$"):
+        section_anything.section(paper_pdf, "quick", api_key="sk-test", max_usd=0.5, over_budget="fail", usage=used)

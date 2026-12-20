@@ -14,10 +14,13 @@ environment variable works as before, and the sections, JSON and Markdown for a 
   `section_anything.llm.Usage`) and a `usage=` argument on `section`, `asection`, `write_guidance` and
   `awrite_guidance`: ``section(pdf, "quick", usage=Usage(sink=record))`` hands every model call's record to
   `record` and leaves the run's totals in the `Usage`, as the README already described. The private `_usage`
-  argument still works; passing two different `Usage` objects through both is refused with `ConfigError`, and so is
-  `usage=` on `section_many` and `asection_many`, which keep one `Usage` per document. The LangChain, LlamaIndex
-  and Haystack loaders' option check refuses `usage=` too (from their next releases): they call `section` once
-  per file, and one `Usage` would count each file's cost against the next file's cap.
+  argument still works. The cap counts what the `Usage` already holds, so pass a new one for each document; when a
+  reused one makes a run pass the cap, the downgrade note or the `CostCapExceeded` message says how much it held
+  (the messages for a new `Usage` are as before). Passing two different `Usage` objects through both is refused
+  with `ConfigError`, and so is `usage=` on `section_many` and `asection_many`, which keep one `Usage` per
+  document. The LangChain, LlamaIndex and Haystack loaders' option check refuses `usage=` too (from their next
+  releases): they call `section` once per file, and one `Usage` would count each file's cost against the next
+  file's cap.
 - **One name for a setting across Python, the command line and the environment.** `--extract-timeout` is the same
   flag as `--timeout`, named as the Python argument `extract_timeout` (it takes no shortened form, so a shortened
   flag such as `--extract 2` still means `--extract-workers 2`, as before); the environment variables

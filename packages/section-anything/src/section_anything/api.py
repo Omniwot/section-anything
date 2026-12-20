@@ -670,6 +670,11 @@ def _extraction_warnings(ext: Extraction) -> list[str]:
     return out
 
 
+def _held(usd: float) -> str:
+    """A reused `Usage`'s earlier spend, for the cap's messages: cents, or four places below a cent."""
+    return f"${usd:.2f}" if usd >= 0.01 else f"${usd:.4f}"
+
+
 def _public_usage(usage: object, private: Usage | None) -> Usage | None:
     """The `Usage` a run counts into: the public `usage=` argument, else the private `_usage` (`section_many`).
     Refuses anything that is not a `Usage`, and two different ones."""
@@ -774,6 +779,8 @@ async def asection(
     # One tally per document: a downgrade continues the same budget. `section_many` passes its own
     # (`_usage`) so that it can count what a document spent even when the run then fails.
     usage = _usage if _usage is not None else Usage()
+    # What a reused `Usage` already held: the cap counts it, so the cap's messages name it (only then).
+    held = _held(usage.cost_usd) if _usage is not None and usage.cost_usd > 0 else ""
     downgraded: list[str] = []
     auto: AutoInfo | None = None
     if mode == "auto":
@@ -797,6 +804,8 @@ async def asection(
             usd = price.estimate(est.input_tokens, est.output_tokens, est.calls)
             if usage.cost_usd + usd > cap:
                 note = f"{mode}: estimated ${usd:.2f}, over the ${cap:.2f} per-document cap"
+                if held:
+                    note += f" with the {held} the Usage passed in already held"
                 if s.over_budget == "fail" or DOWNGRADE[mode] is None:
                     need = f"{math.ceil((usage.cost_usd + usd) * 100) / 100:.2f}"
                     raise CostCapExceeded(f"{note} " + limit_hint("SECTIONANY_MAX_USD_PER_DOC", need, flag="--max-usd",
@@ -814,6 +823,8 @@ async def asection(
             _raw, resolved, metrics = await pipeline.run(
                 ext, strategy.id, model or "", cap, stage, usage=usage, settings=s, **on)
         except CostCapExceeded as exc:
+            if held:
+                exc.args = (f"{exc} The Usage passed in already held {held} of that before this run.",)
             if s.over_budget == "fail" or DOWNGRADE[mode] is None:
                 raise
             downgraded.append(f"{mode}: {exc}")
@@ -903,7 +914,8 @@ def section(
     and with ``Usage(sink=...)`` every model call's record as soon as it finishes (``await sink(record)``; with
     ``SECTIONANY_STORE_PROMPTS`` the record holds the prompt text). Read it after the run, also when the run
     failed, for what was spent. The per-document cap counts what the `Usage` already holds, so pass a new one for
-    each document. `tree.usage` is its summary either way.
+    each document; when a reused one makes a run pass the cap, the downgrade note or the `CostCapExceeded` message
+    says how much it held. `tree.usage` is its summary either way.
 
     `page_workers` (1 to 4, default 1) reads the pages of one PDF in that many worker processes at
     once and joins the results into the same extraction one worker makes. It applies only to PDFs of
