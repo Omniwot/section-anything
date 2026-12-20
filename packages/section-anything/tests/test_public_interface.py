@@ -268,6 +268,22 @@ def test_summary_section_count(paper_pdf):
     assert list(d)[:6] == ["section_anything", "mode", "model", "pages", "sections", "flagged"]  # order as before
 
 
+def test_to_dict_with_a_summary_without_section_count(paper_pdf):
+    """`to_dict()` removes the key only when it is there: a subclass whose summary() predates it still works."""
+
+    class Older(section_anything.SectionTree):
+        def summary(self) -> dict:
+            out = super().summary()
+            del out["section_count"]
+            return out
+
+    tree = section_anything.section(paper_pdf)
+    older = Older(sections=tree.sections, mode=tree.mode, model=tree.model, pages=tree.pages, usage=tree.usage,
+                  seconds=tree.seconds)
+    assert older.to_dict() == tree.to_dict()
+    assert "section_count" not in older.to_dict()
+
+
 # ── saved extractions: a newer file with keys this version does not know still loads ──
 
 

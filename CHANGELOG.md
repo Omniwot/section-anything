@@ -29,8 +29,10 @@ environment variable works as before, and the sections, JSON and Markdown for a 
   that 0.1.22 ignored now counts: if either is set in your environment for another reason, unset it, because a
   value that is not valid there is refused, as for the long names, also when a `section()` argument or a flag sets
   the same setting.
-- `tree.summary()` also gives the number of sections as `section_count`, a name that cannot be taken for the list of
-  sections in `to_dict()`. The older `sections` count stays. `to_dict()` and the JSON output do not gain the key.
+- `tree.summary()` has one more key, `section_count`, right after `sections` and equal to it: the number of sections,
+  under a name that cannot be taken for the list of sections in `to_dict()`. The older `sections` count stays.
+  `to_dict()`, `to_json()` and the command line's JSON output do not gain the key; code that writes the whole of
+  `summary()` out does.
 - **Saved extractions: a newer file still loads.** `Extraction.load` ignores keys it does not know (at the top of
   the file and in each page, line and bookmark), so a file that a later release writes with an added field loads
   here, without that field. Any unknown key is ignored, a misspelt optional key included (that field takes its

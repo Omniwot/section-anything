@@ -19,7 +19,7 @@ print(tree.to_markdown())
 print(tree.sections[1])
 # {'number': '1', 'title': 'Introduction', 'level': 1, 'page_start': 1, 'page_end': 1,
 #  'start': 22, 'end': 484, 'flags': []}
-print(tree.summary())  # mode, model, pages, sections, calls, tokens, cost_usd, seconds
+print(tree.summary())  # mode, model, pages, sections, section_count, calls, tokens, cost_usd, seconds
 
 # quick mode: a small model checks the headings; needs an API key (OPENAI_API_KEY or SECTIONANY_API_KEY)
 tree = section_anything.section("paper.pdf", mode="quick")

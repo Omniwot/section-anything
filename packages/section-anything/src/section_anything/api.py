@@ -415,7 +415,7 @@ class SectionTree:
 
         sections = [{**s, "text": self.text[s["start"]:s["end"]]} for s in self.sections] if text else self.sections
         summary = self.summary()
-        del summary["section_count"]  # `sections` below is the list itself
+        summary.pop("section_count", None)  # `sections` below is the list itself (None: a subclass's summary())
         out: TreeDict = {"section_anything": __version__, **summary, "usage": self.usage,  # type: ignore[typeddict-item]
                          "sections": sections, "possible_misses": [dict(m) for m in self.possible_misses],
                          "warnings": list(self.warnings)}

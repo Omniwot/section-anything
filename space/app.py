@@ -266,6 +266,7 @@ def example_view(ex: dict, mode: str, live: dict):
         status += (f"\n\nText shown for {sum(shown)} of {len(secs)} sections: the rest came out of this Space's "
                    "extraction differently from the saved run's, so only their headings are shown.")
     summary = tree.summary()
+    summary.pop("section_count", None)  # the download keeps the CLI's JSON keys, where `sections` is the list
     data = {"section_anything": run["section_anything"], **summary, "usage": run["usage"],
             "saved_run": {"date": run["date"], "computed_on": "the maintainers' machine, not this Space"},
             "sections": [{**s, "text": text[s["start"]:s["end"]] if ok else None} for s, ok in zip(secs, shown, strict=True)]}
