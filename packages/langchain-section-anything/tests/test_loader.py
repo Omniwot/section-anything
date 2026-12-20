@@ -85,6 +85,15 @@ def test_unknown_option_fails_early(paper_pdf):
         SectionAnythingLoader(paper_pdf, max_usd_per_doc=1.0)
 
 
+def test_usage_is_refused(paper_pdf):
+    """One Usage shared by every file would count each file's cost against the next file's cap."""
+    from section_anything.llm import Usage
+
+    with pytest.raises(TypeError, match="usage= counts one run"):
+        SectionAnythingLoader(paper_pdf, usage=Usage())
+    assert len(SectionAnythingLoader(paper_pdf, usage=None).load()) == 6  # None is the default: allowed
+
+
 def test_api_key_never_reaches_documents(paper_pdf):
     key = "sk-test-not-real-0123456789"
     loader = SectionAnythingLoader(paper_pdf, api_key=key)  # free mode: the key is unused

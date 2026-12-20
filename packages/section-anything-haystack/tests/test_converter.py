@@ -124,6 +124,14 @@ def test_unknown_options_fail_early():
         SectionAnythingConverter(section_kwargs={"api_key": "sk-test-not-real"})
 
 
+def test_usage_is_refused():
+    """One Usage shared by every file would count each file's cost against the next file's cap."""
+    from section_anything.llm import Usage
+
+    with pytest.raises(TypeError, match="usage= counts one run"):
+        SectionAnythingConverter(section_kwargs={"usage": Usage()})
+
+
 def test_api_key_never_reaches_documents_or_pipeline_files(paper_pdf, monkeypatch):
     key = "sk-test-not-real-0123456789"
     token = SectionAnythingConverter(api_key=Secret.from_token(key))  # free mode: the key is unused

@@ -33,7 +33,13 @@ def _bodies(tree: Any) -> list[list[str]]:
 def section_options(opts: dict[str, Any]) -> dict[str, Any]:
     """Check pass-through options against `section_anything.section`'s own keyword options
     (api_key, base_url, model, max_usd, prices, over_budget, max_pages, extract_timeout, progress,
-    settings), so a typo fails when the loader is built, not after a PDF is read."""
+    settings), so a typo fails when the loader is built, not after a PDF is read. `usage` is refused:
+    the loader calls `section` once per file, and one `Usage` would carry each file's cost into the
+    next file's per-document cap."""
+    if opts.get("usage") is not None:
+        raise TypeError("usage= counts one run: the loader sections each file with its own Usage (see each "
+                        "record's document_cost_usd); for call records, call section_anything.section() on each "
+                        "file with its own Usage")
     params = inspect.signature(section_anything.asection).parameters.values()
     allowed = {p.name for p in params if p.kind is p.KEYWORD_ONLY}
     unknown = sorted(set(opts) - allowed)

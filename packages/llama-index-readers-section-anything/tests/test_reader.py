@@ -119,6 +119,15 @@ def test_options_pass_through(paper_pdf):
         SectionAnythingReader(max_usd_per_doc=1.0)
 
 
+def test_usage_is_refused(paper_pdf):
+    """One Usage shared by every file would count each file's cost against the next file's cap."""
+    from section_anything.llm import Usage
+
+    with pytest.raises(TypeError, match="usage= counts one run"):
+        SectionAnythingReader(usage=Usage())
+    assert len(SectionAnythingReader(usage=None).load_data(paper_pdf)) == 6  # None is the default: allowed
+
+
 def test_api_key_never_reaches_documents(paper_pdf):
     key = "sk-test-not-real-0123456789"
     reader = SectionAnythingReader(api_key=key)  # free mode: the key is unused
