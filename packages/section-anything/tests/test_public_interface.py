@@ -100,40 +100,35 @@ ALIASES = [("SECTIONANY_MAX_USD_PER_DOC", "SECTIONANY_MAX_USD", "max_usd_per_doc
            ("SECTIONANY_EXTRACT_TIMEOUT_SECONDS", "SECTIONANY_EXTRACT_TIMEOUT", "extract_timeout_seconds", "45", 45.0)]
 
 
-@pytest.fixture
-def clean_env(monkeypatch):
-    for long, short, *_ in ALIASES:
-        monkeypatch.delenv(long, raising=False)
-        monkeypatch.delenv(short, raising=False)
-    return monkeypatch
+# conftest's autouse fixture starts every test with no SECTIONANY_* variable set.
 
 
 @pytest.mark.parametrize(("long", "short", "field", "raw", "value"), ALIASES)
-def test_env_alias_sets_the_same_field(clean_env, long, short, field, raw, value):
-    clean_env.setenv(long, raw)
+def test_env_alias_sets_the_same_field(monkeypatch, long, short, field, raw, value):
+    monkeypatch.setenv(long, raw)
     old = section_anything.Settings()
-    clean_env.delenv(long)
-    clean_env.setenv(short, raw)
+    monkeypatch.delenv(long)
+    monkeypatch.setenv(short, raw)
     new = section_anything.Settings()
     assert getattr(old, field) == getattr(new, field) == value
     assert old.model_dump() == new.model_dump()
-    clean_env.delenv(short)
-    clean_env.setenv(short.lower(), raw)  # any case, as the long names
+    monkeypatch.delenv(short)
+    monkeypatch.setenv(short.lower(), raw)  # any case, as the long names
     assert getattr(section_anything.Settings(), field) == value
 
 
 @pytest.mark.parametrize(("long", "short", "field", "raw", "value"), ALIASES)
-def test_env_long_name_wins(clean_env, caplog, long, short, field, raw, value):
+def test_env_long_name_wins(monkeypatch, caplog, long, short, field, raw, value):
     import section_anything.config as config
 
-    clean_env.setattr(config, "_ALIAS_WARNED", set(), raising=False)  # a fresh process
-    clean_env.setenv(long, raw)
+    monkeypatch.setattr(config, "_ALIAS_WARNED", set(), raising=False)  # a fresh process
+    monkeypatch.setenv(long, raw)
     for same in (raw, f" {raw}.000 " if "." not in raw else f"{raw}00"):  # the same value, written differently
-        clean_env.setenv(short, same)
+        monkeypatch.setenv(short, same)
         with caplog.at_level("WARNING"):
             assert getattr(section_anything.Settings(), field) == value
         assert not caplog.records  # nothing to say
-    clean_env.setenv(short, "7")
+    monkeypatch.setenv(short, "7")
     with caplog.at_level("WARNING"):
         for _ in range(3):  # Settings() is made for every document: the warning comes once per process
             assert getattr(section_anything.Settings(), field) == value
@@ -142,24 +137,24 @@ def test_env_long_name_wins(clean_env, caplog, long, short, field, raw, value):
 
 
 @pytest.mark.parametrize(("long", "short", "field", "raw", "value"), ALIASES)
-def test_env_alias_loses_to_arguments_and_is_checked(clean_env, long, short, field, raw, value):
-    clean_env.setenv(short, raw)
+def test_env_alias_loses_to_arguments_and_is_checked(monkeypatch, long, short, field, raw, value):
+    monkeypatch.setenv(short, raw)
     assert getattr(section_anything.Settings(**{field: 2.0}), field) == 2.0
     assert getattr(section_anything.Settings().with_overrides(**{field: 3.0}), field) == 3.0
-    clean_env.setenv(short, "-1")
+    monkeypatch.setenv(short, "-1")
     with pytest.raises(ValueError):
         section_anything.Settings()
-    clean_env.delenv(short)
-    clean_env.setenv(long, "-1")
+    monkeypatch.delenv(short)
+    monkeypatch.setenv(long, "-1")
     with pytest.raises(ValueError):  # the same refusal as the long name gives
         section_anything.Settings()
 
 
-def test_unset_aliases_add_nothing(clean_env):
+def test_unset_aliases_add_nothing(monkeypatch):
     from section_anything.config import _EnvAliases
 
     assert _EnvAliases(section_anything.Settings)() == {}
-    clean_env.setenv("SECTIONANY_MAX_USD_PER_DOC", "1.5")  # only the long name: the aliases add nothing
+    monkeypatch.setenv("SECTIONANY_MAX_USD_PER_DOC", "1.5")  # only the long name: the aliases add nothing
     assert _EnvAliases(section_anything.Settings)() == {}
 
 
@@ -206,15 +201,17 @@ def test_env_alias_not_read_from_an_env_file(tmp_path, monkeypatch):
     assert got.max_usd_per_doc == 0.75 and got.extract_timeout_seconds == 120.0
 
 
-def test_env_alias_same_tree(paper_pdf, clean_env):
-    clean_env.setenv("SECTIONANY_EXTRACT_TIMEOUT_SECONDS", "60")
-    clean_env.setenv("SECTIONANY_MAX_USD_PER_DOC", "0.25")
-    old = section_anything.section(paper_pdf)
-    for long, *_ in ALIASES:
-        clean_env.delenv(long)
-    clean_env.setenv("SECTIONANY_EXTRACT_TIMEOUT", "60")
-    clean_env.setenv("SECTIONANY_MAX_USD", "0.25")
-    _same(old, section_anything.section(paper_pdf))
+def test_env_alias_reaches_the_run(paper_pdf, monkeypatch):
+    """The shorter names set the settings a run uses: the model call sees them, and a cap set this way is applied."""
+    fake = _fake(monkeypatch)
+    monkeypatch.setenv("SECTIONANY_MAX_USD", "0.3")
+    monkeypatch.setenv("SECTIONANY_EXTRACT_TIMEOUT", "45")
+    tree = section_anything.section(paper_pdf, "quick", api_key="sk-test")
+    assert tree.mode == "quick" and fake.settings_seen.max_usd_per_doc == 0.3
+    assert fake.settings_seen.extract_timeout_seconds == 45.0
+    monkeypatch.setenv("SECTIONANY_MAX_USD", "0.00001")  # below one quick call: the run is downgraded
+    tree = section_anything.section(paper_pdf, "quick", api_key="sk-test")
+    assert tree.mode == "free" and tree.downgraded == ["quick: estimated $0.00, over the $0.00 per-document cap"]
 
 
 def test_cli_extract_timeout_is_timeout(paper_pdf, capsys):
@@ -358,30 +355,66 @@ def test_auto_info_and_referenced_section_are_exported():
     assert section_anything.AutoInfo is AutoInfo and section_anything.ReferencedSection is ReferencedSection
 
 
+class _Broken:
+    """A provider whose every call fails, so the model layer itself raises `LlmCallFailed` after its retries."""
+
+    def __init__(self) -> None:
+        from types import SimpleNamespace
+
+        self.calls = 0
+        self.chat = SimpleNamespace(completions=SimpleNamespace(parse=self._parse))
+
+    async def _parse(self, **_kwargs):
+        self.calls += 1
+        raise ValueError("made-up provider error")
+
+    async def close(self) -> None:
+        pass
+
+
+def _broken(monkeypatch) -> _Broken:
+    fake = _Broken()
+    monkeypatch.setattr(llm, "_client", lambda model, settings: fake)
+
+    async def no_wait(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(llm, "_sleep", no_wait)  # the retry waits
+    monkeypatch.setenv("SECTIONANY_API_KEY", "sk-test")
+    return fake
+
+
 def test_cli_model_call_failure_exits_1_with_its_message(paper_pdf, monkeypatch, capsys):
     """An uncaught exception ended the command with exit code 1 and a traceback; the code stays 1."""
-    import section_anything.api as api
     from section_anything.cli import main
 
-    def fail(*_a, **_k):
-        raise section_anything.LlmCallFailed("model call failed after 2 attempts: made-up error")
-
-    monkeypatch.setattr(api, "section", fail)
+    fake = _broken(monkeypatch)
     assert main([str(paper_pdf), "--mode", "quick"]) == 1
-    err = capsys.readouterr().err
-    assert err == "section-anything: model call failed after 2 attempts: made-up error\n"
+    assert fake.calls == 2
+    assert capsys.readouterr().err == "section-anything: model call failed after 2 attempts: ValueError\n"
+
+
+def test_cli_folder_model_call_failure_exits_4(paper_pdf, tmp_path, monkeypatch, capsys):
+    """Folder mode records each PDF whose model call failed and exits 4, as before."""
+    from section_anything.cli import main
+
+    other = write_pdf(tmp_path / "other.pdf", [[("1 Part one", 14, True), *body(4)]])
+    fake = _broken(monkeypatch)
+    assert main([str(paper_pdf), str(other), "--mode", "quick", "-o", str(tmp_path / "out")]) == 4
+    assert fake.calls == 4
+    assert "2 PDFs: 0 done, 2 failed, 0 skipped" in capsys.readouterr().err
 
 
 def test_cli_guidance_model_call_failure_exits_1(tmp_path, monkeypatch, capsys):
     from section_anything.cli import main
 
-    async def fail(*_a, **_k):
-        raise section_anything.LlmCallFailed("model call failed after 2 attempts: made-up error")
-
-    monkeypatch.setattr(g, "awrite_guidance", fail)
+    fake = _broken(monkeypatch)
     samples = [write_pdf(tmp_path / f"{n}.pdf", [[("1 Part one", 14, True), *body(4)]]) for n in "ab"]
     assert main(["guidance", *map(str, samples)]) == 1
-    assert capsys.readouterr().err == "section-anything guidance: model call failed after 2 attempts: made-up error\n"
+    assert fake.calls >= 2
+    err = capsys.readouterr().err
+    assert err.startswith("section-anything guidance: model call failed after 2 attempts: ValueError")
+    assert "Traceback" not in err
 
 
 @pytest.mark.parametrize("corrupt", ["line_is_list", "line_is_null", "line_is_string", "lines_is_dict", "page_is_list",
