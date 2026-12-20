@@ -109,6 +109,11 @@ flag is stable. The exit codes are stable: for one PDF 0 done, 2 bad arguments o
 cap, 4 the PDF could not be read, 1 anything else; in folder mode 0 every PDF done or skipped, 4 one or more failed,
 2 bad arguments or configuration, 1 anything else.
 
+Flags are promised by their full names. The command line also takes a shortened flag when only one flag starts
+that way (`--extract` for `--extract-workers`); a new flag can make such a shortened form ambiguous, so scripts
+should use the full names. The second name `--extract-timeout` is never shortened, so every shortened flag that
+0.1.22 accepted still means the same flag.
+
 ## Names that match
 
 Each `section()` argument that has a command-line flag and an environment variable uses one name for all three:

@@ -36,11 +36,25 @@ from section_anything.errors import (
 )
 
 
+# Newer second names of existing flags. A shortened flag never matches them, so every shortened flag that
+# 0.1.22 accepted still means the same flag ("--extract 2" is --extract-workers 2, as before); the full
+# name works as usual.
+_NOT_ABBREVIATED = frozenset({"--extract-timeout"})
+
+
+class _Parser(argparse.ArgumentParser):
+    """`argparse.ArgumentParser`, with the names in `_NOT_ABBREVIATED` left out of the shortened-flag matching."""
+
+    def _get_option_tuples(self, option_string: str) -> list:
+        # Each tuple is (action, option string, ...) on every supported Python version.
+        return [t for t in super()._get_option_tuples(option_string) if t[1] not in _NOT_ABBREVIATED]
+
+
 def build_parser() -> argparse.ArgumentParser:
     from section_anything import __version__
     from section_anything.config import Settings
 
-    p = argparse.ArgumentParser(
+    p = _Parser(
         prog="section-anything",
         description="Find the sections (headings, levels, page and character spans) of a PDF.",
         epilog="Guidance sheet for standard mode: section-anything guidance SAMPLE.pdf ... -o sheet.md "

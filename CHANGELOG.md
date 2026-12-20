@@ -19,7 +19,8 @@ environment variable works as before, and the sections, JSON and Markdown for a 
   and Haystack loaders' option check refuses `usage=` too (from their next releases): they call `section` once
   per file, and one `Usage` would count each file's cost against the next file's cap.
 - **One name for a setting across Python, the command line and the environment.** `--extract-timeout` is the same
-  flag as `--timeout`, named as the Python argument `extract_timeout`; the environment variables
+  flag as `--timeout`, named as the Python argument `extract_timeout` (it takes no shortened form, so a shortened
+  flag such as `--extract 2` still means `--extract-workers 2`, as before); the environment variables
   `SECTIONANY_EXTRACT_TIMEOUT` and `SECTIONANY_MAX_USD` set the same settings as `SECTIONANY_EXTRACT_TIMEOUT_SECONDS`
   and `SECTIONANY_MAX_USD_PER_DOC`, named as `extract_timeout` and `max_usd`. The old names keep working, with no
   warning; when an old and a new environment name are both set, the old one is used (and a warning is logged if

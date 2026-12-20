@@ -191,6 +191,25 @@ def test_cli_extract_timeout_is_timeout(paper_pdf, capsys):
     assert main([str(paper_pdf), "--timeout", "0"]) == 2
 
 
+@pytest.mark.parametrize("flag", ["--extract", "--extract=", "--e", "--extract-", "--extract-w"])
+def test_cli_shortened_flags_mean_what_they_meant(flag):
+    """The new --extract-timeout takes no shortened form: every shortened flag that 0.1.22 accepted means the same."""
+    from section_anything.cli import build_parser
+
+    argv = ["a.pdf", flag + "2"] if flag.endswith("=") else ["a.pdf", flag, "2"]
+    args = build_parser().parse_args(argv)
+    assert args.extract_workers == 2 and args.timeout is None
+
+
+def test_cli_extract_timeout_is_not_shortened(capsys):
+    from section_anything.cli import build_parser
+
+    assert build_parser().parse_args(["a.pdf", "--extract-timeout=6"]).timeout == 6.0  # the full name, either form
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["a.pdf", "--extract-t", "8"])  # refused, as in 0.1.22
+    assert "unrecognized arguments: --extract-t 8" in capsys.readouterr().err
+
+
 def test_summary_section_count(paper_pdf):
     tree = section_anything.section(paper_pdf)
     s = tree.summary()
