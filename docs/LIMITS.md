@@ -8,11 +8,18 @@ more detail in that release's entry of the [changelog](../CHANGELOG.md). None of
 
 - **The PDF's text layer only.** A scanned PDF needs OCR first, or Docling's output of it as the input.
 - **Tables, figures and equations are not structured.** Their text stays in the section text.
+- **Lines at the top and bottom edge of a page are page furniture.** In a PDF, any line of body size or smaller
+  whose box reaches into the top or bottom 6% of its page is left out of the section text, the Markdown body and
+  the chunks, bold or not, and `free` does not take it for a heading (so a body-size heading there is lost). It
+  stays in the full text, `tree.text`. For a Docling document with pages, the section text and chunks leave such a
+  line out only when it lies wholly inside that band or holds nothing but a page number in Roman numerals.
 - **At most 5,000 bookmarks** are read from one PDF. A longer outline is cut there, with a logged warning and a
   note in `tree.warnings`; sections on the pages after the cut can be missing.
 
 ## Sections found by `free` (PDFs)
 
+- **A PDF in which no heading is found gives no sections**: no chunks and empty Markdown, with no warning. Its text
+  is still in `tree.text`.
 - **Bookmarks or a printed contents list give the best results.** Without them `free` is weaker than `quick` on
   papers.
 - **Headings the bookmarks do not list are dropped** when the bookmarks look complete, and their text joins the
@@ -21,13 +28,15 @@ more detail in that release's entry of the [changelog](../CHANGELOG.md). None of
   the top levels lose real deeper headings (about 6% of READMEs lose more than 5 points of heading-tree score).
   `SECTIONANY_DEMOTE_UNLISTED_HEADINGS='[]'` turns this off.
 - **A heading directly above a bookmarked heading can be lost**, taken as that heading's first line (one in each of
-  three hand reads of 40 long PDFs). The last one found is not repaired: an unnumbered part heading alone on its page whose bookmark points to another page.
+  three hand reads of 40 long PDFs). The last one found is not repaired: an unnumbered part heading alone on its
+  page whose bookmark points to another page.
 - **A very short or repeated bookmark title can add a false section** where it lands on a line of running text (5
   false sections in 4 of 40 long PDFs read by hand, four of them this way).
 - **Titles follow the bookmarks.** Where a bookmark is matched, the title is spelled as in the bookmark, which can
   differ from the page; an outline that nests a chapter wrongly is followed.
-- **No real heading lost was not reached.** In four hand-read rounds of long PDFs with bookmarks, at least one real
-  heading was lost in each. Check the top-level headings where a missing part or chapter would matter.
+- **Some real headings are still lost.** The aim of losing none was not met: in each of four hand-read rounds of
+  long PDFs with bookmarks, at least one real heading was lost. Check the top-level headings where a missing part or
+  chapter would matter.
 - **Levels can follow a misread number.** Bold list items such as "3. Words: ..." can be read as top-level numbered
   sections (seen in one textbook).
 - **Headings found by their numbering** can sit one level too high (papers where no title is found, and
@@ -36,13 +45,12 @@ more detail in that release's entry of the [changelog](../CHANGELOG.md). None of
 - **Parents can be wrong.** Some sections stay under the wrong parent (7 of 108 parent changes on unseen PDFs in the
   0.1.21 tests): a line that is not a real section (a chapter running head, the title half of a heading printed
   apart from its number), back matter or a chapter opener set inside the previous chapter, an unnumbered paragraph
-  heading at the level of a numbered subsection. When a chapter heading prints its label apart from its title ("CHAPTER 7"
-  over the title), the running head that joins them is not always removed. In a document without section numbers a
-  chapter can be put inside an earlier section (seen on a made-up document), and a line placed under a repeated
-  section can sit one level too deep (not seen in tests).
+  heading at the level of a numbered subsection. When a chapter heading prints its label apart from its title
+  ("CHAPTER 7" over the title), the running head that joins them is not always removed. In a document without
+  section numbers a chapter can be put inside an earlier section (seen on a made-up document), and a line placed
+  under a repeated section can sit one level too deep (not seen in tests).
 - **Captions with an unknown first word are sections.** "Figure 1:" and "Table 2.3" are recognised; "Diagram 1:"
   and "Photo 2:" are not.
-- **A body-size bold heading in the bottom 6% of a page is dropped**, read as page furniture.
 - **A running header that opens the next page makes `page_end` one page too far** for the section that ended at the
   page break: its text runs to the next heading, so the header line lies inside it.
 - **Section numbers keep the printed separator dot** ("2.1.").
@@ -73,8 +81,8 @@ These grow with the square of a count. At the default page limit (500) each stay
 - **Claude's token-count request falls back silently** to the byte count when the endpoint turns it away. Its
   match with the billed count was last checked in October 2026 (402 of 402 calls).
 - **Cancelled calls may be billed but are not counted** in `cost_usd` (a failed window with `parallel_windows`, a
-  stopped batch, a failed guidance writer). The cap is a limit on what this library sends, not a spending limit on
-  your provider account.
+  stopped batch, a failed guidance writer); a cheaper mode that the run then falls back to works out its room from
+  that lower figure. The cap is a limit on what this library sends, not a spending limit on your provider account.
 - **`parallel_windows`** was measured on one model and 14 development documents of 3 to 7 windows. Later windows
   see only window 1's sections, so a kind of heading first met after window 1 can get a different level.
 - **`auto` on a Docling document without pages** calls the model more often: `free`'s confidence is lower without
@@ -95,7 +103,8 @@ These grow with the square of a count. At the default page limit (500) each stay
   the next or previous section, and to tables, figures and equations are not read. `tree.references()` reads the
   text as 0.1.18 did: for a Docling document it misses references in paragraphs near the page edges, and with
   `separate_footnotes` a reference inside a note still counts for its section.
-- **Lookup:** when the tree stores another heading under the cited number, the lookup cannot tell. `strict` is off
+- **Lookup:** when the tree stores another heading under the cited number, or has put a heading under the wrong
+  parent (so that its number reads as the cited one), the lookup cannot tell. `strict` is off
   by default, so a missing section can be answered by its parent (`is_named_section` says which).
 
 ## Docling input
@@ -111,13 +120,15 @@ These grow with the square of a count. At the default page limit (500) each stay
     later headings; other contents lists keep their heading as a section, and a list that happens to match later
     headings can be taken for a contents list.
   - Page furniture that Docling keeps in the body (a web page's navigation, sidebars, site header, a footer that
-    holds a heading) is read as text and sections. Text before a web page's first heading is left out by Docling's
+    holds a heading) is read as text and sections; a site name in a page's top heading becomes a top-level section
+    that holds the navigation. Text before a web page's first heading is left out by Docling's
     HTML reader; `tree.warnings` counts its words.
   - Word footnotes, endnotes and comments are left out (`tree.warnings` counts the notes, not the comments).
   - Bold paragraphs without heading styles or heading marks are not headings: such a document is one front-matter
     section, with a warning. A Markdown heading underlined with `===` or `---` that holds italic, bold or code is
     not a heading.
-  - Two headings in a row stay two sections ("Chapter 2", then its title); a Word file that uses the Title style
+  - Two headings in a row stay two sections ("Chapter 2", then its title), and so do two Word heading paragraphs
+    that make one heading; a Word file that uses the Title style
     more than once puts each title at the top level, with the headings beside or under them.
   - Levels: with one title and one heading level, the headings sit at level 2; a heading that starts with a number
     can be read one level higher; a heading that starts with "Chapter" and a word is split into a number and a
@@ -134,8 +145,9 @@ These grow with the square of a count. At the default page limit (500) each stay
     such a document; the character cap does. Some messages and the command line's summary say "PDF" for a JSON file.
   - Spreadsheets and slides have pages in Docling and take the path with pages.
   - Not tested: the model modes and local models on such documents; the LangChain, LlamaIndex, Haystack and LightRAG
-    loaders with them; Docling versions other than 2.158.0; PowerPoint, ODT, EPUB, LaTeX, JATS, CSV, audio and
-    e-mail conversions; Windows.
+    loaders with them; `section_many` and folder mode beyond unit tests; memory on a very large JSON file; Word's own
+    heading numbering, custom heading styles, text boxes and tracked changes; Docling versions other than 2.158.0;
+    PowerPoint, ODT, EPUB, LaTeX, JATS, CSV, audio and e-mail conversions; Windows.
 
 ## Python and platforms
 

@@ -420,3 +420,34 @@ def test_extraction_misspelt_optional_key_is_ignored(tmp_path):
     raw["lines"][1]["itallic"] = raw["lines"][1].pop("italic")  # documented: an unknown key, so it is ignored
     path.write_text(json.dumps(raw))
     assert section_anything.Extraction.load(path).lines[1].italic is False  # the field's default
+
+
+# ── behaviour the Known limits page describes ──
+
+
+def test_limit_no_heading_gives_no_sections(tmp_path, caplog):
+    """docs/LIMITS.md: a PDF in which no heading is found gives no sections, no chunks and empty Markdown, with no
+    warning; its text is still in `tree.text`."""
+    pdf = write_pdf(tmp_path / "plain.pdf", [body(12), body(12)])
+    with caplog.at_level("WARNING"):
+        tree = section_anything.section(pdf)
+    assert tree.sections == [] and tree.chunks() == [] and tree.warnings == [] and not caplog.records
+    assert tree.to_markdown() == "" and tree.to_markdown(body=True) == ""
+    assert len(tree.text) > 1000  # the text is kept
+
+
+def test_limit_edge_band_lines_leave_the_section_text(tmp_path):
+    """docs/LIMITS.md: a line of body size or smaller reaching into the bottom 6% of the page is left out of the
+    section text, the Markdown body and the chunks, bold or not, and stays in `tree.text`."""
+    lines = [("1 Opening", 14, True), *body(37), ("plain words above the band", 10, False),
+             ("Bold words in the band", 10, True)]
+    pdf = write_pdf(tmp_path / "edge.pdf", [lines, [("2 Closing", 14, True), *body(3)]])
+    tree = section_anything.section(pdf)
+    band = next(ln for ln in tree.extraction.lines if ln.text == "Bold words in the band")
+    assert band.bold and band.y0 < 792 * 0.06  # the line is in the band
+    chunks = " ".join(c.text for c in tree.chunks())
+    md = tree.to_markdown(body=True)
+    assert "plain words above the band" in md and "plain words above the band" in chunks
+    assert "Bold words in the band" in tree.text
+    assert "Bold words in the band" not in md and "Bold words in the band" not in chunks
+    assert [s["title"] for s in tree.sections] == ["Opening", "Closing"]
