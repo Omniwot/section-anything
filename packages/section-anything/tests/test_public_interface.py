@@ -298,3 +298,41 @@ def test_cli_guidance_model_call_failure_exits_1(tmp_path, monkeypatch, capsys):
     samples = [write_pdf(tmp_path / f"{n}.pdf", [[("1 Part one", 14, True), *body(4)]]) for n in "ab"]
     assert main(["guidance", *map(str, samples)]) == 1
     assert capsys.readouterr().err == "section-anything guidance: model call failed after 2 attempts: made-up error\n"
+
+
+@pytest.mark.parametrize("corrupt", ["line_is_list", "line_is_null", "line_is_string", "lines_is_dict", "page_is_list",
+                                     "bookmark_is_null"])
+def test_extraction_corrupt_file_is_a_type_error(tmp_path, corrupt):
+    """The fallback for unknown keys applies only when every item is a mapping: a corrupt file raises the
+    `TypeError` it raised before (the worker turns it into `ExtractionFailed`), not an `AttributeError`."""
+    import json
+
+    path = tmp_path / "corrupt.json"
+    _hand_made().save(path)
+    raw = json.loads(path.read_text())
+    if corrupt == "line_is_list":
+        raw["lines"][0] = list(raw["lines"][0].values())
+    elif corrupt == "line_is_null":
+        raw["lines"][0] = None
+    elif corrupt == "line_is_string":
+        raw["lines"][0] = "not a line"
+    elif corrupt == "lines_is_dict":
+        raw["lines"] = {"a": 1}
+    elif corrupt == "page_is_list":
+        raw["pages"][0] = [1, 2]
+    else:
+        raw["outline"] = [None]
+    path.write_text(json.dumps(raw))
+    with pytest.raises(TypeError, match="must be a mapping"):
+        section_anything.Extraction.load(path)
+
+
+def test_extraction_misspelt_optional_key_is_ignored(tmp_path):
+    import json
+
+    path = tmp_path / "misspelt.json"
+    _hand_made().save(path)
+    raw = json.loads(path.read_text())
+    raw["lines"][1]["itallic"] = raw["lines"][1].pop("italic")  # documented: an unknown key, so it is ignored
+    path.write_text(json.dumps(raw))
+    assert section_anything.Extraction.load(path).lines[1].italic is False  # the field's default

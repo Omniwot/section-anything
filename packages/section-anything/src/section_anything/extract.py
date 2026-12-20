@@ -22,7 +22,7 @@ import math
 import re
 import statistics
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from pathlib import Path
 from typing import Any, TypeVar
@@ -181,8 +181,9 @@ class Extraction:
     @classmethod
     def load(cls, path: Path) -> Extraction:
         """Read what `save` wrote. A key this version does not know (a field that a newer version added to the
-        file, to a page, a line or a bookmark) is ignored, so a newer file still loads; a missing required key
-        is still an error."""
+        file, to a page, a line or a bookmark) is ignored, so a newer file still loads; so is a misspelt optional
+        key, whose field then takes its default. A missing required key, or a page, line or bookmark that is not a
+        mapping, is still a `TypeError`."""
         raw = json.loads(path.read_text())
         lines = _records(Line, raw["lines"])
         return cls(
@@ -194,11 +195,15 @@ class Extraction:
 
 
 def _records(kind: type[T], items: list[dict[str, Any]]) -> list[T]:
-    """`kind(**item)` for each item, as before; only when that fails, each item without the keys `kind` has no
-    field for (a newer file), so a file of this version takes the same path and costs the same."""
+    """`kind(**item)` for each item, as before; only when that fails and every item is a mapping, each item
+    without the keys `kind` has no field for (a newer file), so a file of this version takes the same path and
+    costs the same. A file whose items are not all mappings (a list, null or a string where a record belongs, or
+    a mapping in place of the list) raises the same `TypeError` as before."""
     try:
         return [kind(**item) for item in items]
     except TypeError:
+        if not isinstance(items, list) or not all(isinstance(item, Mapping) for item in items):
+            raise
         known = {f.name for f in fields(kind)}  # type: ignore[arg-type]
         return [kind(**{k: v for k, v in item.items() if k in known}) for item in items]
 

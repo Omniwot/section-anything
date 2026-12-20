@@ -139,4 +139,6 @@ pass on it; until then it may work but is not promised. Dropping a version is na
 it does not know, at the top of the file and in each page, line and bookmark, so a file written by a later release
 that adds a field still loads (the added field is left out). This holds for readers from the release after 0.1.22
 on; 0.1.22 and older refuse such a file with a `TypeError`. A file written by 0.1.22 loads as before, and saving it
-again writes the same bytes.
+again writes the same bytes. Any key it does not know is ignored, a misspelt optional key
+included (that field then takes its default); a file whose pages, lines or bookmarks are not all JSON objects is
+still refused with a `TypeError`.

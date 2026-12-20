@@ -29,7 +29,8 @@ environment variable works as before, and the sections, JSON and Markdown for a 
   sections in `to_dict()`. The older `sections` count stays. `to_dict()` and the JSON output do not gain the key.
 - **Saved extractions: a newer file still loads.** `Extraction.load` ignores keys it does not know (at the top of
   the file and in each page, line and bookmark), so a file that a later release writes with an added field loads
-  here, without that field; a missing required key is still a `TypeError`. Files written by 0.1.22 load as before
+  here, without that field. Any unknown key is ignored, a misspelt optional key included (that field takes its
+  default). A missing required key, or a page, line or bookmark that is not a JSON object, is still a `TypeError`. Files written by 0.1.22 load as before
   and save back to the same bytes (checked on the eight PDFs of the trap set). 0.1.22 itself still refuses a file
   with an added field.
 - `AutoInfo` (the shape of `tree.auto`) and `ReferencedSection` (the shape of `Chunk.referenced`) are exported from
