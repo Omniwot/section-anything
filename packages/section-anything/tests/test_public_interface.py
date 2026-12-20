@@ -124,15 +124,21 @@ def test_env_alias_sets_the_same_field(clean_env, long, short, field, raw, value
 
 @pytest.mark.parametrize(("long", "short", "field", "raw", "value"), ALIASES)
 def test_env_long_name_wins(clean_env, caplog, long, short, field, raw, value):
+    import section_anything.config as config
+
+    clean_env.setattr(config, "_ALIAS_WARNED", set(), raising=False)  # a fresh process
     clean_env.setenv(long, raw)
-    clean_env.setenv(short, raw)
-    with caplog.at_level("WARNING"):
-        assert getattr(section_anything.Settings(), field) == value
-    assert not caplog.records  # the same value: nothing to say
+    for same in (raw, f" {raw}.000 " if "." not in raw else f"{raw}00"):  # the same value, written differently
+        clean_env.setenv(short, same)
+        with caplog.at_level("WARNING"):
+            assert getattr(section_anything.Settings(), field) == value
+        assert not caplog.records  # nothing to say
     clean_env.setenv(short, "7")
     with caplog.at_level("WARNING"):
-        assert getattr(section_anything.Settings(), field) == value
-    assert f"both set, to different values: {long} is used" in caplog.text
+        for _ in range(3):  # Settings() is made for every document: the warning comes once per process
+            assert getattr(section_anything.Settings(), field) == value
+    assert [r.getMessage() for r in caplog.records] == [f"{short} and {long} are both set, to different values: "
+                                                       f"{long} is used"]
 
 
 @pytest.mark.parametrize(("long", "short", "field", "raw", "value"), ALIASES)

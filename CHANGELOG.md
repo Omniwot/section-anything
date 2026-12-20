@@ -23,8 +23,8 @@ environment variable works as before, and the sections, JSON and Markdown for a 
   flag such as `--extract 2` still means `--extract-workers 2`, as before); the environment variables
   `SECTIONANY_EXTRACT_TIMEOUT` and `SECTIONANY_MAX_USD` set the same settings as `SECTIONANY_EXTRACT_TIMEOUT_SECONDS`
   and `SECTIONANY_MAX_USD_PER_DOC`, named as `extract_timeout` and `max_usd`. The old names keep working, with no
-  warning; when an old and a new environment name are both set, the old one is used (and a warning is logged if
-  their values differ). An empty `SECTIONANY_MAX_USD` or `SECTIONANY_EXTRACT_TIMEOUT` counts as unset. A variable
+  warning; when an old and a new environment name are both set, the old one is used (and a warning is logged, once
+  per process, if their values differ). An empty `SECTIONANY_MAX_USD` or `SECTIONANY_EXTRACT_TIMEOUT` counts as unset. A variable
   that 0.1.22 ignored now counts: if either is set in your environment for another reason, unset it, because a
   value that is not valid there is refused, as for the long names, also when a `section()` argument or a flag sets
   the same setting.

@@ -21,7 +21,16 @@ import logging
 import os
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, PrivateAttr, SecretStr, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    PrivateAttr,
+    SecretStr,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 from section_anything.errors import ConfigError
@@ -63,10 +72,25 @@ class _EnvAliases(PydanticBaseSettingsSource):
             full = env.get(f"sectionany_{name}")
             if full is None:
                 out[name] = value
-            elif full != value:
+            elif alias not in _ALIAS_WARNED and not _same_value(self.settings_cls, name, full, value):
+                _ALIAS_WARNED.add(alias)  # once per process: Settings() is made for every document
                 logger.warning("%s and SECTIONANY_%s are both set, to different values: SECTIONANY_%s is used",
                                alias, name.upper(), name.upper())
         return out
+
+
+# The aliases whose "both set" warning was logged in this process.
+_ALIAS_WARNED: set[str] = set()
+
+
+def _same_value(settings_cls: type[BaseSettings], name: str, a: str, b: str) -> bool:
+    """Whether two environment values give the field the same value ("1.0" and "1.00" do); text that does not
+    parse is compared as text, without surrounding spaces."""
+    adapter = TypeAdapter(settings_cls.model_fields[name].annotation)
+    try:
+        return bool(adapter.validate_python(a) == adapter.validate_python(b))
+    except ValidationError:
+        return a.strip() == b.strip()
 
 
 class Price(BaseModel):
