@@ -48,34 +48,42 @@ logger = logging.getLogger(__name__)
 
 # Shorter environment names for two settings, the same as their `section()` keyword and command-line flag
 # (`max_usd` and ``--max-usd``; `extract_timeout` and ``--extract-timeout``). Each sets the field as its long name
-# does; the long name, which keeps working, wins when both are set.
+# does; the long name, which keeps working, wins when both are set. They are read from the process environment
+# only, never from an env file. A `Settings` subclass with another ``env_prefix`` reads them with its own prefix
+# (``MYAPP_MAX_USD``), not as ``SECTIONANY_*``.
 ENV_ALIASES = {
     "max_usd_per_doc": "SECTIONANY_MAX_USD",
     "extract_timeout_seconds": "SECTIONANY_EXTRACT_TIMEOUT",
 }
+_DEFAULT_PREFIX = "SECTIONANY_"
 
 
 class _EnvAliases(PydanticBaseSettingsSource):
-    """The `ENV_ALIASES` names, read after the ``SECTIONANY_<FIELD>`` names and, like them, in any case. An empty
-    alias (only spaces, or nothing) counts as unset."""
+    """The `ENV_ALIASES` names, with the settings class's own ``env_prefix``, read from the process environment
+    after the long names and, like them, in any case unless the class is ``case_sensitive``. An empty alias (only
+    spaces, or nothing) counts as unset."""
 
     def get_field_value(self, field: Any, field_name: str) -> tuple[Any, str, bool]:  # not used: see __call__
         return None, field_name, False
 
     def __call__(self) -> dict[str, Any]:
-        env = {k.lower(): v for k, v in os.environ.items()}
+        config = self.settings_cls.model_config
+        prefix = config.get("env_prefix") or ""
+        exact = bool(config.get("case_sensitive"))
+        env = dict(os.environ) if exact else {k.lower(): v for k, v in os.environ.items()}
         out: dict[str, Any] = {}
-        for name, alias in ENV_ALIASES.items():
-            value = env.get(alias.lower())
+        for name, default_alias in ENV_ALIASES.items():
+            alias = prefix + default_alias.removeprefix(_DEFAULT_PREFIX)
+            long = prefix + (name if exact else name.upper())
+            value = env.get(alias if exact else alias.lower())
             if value is None or not value.strip():
                 continue
-            full = env.get(f"sectionany_{name}")
+            full = env.get(long if exact else long.lower())
             if full is None:
                 out[name] = value
             elif alias not in _ALIAS_WARNED and not _same_value(self.settings_cls, name, full, value):
                 _ALIAS_WARNED.add(alias)  # once per process: Settings() is made for every document
-                logger.warning("%s and SECTIONANY_%s are both set, to different values: SECTIONANY_%s is used",
-                               alias, name.upper(), name.upper())
+                logger.warning("%s and %s are both set, to different values: %s is used", alias, long, long)
         return out
 
 

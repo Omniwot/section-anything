@@ -120,7 +120,9 @@ Each `section()` argument that has a command-line flag and an environment variab
 `max_usd`, `--max-usd`, `SECTIONANY_MAX_USD`; `extract_timeout`, `--extract-timeout`, `SECTIONANY_EXTRACT_TIMEOUT`;
 `max_pages`, `--max-pages`, `SECTIONANY_MAX_PAGES`; and so on. The older names `SECTIONANY_MAX_USD_PER_DOC`,
 `--timeout` and `SECTIONANY_EXTRACT_TIMEOUT_SECONDS` stay stable and work as before; where an older and a newer
-environment name are both set, the older one is used. `tree.summary()` gives the number of sections as
+environment name are both set, the older one is used. The two shorter environment names are read from the process
+environment only, not from an env file that a `Settings` subclass names, and a subclass with its own `env_prefix`
+reads them with that prefix (`MYAPP_MAX_USD`), never as `SECTIONANY_*`. `tree.summary()` gives the number of sections as
 `section_count` beside the older `sections`. `Settings` keeps its field names (`max_usd_per_doc`,
 `extract_timeout_seconds`).
 

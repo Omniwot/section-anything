@@ -174,6 +174,38 @@ def test_empty_env_alias_is_unset(monkeypatch, long, short, field, raw, value, e
     assert getattr(section_anything.Settings(), field) == value
 
 
+def test_env_alias_follows_the_subclass_prefix(monkeypatch):
+    """A `Settings` subclass with its own prefix reads the shorter names with that prefix, never SECTIONANY_*."""
+    from pydantic_settings import SettingsConfigDict
+
+    class Mine(section_anything.Settings):
+        model_config = SettingsConfigDict(env_prefix="MYAPP_", env_file=None, extra="forbid", validate_default=True)
+
+    monkeypatch.setenv("SECTIONANY_MAX_USD", "3")
+    monkeypatch.setenv("SECTIONANY_EXTRACT_TIMEOUT", "30")
+    assert Mine().max_usd_per_doc == 0.5 and Mine().extract_timeout_seconds == 120.0  # the defaults
+    monkeypatch.setenv("MYAPP_MAX_USD", "2")
+    monkeypatch.setenv("MYAPP_EXTRACT_TIMEOUT", "40")
+    assert Mine().max_usd_per_doc == 2.0 and Mine().extract_timeout_seconds == 40.0
+    monkeypatch.setenv("MYAPP_MAX_USD_PER_DOC", "1")
+    assert Mine().max_usd_per_doc == 1.0  # its long name wins, as for the library's own prefix
+
+
+def test_env_alias_not_read_from_an_env_file(tmp_path, monkeypatch):
+    """Documented: the shorter names come from the process environment only."""
+    from pydantic_settings import SettingsConfigDict
+
+    path = tmp_path / "settings.env"
+    path.write_text("SECTIONANY_MAX_USD_PER_DOC=0.75\nSECTIONANY_MAX_USD=3\nSECTIONANY_EXTRACT_TIMEOUT=30\n")
+
+    class FromFile(section_anything.Settings):
+        model_config = SettingsConfigDict(env_prefix="SECTIONANY_", env_file=path, extra="ignore",
+                                          validate_default=True)
+
+    got = FromFile()
+    assert got.max_usd_per_doc == 0.75 and got.extract_timeout_seconds == 120.0
+
+
 def test_env_alias_same_tree(paper_pdf, clean_env):
     clean_env.setenv("SECTIONANY_EXTRACT_TIMEOUT_SECONDS", "60")
     clean_env.setenv("SECTIONANY_MAX_USD_PER_DOC", "0.25")
