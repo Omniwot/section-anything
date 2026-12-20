@@ -24,8 +24,10 @@ environment variable works as before, and the sections, JSON and Markdown for a 
   `SECTIONANY_EXTRACT_TIMEOUT` and `SECTIONANY_MAX_USD` set the same settings as `SECTIONANY_EXTRACT_TIMEOUT_SECONDS`
   and `SECTIONANY_MAX_USD_PER_DOC`, named as `extract_timeout` and `max_usd`. The old names keep working, with no
   warning; when an old and a new environment name are both set, the old one is used (and a warning is logged if
-  their values differ). A variable that 0.1.22 ignored now counts: if `SECTIONANY_MAX_USD` or
-  `SECTIONANY_EXTRACT_TIMEOUT` is set in your environment for another reason, unset it.
+  their values differ). An empty `SECTIONANY_MAX_USD` or `SECTIONANY_EXTRACT_TIMEOUT` counts as unset. A variable
+  that 0.1.22 ignored now counts: if either is set in your environment for another reason, unset it, because a
+  value that is not valid there is refused, as for the long names, also when a `section()` argument or a flag sets
+  the same setting.
 - `tree.summary()` also gives the number of sections as `section_count`, a name that cannot be taken for the list of
   sections in `to_dict()`. The older `sections` count stays. `to_dict()` and the JSON output do not gain the key.
 - **Saved extractions: a newer file still loads.** `Extraction.load` ignores keys it does not know (at the top of

@@ -2,7 +2,10 @@
 
 Values come from, in order of precedence: arguments passed in code, then environment variables
 named ``SECTIONANY_<FIELD>`` (for example ``SECTIONANY_MAX_USD_PER_DOC``), then the shorter names in
-`ENV_ALIASES`, then the defaults below. No ``.env`` file is read and nothing is ever written to ``os.environ``.
+`ENV_ALIASES`, then the defaults below. An environment variable set to a value that is not valid is refused
+even when a `section()` argument or a command-line flag sets the same setting (they are applied to the
+`Settings()` read from the environment); a `Settings(...)` argument does replace it. An empty shorter name
+counts as unset. No ``.env`` file is read and nothing is ever written to ``os.environ``.
 
 The provider follows the model: ``claude-*`` models go to Anthropic's own API (the optional
 ``anthropic`` extra), everything else to an OpenAI-compatible endpoint, unless ``provider`` names one.
@@ -44,7 +47,8 @@ ENV_ALIASES = {
 
 
 class _EnvAliases(PydanticBaseSettingsSource):
-    """The `ENV_ALIASES` names, read after the ``SECTIONANY_<FIELD>`` names and, like them, in any case."""
+    """The `ENV_ALIASES` names, read after the ``SECTIONANY_<FIELD>`` names and, like them, in any case. An empty
+    alias (only spaces, or nothing) counts as unset."""
 
     def get_field_value(self, field: Any, field_name: str) -> tuple[Any, str, bool]:  # not used: see __call__
         return None, field_name, False
@@ -54,7 +58,7 @@ class _EnvAliases(PydanticBaseSettingsSource):
         out: dict[str, Any] = {}
         for name, alias in ENV_ALIASES.items():
             value = env.get(alias.lower())
-            if value is None:
+            if value is None or not value.strip():
                 continue
             full = env.get(f"sectionany_{name}")
             if full is None:

@@ -157,6 +157,17 @@ def test_unset_aliases_add_nothing(clean_env):
     assert _EnvAliases(section_anything.Settings)() == {}
 
 
+@pytest.mark.parametrize(("long", "short", "field", "raw", "value"), ALIASES)
+@pytest.mark.parametrize("empty", ["", "  "])
+def test_empty_env_alias_is_unset(monkeypatch, long, short, field, raw, value, empty):
+    """0.1.22 ignored these names; set but empty, they still change nothing (no refusal, no warning)."""
+    default = getattr(section_anything.Settings(), field)
+    monkeypatch.setenv(short, empty)
+    assert getattr(section_anything.Settings(), field) == default
+    monkeypatch.setenv(long, raw)
+    assert getattr(section_anything.Settings(), field) == value
+
+
 def test_env_alias_same_tree(paper_pdf, clean_env):
     clean_env.setenv("SECTIONANY_EXTRACT_TIMEOUT_SECONDS", "60")
     clean_env.setenv("SECTIONANY_MAX_USD_PER_DOC", "0.25")

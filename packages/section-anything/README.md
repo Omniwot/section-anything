@@ -855,10 +855,12 @@ claude mcp add --transport stdio section-anything -- section-anything-mcp --max-
 ## Configuration
 
 Every setting can be passed in code or set as an environment variable `SECTIONANY_<NAME>`.
-Arguments win over the environment. Two settings also take a shorter environment name, the same as their
-`section()` argument and command-line flag: `SECTIONANY_MAX_USD` (`max_usd=`, `--max-usd`) and
+Arguments win over the environment, with one exception: a variable set to a value that is not valid (for example
+`SECTIONANY_MAX_USD_PER_DOC=abc`) is refused even when a `section()` argument or a command-line flag sets the
+same setting (a `Settings(...)` argument does replace it). Two settings also take a shorter environment name, the
+same as their `section()` argument and command-line flag: `SECTIONANY_MAX_USD` (`max_usd=`, `--max-usd`) and
 `SECTIONANY_EXTRACT_TIMEOUT` (`extract_timeout=`, `--extract-timeout`); the long names keep working and win when
-both are set. **No `.env` file is read, and nothing is ever written to
+both are set, and an empty shorter name counts as unset. **No `.env` file is read, and nothing is ever written to
 `os.environ`.**
 
 | Setting | Default | |
