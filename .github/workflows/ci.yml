@@ -74,6 +74,9 @@ jobs:
           python-version: "3.11"
       - name: Install
         run: pip install -e ../section-anything -e ".[test]" ruff build "twine>=6.1"
+      - name: Haystack version
+        if: matrix.package == 'section-anything-haystack'
+        run: pip show haystack-ai
       - name: Lint
         run: ruff check src tests
       - name: Shared helper copies match
@@ -102,6 +105,25 @@ jobs:
         run: pytest -q -rs
       - name: Build
         run: python -m build && twine check --strict dist/*
+
+  # The Haystack package's tests on the oldest Haystack its pyproject allows; the integrations job
+  # above tests the newest.
+  haystack-oldest:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/section-anything-haystack
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: pip install -e ../section-anything -e ".[test]" "haystack-ai==2.20.0"
+      - name: Haystack version
+        run: pip show haystack-ai
+      - name: Test
+        run: pytest -q -rs
 
   frontend:
     runs-on: ubuntu-latest
