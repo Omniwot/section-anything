@@ -3,7 +3,53 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## Unreleased
+## 0.1.24 (2026-12-20)
+
+Body lines at the very top or bottom of a page come back in the section text, and a PDF in which no heading is
+found says so in a warning. The sections found for a document are the same as in 0.1.23.
+
+### Fixed
+
+- **Body lines at the top or bottom edge of a page come back in the section text.** A line of body size whose box
+  reaches into the top or bottom 6% of a page was left out of the section text, the Markdown body and the chunks as
+  page furniture, also when it was the first or last line of the page's own text. Now, for a PDF's own lines, each
+  edge of the document is read on its own: when lines there sit one body line pitch from the body text next to
+  them, at the same height on at least three pages, the text column reaches into the band at that edge, and those
+  lines come back, together with the other lines at that height (a first line followed by a gap, a code line or a
+  list). A line whose text, digits aside, also sits in the same band on another page stays out, and so do page
+  numbers, repeated lines and the other running heads and footers, as before. The sections are unchanged: they are
+  still found without these lines, so headings, levels, page ranges and counts are the same; only the section text
+  and the chunks gain lines, in the section they fall in.
+  - On a 501-page public technical book, 226 lines of body text were left out (206 at the top of a page, 20 at the
+    bottom); 225 now come back, each read by hand: body text, list items, contents and index entries, a table
+    caption, a note title and body-size subheadings that are not sections, and no running head, footer or page
+    number. The one still left out is a note title set in a smaller size.
+  - On 30 other long documents (manuals, books, reports and novels, 33 to 703 pages), the sections are the same and
+    only a 216-page statistical report changes: 61 lines come back, each read by hand: 29 lines of running text, 6
+    contents entries, 3 table notes, 11 lines of a staff list and 12 author credit lines that close a two-page entry.
+    The same credit line stays out when the same author closes more than one entry, because its text then comes
+    back at that edge. In the other 29 documents nothing comes back. The lines the band test drops there are
+    almost all running heads and footers that name a chapter, and page numbers in Roman numerals; they stay out.
+    Still left out, as before: footnotes set smaller than the body at the foot of the page (78 lines in one
+    manual) and a few single lines (a photo credit, a publisher's name, a figure title, a back-cover text).
+  - One-time test on 40 public PDFs not used while building (9,517 pages: manuals, books, reports, theses and
+    papers, textbooks; `free` mode, the rule for passing written down first): the sections, warnings and full text
+    are the same on all 40 and no line is lost. Only 3 of the 40 gain lines, 941 in all (597 in a 995-page manual,
+    332 in a 404-page textbook, 12 in a 76-page report), each read in context: 940 are body text (running text,
+    list items, table header cells, contents and index entries, display maths, margin notes) and 1 is page
+    furniture, a small imprint line on a back cover. With so few documents changing, this is thin evidence, and
+    the rule did not fire on the 3 two-column papers in the set.
+  - Known gap: a line that comes back and ends in a hyphen is joined to the next line like any other line end, so
+    a real hyphen can be lost there (6 of the 12 joins in the test gave a wrong word, such as a hyphenated command
+    name written as one word). Before, the whole line was missing at those places.
+  - Chunks can change where text comes back: in the test, 7 chunks had a heading move from the chunk text to the
+    heading path, and the number of chunks rose in 2 documents (1,671 to 1,697 and 644 to 651).
+  - About 40 body lines in the test documents are still left out, most of them table header cells whose text also
+    sits at the page edge on other pages.
+  - The section trap set gives the same results as 0.1.22.
+  - Not tested: two-column papers, scanned pages, Docling's output used as hints for a PDF (the rule applies there
+    too, and leaves out what Docling labels a page header or footer), and the model modes, whose sections do not
+    depend on this text. A body-size heading in the band is still not found as a heading.
 
 ### Changed
 

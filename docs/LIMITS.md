@@ -9,9 +9,12 @@ more detail in that release's entry of the [changelog](../CHANGELOG.md). None of
 - **The PDF's text layer only.** A scanned PDF needs OCR first, or Docling's output of it as the input.
 - **Tables, figures and equations are not structured.** Their text stays in the section text.
 - **Lines at the top and bottom edge of a page are page furniture.** In a PDF, any line of body size or smaller
-  whose box reaches into the top or bottom 6% of its page is left out of the section text, the Markdown body and
-  the chunks, bold or not, and `free` does not take it for a heading (so a body-size heading there is lost). It
-  stays in the full text, `tree.text`. For a Docling document with pages, the section text and chunks leave such a
+  whose box reaches into the top or bottom 6% of its page is left out when sections are found, bold or not, so
+  `free` does not take it for a heading (a body-size heading there is lost). It is also left out of the section
+  text, the Markdown body and the chunks, unless the document's text column reaches that edge: one body line pitch
+  from the body text next to it, at a height such lines reach on at least three pages, with text that sits in that
+  band on no other page. A body line at the edge of a short document (fewer than three such pages), or one whose
+  text also sits at that edge on another page, is still left out. It stays in the full text, `tree.text`. For a Docling document with pages, the section text and chunks leave such a
   line out only when it lies wholly inside that band or holds nothing but a page number in Roman numerals.
 - **At most 5,000 bookmarks** are read from one PDF. A longer outline is cut there, with a logged warning and a
   note in `tree.warnings`; sections on the pages after the cut can be missing.

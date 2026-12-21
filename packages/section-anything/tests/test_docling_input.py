@@ -354,7 +354,8 @@ def test_body_items_near_the_edge_come_back_with_a_picture_on_the_page():
 
 def test_pdf_lines_in_the_band_stay_furniture_with_or_without_hints(tmp_path):
     """For a PDF's own lines, with Docling's output as hints or without, a body line that reaches
-    into the bottom band is furniture as before, though its box is not wholly inside it."""
+    into the bottom band is furniture as before, though its box is not wholly inside it. On a single
+    page no edge position comes back on three pages, so the text leaves it out too."""
     from section_anything.structure import furniture_of, text_furniture_of
 
     last = "A closing line printed close to the foot of the page."
@@ -364,7 +365,7 @@ def test_pdf_lines_in_the_band_stay_furniture_with_or_without_hints(tmp_path):
     assert foot.y0 < 0.06 * H < foot.y1  # it reaches into the bottom band, but not wholly inside it
     hints = docling_json(boxed(lines, {"Getting started": "section_header"}))
     for tree in (section_anything.section(pdf), section_anything.section(pdf, docling=hints)):
-        assert text_furniture_of(tree.extraction) is furniture_of(tree.extraction)
+        assert text_furniture_of(tree.extraction) == furniture_of(tree.extraction)
         assert foot.i in furniture_of(tree.extraction)
         assert last not in chunk_text(tree)
 

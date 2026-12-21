@@ -488,6 +488,11 @@ def _in_edge_band(ln: Line, oy: float, h: float, whole: bool) -> bool:
 
 
 def _furniture(ext: Extraction, whole_boxes: bool = False) -> set[int]:
+    """The page furniture of `ext` (`_furniture_parts`, first part)."""
+    return _furniture_parts(ext, whole_boxes)[0]
+
+
+def _furniture_parts(ext: Extraction, whole_boxes: bool = False) -> tuple[set[int], set[int]]:
     """Running headers/footers and page numbers: text that repeats (digits
     masked) at about the same height on many pages, or the same text at the
     same height on three pages in a row (a header that changes with each part,
@@ -504,10 +509,14 @@ def _furniture(ext: Extraction, whole_boxes: bool = False) -> set[int]:
 
     A Docling document without pages (`docling_input.has_pages`) has no page, height or margin to go
     by: every rule here is off, and its furniture is what Docling labels a page header or footer or
-    puts outside the body layer."""
+    puts outside the body layer.
+
+    Returns the furniture and, as a part of it, the lines that only the band test puts there: no other
+    rule here, no running head of `_zone_heads`, no Docling label and no artifact mark
+    (`text_furniture_of` reads them again)."""
     hints = ext._derived.get("docling")  # Docling's page headers and footers (docling_input)
     if hints is not None and hints.no_pages:
-        return set(hints.furniture)
+        return set(hints.furniture), set()
     whole_boxes = whole_boxes and hints is not None and hints.lines_from_docling
     headings = hints.headers if hints is not None else set()
     seen: dict[tuple[str, int], set[int]] = {}
@@ -526,6 +535,7 @@ def _furniture(ext: Extraction, whole_boxes: bool = False) -> set[int]:
     body = ext.body_size()
     heights = {p.n: (p.origin_y, p.height) for p in ext.pages}
     out = set()
+    band_only = set()  # lines that only the band test puts here
     for ln, (masked, stripped, band) in zip(ext.lines, keys, strict=True):
         oy, h = heights[ln.page]
         # Running headers whose wording changes per section ("10.1 • Cell
@@ -533,19 +543,20 @@ def _furniture(ext: Extraction, whole_boxes: bool = False) -> set[int]:
         in_margin = _in_edge_band(ln, oy, h, whole=False)
         if whole_boxes and ln.i not in headings:
             in_margin = _in_edge_band(ln, oy, h, whole=True) or (in_margin and bool(ROMAN_FOLIO.fullmatch(ln.text)))
-        if (
-            (masked, band) in repeated
-            or (stripped, band) in in_a_row
-            or _PAGE_NUMBER_ONLY.fullmatch(masked)
-            or (in_margin and ln.size <= body)
-        ):
+        if (masked, band) in repeated or (stripped, band) in in_a_row or _PAGE_NUMBER_ONLY.fullmatch(masked):
             out.add(ln.i)
-    out |= _zone_heads(ext, body, heights)
+        elif in_margin and ln.size <= body:
+            out.add(ln.i)
+            band_only.add(ln.i)
+    zone = _zone_heads(ext, body, heights)
+    out |= zone
     # A heading's number split off its title looks like a page number; it is furniture only
     # when its title line is.
     out = {i for i in out if i + 1 in out or not split_number(ext, ext.lines[i])}
     out = out | hints.furniture if hints is not None else out
-    return out | _marked_furniture(ext, out)
+    marked = _marked_furniture(ext, out)
+    band_only = (band_only & out) - zone - marked - (hints.furniture if hints is not None else set())
+    return out | marked, band_only
 
 
 # A tagged PDF's own marks (F236): the artifact types read as furniture, and the share of a page's or the document's
@@ -1077,9 +1088,106 @@ def furniture_of(ext: Extraction) -> set[int]:
     return _cached("furniture", ext, _furniture)
 
 
+# Body lines in the edge bands (`_edge_body_lines`). Both numbers are in body sizes or pages, not tuned to a document.
+# A line sits "at the body's step" when the distance between the bottoms of its box and of the next line inwards is the
+# document's usual line pitch give or take a quarter of the body size: two line slots are at least a body size apart,
+# so a quarter keeps to one slot while allowing for box tops and bottoms that differ by a point or two between fonts,
+# and a running head or footer is set off from the body by more than that. A position at the edge is the body
+# column's own when such lines reach it on at least three pages, the count the in-a-row rule of `_furniture` uses:
+# one or two pages can be a coincidence, a column edge is on every full page.
+EDGE_STEP_TOLERANCE = 0.25
+EDGE_MIN_PAGES = 3
+
+
+def _body_step(ext: Extraction, body: float) -> float | None:
+    """The document's line pitch: the median distance between the box bottoms of two lines in a row on one page, both
+    of body size, overlapping across and less than three body sizes apart (lines of one paragraph, not a jump to
+    another column or past a figure). None when no such pair exists."""
+    lines = ext.lines
+    steps = [a.y0 - b.y0 for a, b in zip(lines, lines[1:], strict=False)
+             if a.page == b.page and a.size == b.size == body and min(a.x1, b.x1) > max(a.x0, b.x0)
+             and 0 < a.y0 - b.y0 < 3 * body]
+    return statistics.median(steps) if steps else None
+
+
+def _edge_body_lines(ext: Extraction) -> set[int]:
+    """Lines of the body column that reach into the page's top or bottom band, which the band test of `_furniture`
+    alone drops: the first line of a page whose text starts high, or the last line of a page whose text ends low.
+
+    Each edge of the document is read on its own. A line that only the band test drops (no repeat, no page number,
+    no running head of `_zone_heads`, no Docling label, no artifact mark) is "at the step" when it and the next line
+    inwards on its page (under it at the top, over it at the bottom, overlapping it across) are both of body size,
+    that line is not furniture by another rule, and the distance between their box bottoms is the document's line
+    pitch (`_body_step`) within `EDGE_STEP_TOLERANCE` body sizes. The edge holds body text when lines at the step
+    reach the same height (from the page's edge, within the same tolerance) on `EDGE_MIN_PAGES` pages or more. Only
+    then do lines come back at that edge: every line at the step, and every other line that only the band test drops
+    at a height that lines at the step reach on that many pages (the first line of a page before a gap, a code line
+    or a list). A line whose text, digits masked, also reaches into the same band on another page never comes back:
+    that is a running head or footer, whatever its spacing. With no lines at the step on three pages at an edge,
+    nothing comes back there."""
+    band_only = _cached("band_only", ext, lambda e: _furniture_parts(e)[1])
+    if not band_only:
+        return set()
+    body = ext.body_size()
+    step = _body_step(ext, body)
+    if step is None:
+        return set()
+    tol = EDGE_STEP_TOLERANCE * body
+    lines = ext.lines
+    furniture = furniture_of(ext)
+    others = furniture - band_only  # furniture by another rule
+    heights = {p.n: (p.origin_y, p.height) for p in ext.pages}
+    on_page: dict[int, list[Line]] = {}
+    for ln in lines:
+        on_page.setdefault(ln.page, []).append(ln)
+
+    def at_top(ln: Line) -> bool:
+        oy, h = heights[ln.page]
+        return (ln.y1 - oy) > h * (1 - EDGE_BAND)
+
+    def key(ln: Line) -> str:
+        return " ".join(_DIGITS.sub("#", ln.text.lower()).split())
+
+    at_edge: dict[tuple[bool, str], set[int]] = {}  # (top edge, text with digits masked) -> pages
+    for ln in lines:
+        if _in_edge_band(ln, *heights[ln.page], whole=False):
+            at_edge.setdefault((at_top(ln), key(ln)), set()).add(ln.page)
+    rows: dict[bool, list[tuple[int, float, bool]]] = {True: [], False: []}  # per edge: line, height from the edge, at the step
+    for i in sorted(band_only):
+        ln = lines[i]
+        top = at_top(ln)
+        if len(at_edge[(top, key(ln))]) > 1:
+            continue
+        oy, h = heights[ln.page]
+        across = [x for x in on_page[ln.page] if x.i != i and min(x.x1, ln.x1) > max(x.x0, ln.x0)]
+        if top:  # the nearest line whose box middle lies under this line's box
+            inner = max((x for x in across if (x.y0 + x.y1) / 2 < ln.y0), key=lambda x: x.y1, default=None)
+        else:
+            inner = min((x for x in across if (x.y0 + x.y1) / 2 > ln.y1), key=lambda x: x.y0, default=None)
+        at_step = (inner is not None and inner.i not in others and ln.size == inner.size == body
+                   and abs(abs(ln.y0 - inner.y0) - step) <= tol)
+        rows[top].append((i, oy + h - ln.y1 if top else ln.y0 - oy, at_step))
+    out: set[int] = set()
+    for edge in rows.values():
+        reached = sorted((pos, lines[i].page) for i, pos, at in edge if at)
+        heights_at = [pos for pos, _p in reached]
+
+        def pages_near(pos: float, reached: list = reached, heights_at: list = heights_at) -> int:
+            lo, hi = bisect.bisect_left(heights_at, pos - tol), bisect.bisect_right(heights_at, pos + tol)
+            return len({p for _q, p in reached[lo:hi]})
+
+        if not any(pages_near(pos) >= EDGE_MIN_PAGES for pos, _p in reached):
+            continue
+        out |= {i for i, pos, at in edge if at or pages_near(pos) >= EDGE_MIN_PAGES}
+    return out
+
+
 def text_furniture_of(ext: Extraction) -> set[int]:
     """The lines the text exports leave out (the bodies behind chunks, `to_markdown(body=True)` and the interop and
-    MCP exports). For a PDF's own lines, with or without Docling hints, the same set as `furniture_of`.
+    MCP exports). For a PDF's own lines, with or without Docling hints, the set of `furniture_of` without the lines of
+    the body column that reach into the page's top or bottom band (`_edge_body_lines`): they come back in the text of
+    the section they fall in and change no heading, level or page range, since the sections are still found without
+    them. Running heads, footers and page numbers stay out.
 
     When the lines are a Docling document's, each line is a whole box: a paragraph, a list item, or a table row that
     carries the whole table's box, so the band test of `furniture_of` drops a paragraph or table that merely reaches
@@ -1095,7 +1203,7 @@ def text_furniture_of(ext: Extraction) -> set[int]:
     also when Docling stores it under the picture: it comes back like any paragraph."""
     hints = ext._derived.get("docling")
     if hints is None or not hints.lines_from_docling:
-        return furniture_of(ext)
+        return _cached("text_furniture", ext, lambda e: furniture_of(e) - _edge_body_lines(e))
     # `furniture_of` minus the lines the whole-box test brings back, except those inside a picture.
     return _cached("text_furniture", ext, lambda e: furniture_of(e) & (_furniture(e, whole_boxes=True) | hints.in_picture))
 
