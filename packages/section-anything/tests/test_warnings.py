@@ -128,3 +128,38 @@ def test_the_cut_survives_saving_and_loading_an_extraction(tmp_path, monkeypatch
     whole.save(tmp_path / "whole.json")
     assert "outline_cut" not in json.loads((tmp_path / "whole.json").read_text())
     assert not Extraction.load(tmp_path / "whole.json").outline_cut
+
+
+def _headless_pdf(path):
+    """Two pages of plain body text and no heading at all."""
+    return write_pdf(path, [body(6), body(5)])
+
+
+def test_no_heading_gives_a_warning_and_nothing_else_changes(tmp_path, caplog):
+    from section_anything.api import NO_SECTIONS
+
+    with caplog.at_level(logging.WARNING, logger="section_anything.api"):
+        tree = section(_headless_pdf(tmp_path / "plain.pdf"))
+    assert tree.sections == [] and tree.chunks() == [] and tree.to_markdown(body=True) == ""
+    assert tree.warnings == [NO_SECTIONS]
+    assert NO_SECTIONS.startswith("no heading was found") and "tree.text" in NO_SECTIONS
+    assert [r.getMessage() for r in caplog.records if r.name == "section_anything.api"] == [NO_SECTIONS]  # once
+    assert body(1)[0][0] in tree.text  # the text is all there
+    assert json.loads(tree.to_json())["warnings"] == [NO_SECTIONS]
+
+
+def test_no_heading_warning_only_when_there_are_no_sections(paper_pdf, front_matter_pdf):
+    from section_anything.api import NO_SECTIONS
+
+    for pdf in (paper_pdf, front_matter_pdf):
+        tree = section(pdf)
+        assert tree.sections and NO_SECTIONS not in tree.warnings
+
+
+def test_no_heading_on_the_command_line(tmp_path, capsys):
+    from section_anything.api import NO_SECTIONS
+
+    pdf = _headless_pdf(tmp_path / "plain.pdf")
+    assert main([str(pdf), "--format", "json", "-q"]) == 0  # the exit code is unchanged
+    out = json.loads(capsys.readouterr().out)
+    assert out["warnings"] == [NO_SECTIONS] and out["sections"] == []

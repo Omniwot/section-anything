@@ -457,12 +457,15 @@ def test_extraction_misspelt_optional_key_is_ignored(tmp_path):
 
 
 def test_limit_no_heading_gives_no_sections(tmp_path, caplog):
-    """docs/LIMITS.md: a PDF in which no heading is found gives no sections, no chunks and empty Markdown, with no
-    warning; its text is still in `tree.text`."""
+    """docs/LIMITS.md: a PDF in which no heading is found gives no sections, no chunks and empty Markdown;
+    `tree.warnings` says so, and its text is still in `tree.text`."""
+    from section_anything.api import NO_SECTIONS
+
     pdf = write_pdf(tmp_path / "plain.pdf", [body(12), body(12)])
     with caplog.at_level("WARNING"):
         tree = section_anything.section(pdf)
-    assert tree.sections == [] and tree.chunks() == [] and tree.warnings == [] and not caplog.records
+    assert tree.sections == [] and tree.chunks() == [] and tree.warnings == [NO_SECTIONS]
+    assert [r.getMessage() for r in caplog.records] == [NO_SECTIONS]
     assert tree.to_markdown() == "" and tree.to_markdown(body=True) == ""
     assert len(tree.text) > 1000  # the text is kept
 

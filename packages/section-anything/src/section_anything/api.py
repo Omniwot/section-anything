@@ -228,8 +228,9 @@ class SectionTree:
     the result (`PossibleMiss`), and the contents entries the contents check could not find.
     `warnings` says, in plain words, what the run could not read: for example "no readable text on
     3 of 40 pages (pages 2, 17-18)" for blank, image-only or scanned pages among pages with text,
-    or that the PDF has more bookmarks than are read.
-    Each is also logged as a warning when the run ends its extraction.
+    or that the PDF has more bookmarks than are read; and, when no heading is found in a PDF, that
+    there are no sections and the text is in `text`.
+    Each is also logged as a warning (the last one when the run ends).
 
     `separate_footnotes` is True when the tree was made with ``separate_footnotes=True`` from a
     Docling document. Then the notes (the items Docling labels ``footnote``: page footnotes and the
@@ -612,6 +613,18 @@ def _words_left_out(n: int) -> str:
             "apart by default, option infer_furniture) and are left out")
 
 
+NO_SECTIONS = ("no heading was found in this document, so it has no sections and no chunks (and the Markdown is "
+               "empty); its full text is still in tree.text")
+
+
+def _run_warnings(warnings: list[str], resolved: list[dict], paged: bool) -> list[str]:
+    """The run's `warnings` and the ones its sections call for: for a document without pages, `_unpaged_warnings`;
+    for one with pages (a PDF) in which no heading was found, so that it has no sections at all, `NO_SECTIONS`."""
+    if not paged:
+        return warnings + _logged(_unpaged_warnings(resolved))
+    return warnings + _logged([NO_SECTIONS]) if not resolved else warnings
+
+
 def _unpaged_warnings(resolved: list[dict]) -> list[str]:
     """A Docling document without pages in which no heading was found: its whole text is one front-matter section.
     A document whose only headings are contents lists' own headings (no sections) gets this warning too."""
@@ -792,7 +805,7 @@ async def asection(
                 sections=[_public(x, paged) for x in resolved], mode="free", model=None, pages=n_pages,
                 usage=usage.summary(), seconds=round(time.monotonic() - t0, 2), extraction=ext, resolved=resolved,
                 auto=auto, possible_misses=misses(metrics),
-                warnings=warnings if paged else warnings + _logged(_unpaged_warnings(resolved)),
+                warnings=_run_warnings(warnings, resolved, paged),
                 separate_footnotes=notes_apart,
             )
         mode = "quick"
@@ -836,7 +849,7 @@ async def asection(
             sections=[_public(x, paged) for x in resolved], mode=mode, model=model, pages=n_pages,
             usage=usage.summary(), seconds=round(time.monotonic() - t0, 2), downgraded=downgraded,
             extraction=ext, resolved=resolved, auto=auto, possible_misses=misses(metrics),
-            warnings=warnings if paged else warnings + _logged(_unpaged_warnings(resolved)),
+            warnings=_run_warnings(warnings, resolved, paged),
             separate_footnotes=notes_apart,
         )
 

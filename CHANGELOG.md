@@ -3,6 +3,16 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Changed
+
+- **A PDF in which no heading is found now says so.** It still gives no sections, no chunks and empty Markdown, but
+  `tree.warnings` (and the JSON output) now holds one line saying that no heading was found, so there are no
+  sections, and that the full text is still in `tree.text`; the warning is logged like the others, so the command
+  line shows it on stderr unless logging is set up otherwise. Nothing else changes: the sections, chunks and
+  Markdown are the same as before, and the command line's exit code is still 0. Tested on small hand-made PDFs only.
+
 ## 0.1.23 (2026-12-20)
 
 Interface work toward 1.0. Nothing here changes the sections found for any document: every old name, option, flag and

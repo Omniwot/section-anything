@@ -18,8 +18,8 @@ more detail in that release's entry of the [changelog](../CHANGELOG.md). None of
 
 ## Sections found by `free` (PDFs)
 
-- **A PDF in which no heading is found gives no sections**: no chunks and empty Markdown, with no warning. Its text
-  is still in `tree.text`.
+- **A PDF in which no heading is found gives no sections**: no chunks and empty Markdown. `tree.warnings` says so,
+  and its text is still in `tree.text`.
 - **Bookmarks or a printed contents list give the best results.** Without them `free` is weaker than `quick` on
   papers.
 - **Headings the bookmarks do not list are dropped** when the bookmarks look complete, and their text joins the
