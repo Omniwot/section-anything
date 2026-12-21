@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import statistics
+from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -51,9 +52,48 @@ class Paragraph:
     offsets: list[int] = field(default_factory=list)
 
 
-def reflow_paragraphs(lines: list[Any], hyphens: bool = True) -> list[Paragraph]:
+def word_forms(ext: Any) -> tuple[dict[str, int], dict[str, int]]:
+    """How often each word (lower case) and each hyphenated compound printed within a line ("self-contained") occurs in the
+    document's text."""
+
+    def make(ext: Any) -> tuple[dict[str, int], dict[str, int]]:
+        words: dict[str, int] = defaultdict(int)
+        compounds: dict[str, int] = defaultdict(int)
+        for ln in ext.lines:
+            for w in re.findall(r"[^\W\d_]+", ln.text):
+                words[w.lower()] += 1
+            for c in re.findall(r"[^\W\d_]+-[^\W\d_]+", ln.text):
+                compounds[c.lower()] += 1
+        return dict(words), dict(compounds)
+
+    return ext.derived("word_forms", make)
+
+
+def line_end_hyphen(before: str, after: str, forms: tuple[dict[str, int], dict[str, int]] | None = None) -> str | None:
+    """How a line that ends in a hyphen (`before`) joins the next one (`after`): "drop" (a word broken at the line's
+    end, "infor-" / "mation": the hyphen goes), "keep" (a hyphen of the text, "self-" / "contained": it stays) or None
+    (joined with a space, as any other line). Only a hyphen after a letter can break a word, and only before a lower-case
+    letter. Which one it is, the document says (`forms`, from `word_forms`): a compound it prints within its lines at
+    least as often as the joined word keeps its hyphen, before a capital too ("non-" / "English"). A hyphen after a digit
+    before a lower-case letter is a compound ("32-" / "bit"); after any other character it is a dash or a symbol and
+    stays, with a space."""
+    a = re.search(r"([^\W\d_]+)-$", before)
+    if a is None:
+        return "keep" if before[-2:-1].isdigit() and after[:1].islower() else None
+    b = re.match(r"[^\W\d_]+", after)
+    if forms is not None and b is not None:
+        words, compounds = forms
+        compound = compounds.get(f"{a.group(1)}-{b.group(0)}".lower(), 0)
+        if compound and compound >= words.get((a.group(1) + b.group(0)).lower(), 0):
+            return "keep"
+    return "drop" if after[:1].islower() else None
+
+
+def reflow_paragraphs(lines: list[Any], hyphens: bool = True,
+                      forms: tuple[dict[str, int], dict[str, int]] | None = None) -> list[Paragraph]:
     """`reflow`, keeping each paragraph's lines. `hyphens` False: a line-end hyphen is never undone (the lines of a
-    Docling document without pages are whole items or table rows, never a word broken at a line's end)."""
+    Docling document without pages are whole items or table rows, never a word broken at a line's end). `forms`: the
+    document's word counts (`word_forms`), which tell a broken word from a compound (`line_end_hyphen`)."""
     if not lines:
         return []
     widths = [ln.x1 - ln.x0 for ln in lines if ln.text.strip()]
@@ -75,10 +115,11 @@ def reflow_paragraphs(lines: list[Any], hyphens: bool = True) -> list[Paragraph]
             if new_par:
                 paras.append(cur)
                 cur = Paragraph(text, [ln], [0])
-            elif hyphens and cur.text.endswith("-") and text[:1].islower():
+            elif hyphens and cur.text.endswith("-") and (how := line_end_hyphen(cur.text, text, forms)) is not None:
+                drop = how == "drop"
                 cur.lines.append(ln)
-                cur.offsets.append(len(cur.text) - 1)
-                cur.text = cur.text[:-1] + text
+                cur.offsets.append(len(cur.text) - drop)
+                cur.text = cur.text[:len(cur.text) - drop] + text
             else:
                 cur.lines.append(ln)
                 cur.offsets.append(len(cur.text) + 1)
@@ -125,7 +166,7 @@ def section_parts(ext: Any, sections: list[dict], furniture: set[int] | None = N
     starts = [s["first_line"] for s in sections]
     out: list[tuple[list[Any], list[Paragraph]]] = []
     # A Docling document without pages: no line-end hyphen is undone (each line is a whole item or table row).
-    on = {} if has_pages(ext) else {"hyphens": False}
+    on: dict[str, Any] = {"forms": word_forms(ext)} if has_pages(ext) else {"hyphens": False}
     for k, sec in enumerate(sections):
         end = starts[k + 1] if k + 1 < len(starts) else len(lines)
         seg = [ln for ln in lines[sec["first_line"]:end] if ln.i not in furniture]

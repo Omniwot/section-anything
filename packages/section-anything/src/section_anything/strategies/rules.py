@@ -11,6 +11,7 @@ from bisect import bisect_left
 from collections import Counter, defaultdict
 
 from section_anything.docling_input import DoclingHints, hints_of
+from section_anything.export import word_forms
 from section_anything.extract import Extraction, Line
 from section_anything.markers import canon
 from section_anything.outline_check import LETTER_SPACED, _ordinals, is_standard_heading, section_number
@@ -1944,20 +1945,8 @@ def _last_of(ext: Extraction, first: Line, text: str, side: set[int]) -> Line:
 
 
 def _word_forms(ext: Extraction) -> tuple[dict[str, int], dict[str, int]]:
-    """How often each word (lower case) and each hyphenated compound printed within a line ("self-contained") occurs in the
-    document's text."""
-
-    def make(ext: Extraction) -> tuple[dict[str, int], dict[str, int]]:
-        words: dict[str, int] = defaultdict(int)
-        compounds: dict[str, int] = defaultdict(int)
-        for ln in ext.lines:
-            for w in re.findall(r"[^\W\d_]+", ln.text):
-                words[w.lower()] += 1
-            for c in re.findall(r"[^\W\d_]+-[^\W\d_]+", ln.text):
-                compounds[c.lower()] += 1
-        return words, compounds
-
-    return ext.derived("word_forms", make)
+    """`export.word_forms`: how often each word and each hyphenated compound printed within a line occurs."""
+    return word_forms(ext)
 
 
 def _join_lines(ext: Extraction, parts: list[str]) -> str:
