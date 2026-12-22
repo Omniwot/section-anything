@@ -50,7 +50,7 @@ Stable, also in `__all__` from the release after 0.1.22 (2): `AutoInfo` (the sha
 `section_anything.api.AutoInfo`) and `ReferencedSection` (the shape of `Chunk.referenced`; also
 `section_anything.chunking.ReferencedSection`).
 
-Stable, in `__all__` from the release after 0.1.25 (2): `heading_text(section)` (a section's number and title
+Stable, in `__all__` from 0.1.26 (2): `heading_text(section)` (a section's number and title
 as one line, as `to_markdown()`, `heading_path` and the loader packages print it) and `markdown_heading(section)`
 (the Markdown line `to_markdown()` prints for its heading; "" for front matter). Both take a `Section`, or any
 mapping with its keys.
