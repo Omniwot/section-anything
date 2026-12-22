@@ -102,7 +102,7 @@ Then open `https://huggingface.co/spaces/<HF_USERNAME>/section-anything` and che
    saved 0.1.11 one in numbers, levels or, on "Knowledge Is Flat", the page-1 author line.
    0.1.19 gives the same Free sections and text as 0.1.18 on all three papers, so these counts hold.
    The demo went from 0.1.19 to 0.1.21: the live Free runs on the demo gave 19, 25 and 61 sections, as with 0.1.19.
-   On 0.1.24 the live Free runs gave the same 19, 25 and 61 sections.
+   On 0.1.25 the live Free runs gave the same 19, 25 and 61 sections.
 2. Switch Mode to Quick check and to Standard on each example. The status line starts with
    "Saved run, section-anything 0.1.11, gpt-6-luna, 2026-11-13, cost $..." and the section counts
    are 19 and 20, 29 and 20, 62 and 70. The section text box shows text. If the status line says
