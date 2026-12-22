@@ -49,7 +49,11 @@ package per tag, with the same trusted publishing and the same `pypi` environmen
 
 The workflow checks that the tag names one of the five packages and matches its version, builds
 it, runs `twine check --strict` and publishes it. A library release that an integration needs
-goes first (the integrations require `section-anything>=0.1.1,<0.2`).
+goes first. The pins: the LangChain, LlamaIndex and Haystack packages require
+`section-anything>=0.1.26,<2` (public `heading_text` and `markdown_heading`), `section-anything-mcp`
+`section-anything[mcp]>=0.1.10,<2`, and `lightrag-section-anything` `section-anything>=0.1.4,<1.1`:
+it still uses private library names, so widen its pin only after it moves to public ones, and
+before a library 1.1 check its tests against that release.
 
 One-time setup, on PyPI (Account settings, Publishing), one pending publisher per package (done
 for the first four, which are on PyPI; still to do for `section-anything-haystack` before its first
