@@ -3,6 +3,31 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## 0.1.25 (2026-12-21)
+
+Line-end hyphens in section text are handled with more care. The sections found for a document are the same as in
+0.1.24.
+
+### Fixed
+
+- **A hyphen at the end of a line is kept when it belongs to the word.** In section text, the Markdown body and
+  the chunks, a line-end hyphen was dropped whenever the next line began in lower case, so a real compound broken
+  at its hyphen lost it ("finite-" / "dimensional" became "finitedimensional"). Now the hyphen is kept when the
+  document itself prints the compound within a line at least once and at least as often as the joined word (the
+  rule headings already used), also before a capital ("Addison-" / "Wesley"). A hyphen after a digit is kept
+  ("32-" / "bit" gives "32-bit"), and a dash or symbol before the hyphen is kept with a space after it. Words
+  split for line breaking are still joined as before. Sections, levels, page ranges and counts are unchanged; only
+  hyphens and spaces in the text differ, and a long section can split into one more chunk.
+  - On 70 development PDFs, 15 of a random 200 dropped hyphens were wrong before the change. 1,320 joins change:
+    every distinct changed word in each document was read by hand, and one join that was right is now wrong.
+  - On 40 other public PDFs not used before (11,780 pages; books, manuals, reports, papers), the sections are the
+    same in all 40 and 1,227 joins change. Of a random 400 read by hand, 357 are now right, 3 that were right are
+    now wrong, 35 were wrong before and after, and 5 are unclear (the document prints both forms).
+  - Known gaps: a compound the document never prints within a line is still joined (about 3 in 100 of the joins
+    left, 6 of a random 200); a long option split after its "--" is still wrong (a space is added where a dash was
+    lost before); and in a PDF whose ligatures come out as "(cid:N)" codes, a word broken after such a code is
+    split.
+
 ## 0.1.24 (2026-12-20)
 
 Body lines at the very top or bottom of a page come back in the section text, and a PDF in which no heading is
