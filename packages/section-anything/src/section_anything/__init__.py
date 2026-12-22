@@ -56,6 +56,8 @@ _EXPORTS = {
     "ExtractionTimeout": "section_anything.errors",
     "ExtractionFailed": "section_anything.errors",
     "Usage": "section_anything.llm",
+    "heading_text": "section_anything.export",
+    "markdown_heading": "section_anything.export",
 }
 
 __all__ = [
@@ -95,7 +97,9 @@ __all__ = [
     "chunk_sections",
     "extract_pdf",
     "find_references",
+    "heading_text",
     "lookup_section",
+    "markdown_heading",
     "section_numbers",
     "resolve_mode",
     "section",
@@ -129,6 +133,7 @@ if TYPE_CHECKING:
         SectionAnythingError,
         UnpricedModelError,
     )
+    from section_anything.export import heading_text, markdown_heading
     from section_anything.extract import Extraction
     from section_anything.footnotes import Footnote
     from section_anything.guidance import awrite_guidance, write_guidance

@@ -468,6 +468,11 @@ section-anything report.json --separate-footnotes --format json
   `tree.sections`, without the heading lines and the running headers and footers. It is the text
   that `to_markdown(body=True)`, `chunks()`, the exports, the MCP server and the integrations give;
   with `separate_footnotes=True` the notes are left out. Empty for a tree built by hand.
+- `section_anything.heading_text(sec)` and `section_anything.markdown_heading(sec)`: a section's
+  heading as one line (`"2.3 Cell Cycle"`, as in `heading_path`) and as the Markdown line
+  `to_markdown()` prints for it (`"### 2.3 Cell Cycle"`; `""` for front matter). With
+  `section_bodies()` they rebuild `to_markdown(body=True)` one section at a time, which is how the
+  LangChain, LlamaIndex and Haystack packages build their documents.
 - `tree.to_json()` / `tree.to_dict()`: the sections plus mode, model, pages, calls, tokens,
   cost, any downgrades and, for `auto`, `auto`: the mode it took (`path`), why (`reason`), Free's
   document `confidence` and the `threshold`. With `text=True` (`--format json --body` on the

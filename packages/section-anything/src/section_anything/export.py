@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 import statistics
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -19,8 +20,10 @@ from section_anything.titles import fold
 SENTENCE_END = re.compile(r"[.!?:;)\]\"”']$")
 
 
-def heading_text(sec: dict) -> str:
-    """Number and title as one line ("2.3 Cell Cycle")."""
+def heading_text(sec: Mapping[str, Any]) -> str:
+    """A section's number and title as one line ("2.3 Cell Cycle"), with runs of white space made one space: the
+    heading as `to_markdown()`, `heading_path` and the loader packages print it. Just the title when
+    there is no number. Public as `section_anything.heading_text`."""
     return " ".join(f"{sec.get('number') or ''} {sec.get('title') or ''}".split())
 
 
@@ -35,11 +38,20 @@ def escape_heading_mark(text: str) -> str:
     return MARKDOWN_HEADING.sub(r"\1\\\2", text, count=1)
 
 
-def markdown_hashes(sec: dict) -> str:
+def markdown_hashes(sec: Mapping[str, Any]) -> str:
     """'#' for the document title, '#' x (level + 1) for other headings, at most six."""
     if "doc_title" in (sec.get("flags") or []):
         return "#"
     return "#" * max(1, min(6, int(sec.get("level") or 1) + 1))
+
+
+def markdown_heading(sec: Mapping[str, Any]) -> str:
+    """A section's heading as the Markdown line `to_markdown()` prints for it: "#" and the heading for the document
+    title (flag ``doc_title``), "#" x (level + 1) for any other heading, at most six ("### 2.3 Cell Cycle"). "" for
+    front matter, which has no heading and gets no heading line. Public as `section_anything.markdown_heading`."""
+    if "front_matter" in (sec.get("flags") or []):
+        return ""
+    return f"{markdown_hashes(sec)} {heading_text(sec)}"
 
 
 @dataclass

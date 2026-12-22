@@ -3,6 +3,16 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Added
+
+- `section_anything.heading_text(section)` and `section_anything.markdown_heading(section)`: a section's heading as
+  one line ("2.3 Cell Cycle") and as the Markdown line `to_markdown()` prints for it ("### 2.3 Cell Cycle"; "" for
+  front matter), exactly as `to_markdown()` and `heading_path` print them, now public and stable, so the LangChain,
+  LlamaIndex and Haystack packages no longer import private names. Nothing else changes: every output is as in
+  0.1.25.
+
 ## 0.1.25 (2026-12-21)
 
 Line-end hyphens in section text are handled with more care. The sections found for a document are the same as in

@@ -548,3 +548,41 @@ def test_cap_reached_mid_run_names_what_a_reused_usage_held(paper_pdf, monkeypat
     used.cost_usd = 0.4
     with pytest.raises(section_anything.CostCapExceeded, match=r"already held \$0\.40 of that before this run\.$"):
         section_anything.section(paper_pdf, "quick", api_key="sk-test", max_usd=0.5, over_budget="fail", usage=used)
+
+
+# ── heading_text and markdown_heading: the heading lines the loader packages print ──
+
+
+def test_heading_helpers_are_exported():
+    assert {"heading_text", "markdown_heading"} <= set(section_anything.__all__)
+    assert {"heading_text", "markdown_heading"} <= set(dir(section_anything))
+    from section_anything import heading_text, markdown_heading
+
+    assert callable(heading_text) and callable(markdown_heading)
+
+
+@pytest.mark.parametrize("sec, text, line", [
+    ({"number": "2.3", "title": "Cell  Cycle", "level": 2, "flags": []}, "2.3 Cell Cycle", "### 2.3 Cell Cycle"),
+    ({"number": "", "title": "Results", "level": 1, "flags": []}, "Results", "## Results"),
+    ({"number": None, "title": "A Study", "level": 1, "flags": ["doc_title"]}, "A Study", "# A Study"),
+    ({"number": "1.1.1.1.1.1", "title": "Deep", "level": 9, "flags": []}, "1.1.1.1.1.1 Deep", "###### 1.1.1.1.1.1 Deep"),
+    ({"number": "", "title": "Front matter", "level": 1, "flags": ["front_matter"]}, "Front matter", ""),
+])
+def test_heading_helpers_on_made_up_sections(sec, text, line):
+    assert section_anything.heading_text(sec) == text
+    assert section_anything.markdown_heading(sec) == line
+
+
+def test_heading_helpers_match_the_markdown_and_heading_paths(paper_pdf, front_matter_pdf):
+    for pdf in (paper_pdf, front_matter_pdf):
+        tree = section_anything.section(pdf, "free")
+        lines = [section_anything.markdown_heading(s) for s in tree.sections]
+        assert tree.to_markdown() == "\n".join(x for x in lines if x) + "\n"
+        body_md = tree.to_markdown(body=True)
+        for sec, line, paras in zip(tree.sections, lines, tree.section_bodies(), strict=True):
+            if "front_matter" in sec["flags"]:
+                assert line == ""  # no heading line, whatever its title says
+            else:
+                assert "\n\n".join([line, *paras]) in body_md
+            if sec["heading_path"]:
+                assert sec["heading_path"][-1] == section_anything.heading_text(sec)

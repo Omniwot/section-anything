@@ -12,8 +12,8 @@ an item listed as stable is named in the [changelog](../CHANGELOG.md).
 - **May change.** Public and documented, but may change in a 1.x minor release: these are experimental options,
   options measured on few documents or one platform, and shapes that follow another project's format. The
   changelog names every such change.
-- **Private.** Not promised. Some private names can be imported today because the library's own modules or its
-  loader packages use them; do not build on them.
+- **Private.** Not promised. Some private names can be imported today because the library's own modules or the
+  LightRAG loader package use them; do not build on them.
 
 Adding is not breaking: any release can add names, optional parameters, flags, environment variables, output keys
 and values. Code that reads the output should ignore keys and values it does not know.
@@ -50,6 +50,11 @@ Stable, also in `__all__` from the release after 0.1.22 (2): `AutoInfo` (the sha
 `section_anything.api.AutoInfo`) and `ReferencedSection` (the shape of `Chunk.referenced`; also
 `section_anything.chunking.ReferencedSection`).
 
+Stable, in `__all__` from the release after 0.1.25 (2): `heading_text(section)` (a section's number and title
+as one line, as `to_markdown()`, `heading_path` and the loader packages print it) and `markdown_heading(section)`
+(the Markdown line `to_markdown()` prints for its heading; "" for front matter). Both take a `Section`, or any
+mapping with its keys.
+
 May change (15):
 
 - in `__all__`: `resolve_mode`, `DEFAULT_PRICES`, `extract_pdf`, `check_pdf`, `Extraction`, `find_references`,
@@ -58,8 +63,8 @@ May change (15):
   format (`section_anything.extract.Page`, `Line`, `OutlineItem`, `EXTRACTOR_VERSION`, `TEXT_COMPATIBLE_SINCE`) and
   `section_anything.mcp_server.build_server`.
 
-Private (11), although importable: `section_anything.lookup.number_path`; `section_anything.export.heading_text`,
-`markdown_hashes`, `section_bodies`, `heading_lines` and `reflow`; `section_anything.structure.furniture_of` and
+Private (11), although importable: `section_anything.lookup.number_path`; `section_anything.export.heading_text`
+(use `section_anything.heading_text`), `markdown_hashes` (use `section_anything.markdown_heading`), `section_bodies`, `heading_lines` and `reflow`; `section_anything.structure.furniture_of` and
 `text_furniture_of`; `section_anything.references.reference_records`; `section_anything.bridge.BrowserBridge` and
 `BridgeError`. Every other name not listed on this page is private too, and so is every name or parameter that
 starts with an underscore (`_usage`, `_extract`, `_sources`, `_writers`).
