@@ -214,3 +214,24 @@ def test_lead_in_is_passed_through_and_off_by_default(steps_pdf):
     assert on.content == "2 Changes\n\nApply the following changes to the method:\n(b) Store every sample at four degrees or below."
     assert off.meta["lead_in"] == ""
     assert off.content == "2 Changes\n\n(b) Store every sample at four degrees or below."
+
+
+def test_only_public_library_names():
+    """The package imports only names that section-anything promises (docs/STABILITY.md), so a 1.x release of the
+    library cannot break it by moving a private one."""
+    import ast
+    import inspect
+
+    import section_anything
+    from haystack_integrations.components.converters.section_anything import _sections, converter
+
+    for module in (_sections, converter):
+        tree = ast.parse(inspect.getsource(module))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("section_anything"):
+                assert node.module == "section_anything", node.module
+                assert {a.name for a in node.names} <= set(section_anything.__all__)
+            elif isinstance(node, ast.Import):
+                assert all(a.name == "section_anything" or not a.name.startswith("section_anything.") for a in node.names)
+            elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "section_anything":
+                assert node.attr in section_anything.__all__, node.attr

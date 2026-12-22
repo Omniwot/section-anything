@@ -141,3 +141,24 @@ def test_lead_in_option_is_off_by_default_and_passed_only_when_on():
     chunk_records(tree, {"lead_in": True})
     assert tree.calls == [{"prefix": True}, {"prefix": True, "max_chars": 500}, {"prefix": True, "lead_in": True}]
     assert chunk_records(tree, True)[0].metadata["lead_in"] == ""
+
+
+def test_only_public_library_names():
+    """The package imports only names that section-anything promises (docs/STABILITY.md), so a 1.x release of the
+    library cannot break it by moving a private one."""
+    import ast
+    import inspect
+
+    import section_anything
+    from langchain_section_anything import _sections, document_loaders
+
+    for module in (_sections, document_loaders):
+        tree = ast.parse(inspect.getsource(module))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("section_anything"):
+                assert node.module == "section_anything", node.module
+                assert {a.name for a in node.names} <= set(section_anything.__all__)
+            elif isinstance(node, ast.Import):
+                assert all(a.name == "section_anything" or not a.name.startswith("section_anything.") for a in node.names)
+            elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "section_anything":
+                assert node.attr in section_anything.__all__, node.attr

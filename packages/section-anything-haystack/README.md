@@ -13,7 +13,9 @@ pip install section-anything-haystack
 pip install "git+https://github.com/Omniwot/section-anything#subdirectory=packages/section-anything-haystack"
 ```
 
-Python 3.11+. Depends on `section-anything` and `haystack-ai` (2.20 or newer, 3.x included) only.
+Python 3.11+. Depends on `section-anything` (0.1.26 or newer, 1.x included) and `haystack-ai` (2.20 or newer,
+3.x included) only. It uses only the library's public names
+([STABILITY.md](https://github.com/Omniwot/section-anything/blob/main/docs/STABILITY.md)).
 
 ## Example
 

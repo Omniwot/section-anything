@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "section-anything-haystack"
-version = "0.1.1"
+version = "0.1.2"
 description = "Haystack converter for Section Anything: one Document per PDF section, with its heading path, pages and character span."
 readme = "README.md"
 license = "Apache-2.0"
@@ -24,7 +24,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "section-anything>=0.1.13,<0.2",  # bytes input (0.1.9), heading_bbox and tree.chunks() (0.1.10), lead_in (0.1.13)
+    "section-anything>=0.1.26,<2",  # public heading_text and markdown_heading (the release after 0.1.25)
     "haystack-ai>=2.20,<4",  # tested on 2.20 and 3.5
 ]
 

@@ -15,6 +15,13 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 - `docs/STABILITY.md` now promises `section_anything.mcp_server.main`, the entry point of the
   `section-anything-mcp` command, which the `section-anything-mcp` package runs.
 
+### Loader packages
+
+- `langchain-section-anything` 0.1.4, `llama-index-readers-section-anything` 0.1.4 and `section-anything-haystack`
+  0.1.2 use only public names of the library (`heading_text`, `markdown_heading`, `SectionTree.section_bodies()`)
+  and need this release or newer: `section-anything>=0.1.26,<2`, so they also install beside 1.x. Their documents,
+  text and metadata are as before.
+
 ## 0.1.25 (2026-12-21)
 
 Line-end hyphens in section text are handled with more care. The sections found for a document are the same as in

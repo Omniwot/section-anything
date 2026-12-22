@@ -2,6 +2,6 @@
 
 from langchain_section_anything.document_loaders import SectionAnythingLoader
 
-__version__ = "0.1.3"
+__version__ = "0.1.4"
 
 __all__ = ["SectionAnythingLoader", "__version__"]

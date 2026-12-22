@@ -14,20 +14,17 @@ from dataclasses import dataclass
 from typing import Any
 
 import section_anything
-from section_anything.export import heading_text, markdown_hashes, section_bodies
-from section_anything.structure import furniture_of
+from section_anything import heading_text, markdown_heading
+
+# Only public names of section-anything (docs/STABILITY.md): `heading_text` and `markdown_heading` are public from
+# the release after 0.1.25, hence the package's lower bound.
 
 
 def _bodies(tree: Any) -> list[list[str]]:
     """Each section's body paragraphs, from the same place as `tree.to_markdown(body=True)` and
-    `tree.chunks()`: `SectionTree.section_bodies()`. Releases of section-anything before it had that
-    method read the bodies with `furniture_of`, which is what they used themselves. For a tree made
-    with ``separate_footnotes=True`` the notes are not in these paragraphs; the records do not carry
-    them."""
-    own = getattr(tree, "section_bodies", None)
-    if callable(own):
-        return own()
-    return section_bodies(tree.extraction, tree.resolved, furniture_of(tree.extraction)) if tree.resolved else []
+    `tree.chunks()`: `SectionTree.section_bodies()`. For a tree made with ``separate_footnotes=True``
+    the notes are not in these paragraphs; the records do not carry them."""
+    return tree.section_bodies()
 
 
 def section_options(opts: dict[str, Any]) -> dict[str, Any]:
@@ -89,7 +86,7 @@ def section_records(tree: Any, include_heading: bool = True) -> list[SectionReco
 
         parts = list(paras)
         if include_heading and "front_matter" not in flags:
-            parts.insert(0, f"{markdown_hashes(sec)} {heading}")
+            parts.insert(0, markdown_heading(sec))
         text = "\n\n".join(parts)
         if not text.strip():
             continue
