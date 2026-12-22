@@ -71,3 +71,22 @@ def test_reflow_joins_lines_and_dehyphenates():
     paras = _reflow(ext.lines)
     assert paras[0] == "The quick brown fox jumps over the lazy dog and keeps running until the end of the line."
     assert paras[1] == "Next paragraph starts here."
+
+
+def test_private_library_names_are_the_known_ones():
+    """The private section-anything names this package uses are the ones its pin (below 1.1) and blocks.py name;
+    a new one needs the same care."""
+    import ast
+    import inspect
+
+    import section_anything
+    from lightrag_section_anything import blocks, core, parser
+
+    private = set()
+    for module in (blocks, core, parser):
+        for node in ast.walk(ast.parse(inspect.getsource(module))):
+            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("section_anything"):
+                private |= {f"{node.module}.{a.name}" for a in node.names
+                            if node.module != "section_anything" or a.name not in section_anything.__all__}
+    assert private == {"section_anything.export.heading_lines", "section_anything.export.heading_text",
+                       "section_anything.export.reflow", "section_anything.structure"}

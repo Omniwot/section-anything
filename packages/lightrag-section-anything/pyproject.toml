@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lightrag-section-anything"
-version = "0.1.2"
+version = "0.1.3"
 description = "Section Anything PDF parser engines for LightRAG: accurate headings for heading-aware chunking, with a cost/accuracy dial."
 readme = "README.md"
 license = "Apache-2.0"
@@ -23,7 +23,9 @@ classifiers = [
     "Topic :: Text Processing :: General",
 ]
 dependencies = [
-    "section-anything>=0.1.4,<0.2",  # body export (0.1.1); Claude models with ANTHROPIC_API_KEY (0.1.4)
+    # body export (0.1.1); Claude models with ANTHROPIC_API_KEY (0.1.4). Below 1.1: the blocks are built from
+    # private library names (see blocks.py), which only the releases this package was tested with are known to have.
+    "section-anything>=0.1.4,<1.1",
     "lightrag-hku>=1.5.7,<1.7",  # lightrag.parsers entry points and NativeParserBase, from 1.5.7
 ]
 

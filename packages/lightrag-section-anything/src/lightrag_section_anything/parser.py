@@ -47,6 +47,8 @@ class SectionAnyParser(NativeParserBase):
         from lightrag_section_anything.core import section_pdf
 
         tree = section_pdf(source, self.mode)
+        # PRIVATE library names (see blocks.py): `tree.resolved`, `structure.text_furniture_of` / `furniture_of`;
+        # `tree.extraction` and `tree.usage` may change in a 1.x minor release.
         ext = tree.extraction
         # The lines the text exports leave out; releases before text_furniture_of left out furniture_of's.
         hidden = getattr(structure, "text_furniture_of", structure.furniture_of)(ext)

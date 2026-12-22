@@ -23,6 +23,10 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   text and metadata are as before.
 - `section-anything-mcp` 0.1.2 allows the library's 1.x releases: `section-anything[mcp]>=0.1.10,<2`. It runs
   `section_anything.mcp_server.main`, which `docs/STABILITY.md` now promises.
+- `lightrag-section-anything` 0.1.3 allows the library's 1.0 releases: `section-anything>=0.1.4,<1.1`. It still
+  builds its blocks from private names of the library, so later 1.x releases wait until it moves to public ones.
+  Its blocks are as before; unlike the library's own text since 0.1.25, they still drop a line-end hyphen before
+  a lower-case letter ("self-" / "contained" gives "selfcontained").
 
 ## 0.1.25 (2026-12-21)
 

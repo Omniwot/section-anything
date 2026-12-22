@@ -13,6 +13,12 @@ from typing import Any
 
 # Paragraph reflow, heading-line detection and heading text are shared with the library's
 # Markdown export.
+#
+# PRIVATE library names. section-anything has no public block-level interface yet (per section: heading, level,
+# body paragraphs and one box per page), so this module uses names its docs/STABILITY.md does not promise:
+# `section_anything.export.heading_lines`, `heading_text` and `reflow`, the resolved sections' `first_line` and
+# `title_from_text` keys, and the extraction's lines (`i`, `page`, `text`, `x0`, `x1`, `y0`, `y1`, `size`). The
+# pin in pyproject.toml stops below 1.1 for that reason. Move to public names when the library has them.
 from section_anything.export import heading_lines as _heading_lines
 from section_anything.export import heading_text
 from section_anything.export import reflow as _reflow

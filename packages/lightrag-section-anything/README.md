@@ -13,8 +13,10 @@ pip install lightrag-section-anything
 pip install "git+https://github.com/Omniwot/section-anything#subdirectory=packages/lightrag-section-anything"
 ```
 
-Python 3.11+. Depends on `section-anything` and `lightrag-hku` (1.5.7 or later, below 1.7); the
-LightRAG server needs `lightrag-hku[api]`. The engines register through LightRAG's
+Python 3.11+. Depends on `section-anything` (0.1.4 or later, below 1.1) and `lightrag-hku` (1.5.7
+or later, below 1.7); the LightRAG server needs `lightrag-hku[api]`. The blocks are built from the
+library's internal text helpers, not yet from its public interface, so library releases from 1.1
+on are not allowed until this package moves to public names. The engines register through LightRAG's
 `lightrag.parsers` entry point, which the LightRAG server (`lightrag-server`) and the parser debug
 CLI (`python -m lightrag.parser.cli`) load at startup. When you embed LightRAG as a library, call
 `load_third_party_parsers()` from `lightrag.parser.plugins` first.
@@ -46,6 +48,10 @@ LightRAG's own model settings are untouched. Cost, model and mode per document a
 LightRAG's document status (`parse_warnings`) and in `<name>.sectionany.json`.
 
 Tests: `SECTIONANY_TEST_PDF=<some.pdf> pytest packages/lightrag-section-anything/tests`.
+
+Differs from the library's own section text: a line-end hyphen before a lower-case letter is
+always dropped ("self-" / "contained" gives "selfcontained"), where the library, since 0.1.25,
+keeps it when the document prints the compound within a line.
 
 Not yet: tables as tables, images, OCR, re-levelling MinerU/Docling output, a section-path
 prefix inside embeddings (needs LightRAG's chunker plugins, 1.5.8+).
