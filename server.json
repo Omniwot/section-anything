@@ -3,7 +3,7 @@
   "name": "io.github.Omniwot/section-anything",
   "title": "Section Anything",
   "description": "A PDF's real sections for agents: heading tree, pages and section text. Free mode is local.",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "repository": {
     "url": "https://github.com/Omniwot/section-anything",
     "source": "github"
@@ -13,7 +13,7 @@
     {
       "registryType": "pypi",
       "identifier": "section-anything-mcp",
-      "version": "0.1.0",
+      "version": "0.1.2",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
