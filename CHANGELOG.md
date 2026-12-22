@@ -21,6 +21,8 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   0.1.2 use only public names of the library (`heading_text`, `markdown_heading`, `SectionTree.section_bodies()`)
   and need this release or newer: `section-anything>=0.1.26,<2`, so they also install beside 1.x. Their documents,
   text and metadata are as before.
+- `section-anything-mcp` 0.1.2 allows the library's 1.x releases: `section-anything[mcp]>=0.1.10,<2`. It runs
+  `section_anything.mcp_server.main`, which `docs/STABILITY.md` now promises.
 
 ## 0.1.25 (2026-12-21)
 

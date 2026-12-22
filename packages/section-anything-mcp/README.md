@@ -3,8 +3,8 @@
 <!-- mcp-name: io.github.Omniwot/section-anything -->
 
 The [Section Anything](https://github.com/Omniwot/section-anything) MCP server, packaged so that
-MCP clients can start it with `uvx section-anything-mcp`. It installs `section-anything[mcp]` and
-runs its server on stdio. Installing `section-anything[mcp]` yourself gives the same
+MCP clients can start it with `uvx section-anything-mcp`. It installs `section-anything[mcp]`
+(0.1.10 or newer, 1.x included) and runs its server on stdio. Installing `section-anything[mcp]` yourself gives the same
 `section-anything-mcp` command.
 
 Tools (read-only): `outline_pdf` (a PDF's outline as text, one line per section with its index,
