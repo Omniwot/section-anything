@@ -12,6 +12,8 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   front matter), exactly as `to_markdown()` and `heading_path` print them, now public and stable, so the LangChain,
   LlamaIndex and Haystack packages no longer import private names. Nothing else changes: every output is as in
   0.1.25.
+- `docs/STABILITY.md` now promises `section_anything.mcp_server.main`, the entry point of the
+  `section-anything-mcp` command, which the `section-anything-mcp` package runs.
 
 ## 0.1.25 (2026-12-21)
 

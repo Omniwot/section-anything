@@ -55,6 +55,10 @@ as one line, as `to_markdown()`, `heading_path` and the loader packages print it
 (the Markdown line `to_markdown()` prints for its heading; "" for front matter). Both take a `Section`, or any
 mapping with its keys.
 
+Stable outside `__all__` (1): `section_anything.mcp_server.main`, the entry point of the `section-anything-mcp`
+command (it takes the command's arguments as a list, or reads them from the command line when given none, and
+returns its exit code). The `section-anything-mcp` package runs the server through it.
+
 May change (15):
 
 - in `__all__`: `resolve_mode`, `DEFAULT_PRICES`, `extract_pdf`, `check_pdf`, `Extraction`, `find_references`,

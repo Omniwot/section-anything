@@ -89,3 +89,16 @@ def test_main_without_the_extra(monkeypatch, capsys):
     monkeypatch.setattr(m, "MCPServer", None)
     assert main([]) == 2
     assert "pip install 'section-anything[mcp]'" in capsys.readouterr().err
+
+
+def test_main_is_the_command_entry_point(capsys):
+    """`section_anything.mcp_server.main` is promised: the command runs it, and so does the section-anything-mcp
+    package."""
+    import tomllib
+    from pathlib import Path
+
+    project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]
+    assert project["scripts"]["section-anything-mcp"] == "section_anything.mcp_server:main"
+    with pytest.raises(SystemExit) as exit_:
+        main(["--help"])
+    assert exit_.value.code == 0 and "--max-usd" in capsys.readouterr().out
