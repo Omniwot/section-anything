@@ -73,3 +73,39 @@ def test_section_text_uses_the_documents_own_forms():
     sections = [{"first_line": 0, "flags": ["front_matter"], "number": "", "title": "", "level": 1}]
     [(_head, paras)] = section_parts(ext, sections)
     assert [p.text for p in paras] == ["A self-contained unit and a second self-contained unit stand by the shed."]
+
+
+def test_a_glyph_without_a_character_inside_a_word_is_a_letter():
+    # Some PDFs give a ligature no character; it comes out as "(cid:N)". Inside a word it does not make the
+    # line-end hyphen a dash: the word is joined as any other broken word.
+    assert _text(["The pump runs most e(cid:14)-", "ciently at night."]) == "The pump runs most e(cid:14)ciently at night."
+    assert _text(["The crate holds o(cid:11)(cid:11)-", "cuts of the board."]) == "The crate holds o(cid:11)(cid:11)cuts of the board."
+    # Standing alone, it is a symbol, and the hyphen stays with a space, as before.
+    assert _text(["Here the (cid:12)-", "dependent term is small."]) == "Here the (cid:12)- dependent term is small."
+    assert line_end_hyphen("the pump runs e(cid:14)-", "Ciently") is None
+
+
+def test_a_long_option_broken_after_its_dashes_is_joined_as_the_document_prints_it():
+    rows = ["Run the tool with --keep-going=yes to see every step. To stop early, leave out the option --",
+            "keep-going and the tool ends at the first error."]
+    assert _text(rows) == ("Run the tool with --keep-going=yes to see every step. To stop early, leave out the option "
+                           "--keep-going and the tool ends at the first error.")
+
+
+def test_a_dash_between_words_stays_a_dash_when_the_document_sets_it_apart():
+    # "--then" is printed once, "-- then" more often: the line-end "--" is a dash, joined with a space.
+    rows = ["The flag --then is rare. It rained -- then it cleared -- then it rained all morning --",
+            "then the sun came out."]
+    assert _text(rows).endswith("all morning -- then the sun came out.")
+
+
+def test_a_long_option_broken_after_an_inner_hyphen_keeps_it_when_the_document_prints_it_whole():
+    rows = ["Set --max-wait-ms=200 for slow disks; a larger --max-wait-",
+            "ms value makes the tool wait longer."]
+    assert _text(rows) == "Set --max-wait-ms=200 for slow disks; a larger --max-wait-ms value makes the tool wait longer."
+    # The other way round: the document prints the option without that hyphen, so it goes.
+    forms = ({"stepwise": 2}, {"--stepwise": 2, "step-wise": 3})
+    assert line_end_hyphen("try the --step-", "wise option", forms) == "drop"
+    # No evidence either way: as any other line-end hyphen.
+    assert line_end_hyphen("use the --step-", "wise option", ({}, {})) == "drop"
+    assert line_end_hyphen("use the --", "keep-going option", ({}, {})) is None
