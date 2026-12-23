@@ -65,8 +65,9 @@ class Paragraph:
 
 
 # A long command option printed within a line ("--keep-going"), and the word after a "--" set apart by a space
-# ("-- then"), as `word_forms` counts them; the end of a line that breaks a long option ("--keep-", or "--" alone)
-# and the name that goes on in the next line ("going=yes" gives "going").
+# ("-- then"), as `word_forms` counts them (in the case printed: "--Output" is not "--output"); the end of a line
+# that breaks a long option ("--keep-", or "--" alone) and the name that goes on in the next line ("going=yes" gives
+# "going").
 _LONG_OPTION = re.compile(r"(?<![\w-])--[^\W_]\w*(?:-\w+)*")
 _SPACED_DASHES = re.compile(r"(?<![\w-])-- ([^\W_]\w*(?:-\w+)*)")
 _LONG_OPTION_END = re.compile(r"(?<![\w-])(--(?:[^\W_]\w*-)*)$")
@@ -76,7 +77,8 @@ _OPTION_NAME = re.compile(r"[^\W_]\w*(?:-\w+)*")
 def word_forms(ext: Any) -> tuple[dict[str, int], dict[str, int]]:
     """How often each word (lower case) and each hyphenated compound printed within a line ("self-contained") occurs in the
     document's text. The compounds also count each long command option printed within a line ("--keep-going") and each
-    word set apart after "--" ("-- then"), keyed as printed (lower case)."""
+    word set apart after "--" ("-- then"), keyed exactly as printed (case kept: an option name is case-sensitive, and a
+    capital after a line-end "--" is often the first word of a sentence, not the option's name)."""
 
     def make(ext: Any) -> tuple[dict[str, int], dict[str, int]]:
         words: dict[str, int] = defaultdict(int)
@@ -88,9 +90,9 @@ def word_forms(ext: Any) -> tuple[dict[str, int], dict[str, int]]:
                 compounds[c.lower()] += 1
             if "--" in ln.text:
                 for c in _LONG_OPTION.findall(ln.text):
-                    compounds[c.lower()] += 1
+                    compounds[c] += 1
                 for c in _SPACED_DASHES.findall(ln.text):
-                    compounds[f"-- {c.lower()}"] += 1
+                    compounds[f"-- {c}"] += 1
         return dict(words), dict(compounds)
 
     return ext.derived("word_forms", make)
@@ -105,13 +107,13 @@ def line_end_hyphen(before: str, after: str, forms: tuple[dict[str, int], dict[s
     before a lower-case letter is a compound ("32-" / "bit"); after any other character it is a dash or a symbol and
     stays, with a space. Two exceptions. A long command option broken at the line's end ("--keep-" / "going", "--" /
     "keep-going") is joined as the document prints that option within its lines: whole ("--keep-going") when it prints
-    that more often than the other form ("--keepgoing", or "-- keep-going" after a "--" alone). And a glyph the PDF
-    gives no character for, which comes out as "(cid:N)", counts as a letter when it stands inside a word ("e(cid:3)-" /
-    "cient": the hyphen goes)."""
+    that more often than the other form ("--keepgoing", or "-- keep-going" after a "--" alone), each counted in the case
+    the next line prints the name. And a glyph the PDF gives no character for, which comes out as "(cid:N)", counts as
+    a letter when it stands inside a word ("e(cid:3)-" / "cient": the hyphen goes)."""
     if forms is not None and (o := _LONG_OPTION_END.search(before)) and (n := _OPTION_NAME.match(after)):
         opt, name = o.group(1), n.group(0)
-        whole = forms[1].get((opt + name).lower(), 0)
-        other = forms[1].get((f"-- {name}" if opt == "--" else opt[:-1] + name).lower(), 0)
+        whole = forms[1].get(opt + name, 0)
+        other = forms[1].get(f"-- {name}" if opt == "--" else opt[:-1] + name, 0)
         if whole > other:
             return "keep"
         if other > whole and opt != "--":

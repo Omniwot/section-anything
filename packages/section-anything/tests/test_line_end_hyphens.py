@@ -109,3 +109,25 @@ def test_a_long_option_broken_after_an_inner_hyphen_keeps_it_when_the_document_p
     # No evidence either way: as any other line-end hyphen.
     assert line_end_hyphen("use the --step-", "wise option", ({}, {})) == "drop"
     assert line_end_hyphen("use the --", "keep-going option", ({}, {})) is None
+
+
+def test_a_two_column_option_table_read_out_of_order_keeps_the_dashes_apart():
+    # The option column ends in "--" and the next line read is the first line of the description column; the
+    # option's name comes later. The document prints "--report" in lower case only, so a capital word after the
+    # dashes is not the option's name: the dashes stay apart, as on the page.
+    rows = ["Write the summary with --report summary.txt or name another file with --report notes.txt and so on.",
+            "-r <file name>, --",
+            "Report file for the weekly garden summary. When this argument is",
+            "report <file name>"]
+    assert "-r <file name>, -- Report file for the weekly garden summary." in _text(rows)
+    forms = ({}, {"--report": 2})
+    assert line_end_hyphen("-r <file name>, --", "Report file for the weekly summary.", forms) is None
+
+
+def test_an_option_with_capitals_inside_its_name_joins_when_printed_so():
+    rows = ["Each port has its own switch: --portA=off for the first one, --portB=off for the second. To turn the first one on, pass --",
+            "portA=on before the other options."]
+    assert _text(rows).endswith("pass --portA=on before the other options.")
+    # The same name in another case is no evidence: case matters in an option's name.
+    assert line_end_hyphen("pass --", "PortA=on before", ({}, {"--portA": 3})) is None
+    assert line_end_hyphen("pass --", "portA=on before", ({}, {"--portA": 3})) == "keep"
