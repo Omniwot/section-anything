@@ -607,7 +607,7 @@ def test_a_body_paragraph_under_an_invisible_heading_is_read_and_the_heading_is_
     tree = section_anything.section(b.d)  # a hidden Title does not leave the document without text
     assert outline(tree) == [(1, "Setup", False)]
     assert tree.section_bodies() == [["Fill the tank with clean water.", "Check the seal before each use.",
-                                      "Spare washer", "Part Size Seal 20 mm"]]
+                                      "Spare washer", "| Part | Size |\n| --- | --- |\n| Seal | 20 mm |"]]
     assert "Draft title" not in tree.text and "Old notes" not in tree.text
 
 
@@ -692,7 +692,8 @@ def test_a_table_cell_with_formatting_is_read_once_in_its_row():
     runs(b, cell, "hook ", "3")
     b.d["tables"][-1]["data"]["table_cells"][3]["ref"] = {"$ref": cell}
     b.para("After the table.")
-    assert section_anything.section(b.d).section_bodies() == [["Tool Where Pump hook 3", "After the table."]]
+    assert section_anything.section(b.d).section_bodies() == [["| Tool | Where |\n| --- | --- |\n| Pump | hook 3 |",
+                                                                "After the table."]]
 
 
 # 7. Levels, labels and the heading rule: the sections are Docling's headings, no more, no fewer
@@ -825,13 +826,14 @@ def test_a_contents_heading_is_not_moved_to_a_later_line_with_its_text():
 
 
 def test_no_line_end_hyphen_is_undone_without_pages():
-    """Table rows "re-" and "placed yearly" stay two words in the paragraph of the table."""
+    """Table rows "re-" and "placed yearly" stay two cells in the paragraph of the table."""
     b = Builder("text/markdown")
     b.heading("Care", 1)
     b.table([["Part", "Note"], ["Seal", "must be re-"], ["placed yearly", "check it"]])
     tree = section_anything.section(b.d)
     body = tree.section_bodies()[0][0]
-    assert "re- placed" in body and "replaced" not in body and "replaced" not in tree.to_markdown(body=True)
+    assert "| Seal | must be re- |\n| placed yearly | check it |" in body
+    assert "replaced" not in body and "replaced" not in tree.to_markdown(body=True)
 
 
 def cell_group(b: Builder, table: str, row: int, col: int, text: str = "") -> str:
@@ -1064,9 +1066,10 @@ def test_a_caption_that_a_table_lists_is_read_with_its_table_once():
     b.d["tables"][0]["captions"] = [{"$ref": b.text("caption", "Table 1. Heights")}]
     b.d["tables"][1]["captions"] = [{"$ref": b.text("caption", "Table 2. Tools", tools)}]
     tree = section_anything.section(b.d)
-    assert tree.section_bodies()[1:] == [["Keep the paper wet.", "Table 1. Heights", "Day Height 5 2 cm"],
+    assert tree.section_bodies()[1:] == [["Keep the paper wet.", "Table 1. Heights",
+                                          "| Day | Height |\n| --- | --- |\n| 5 | 2 cm |"],
                                          ["The cress reached four centimetres.", "Table 2. Tools",
-                                          "Tool Where Spray shelf"]]
+                                          "| Tool | Where |\n| --- | --- |\n| Spray | shelf |"]]
     assert tree.text.count("Table 1. Heights") == 1 and tree.text.count("Table 2. Tools") == 1
 
 

@@ -3,6 +3,38 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+A Docling document's tables keep their rows and columns in the text exports. PDFs read on their own, and the
+sections found for any document, are as in 0.1.26.
+
+### Changed
+
+- **A table in a Docling document is printed as a Markdown table** in the section bodies
+  (`section_bodies()`), the Markdown body (`to_markdown(body=True)`), the chunks, and the LangChain, LlamaIndex
+  and Haystack loaders, which read them: one line per row, the cells between bars ("| Day | Opens |"), a rule line
+  under the first row, a bar inside a cell written `\|`. The LightRAG loader builds its own blocks and is unchanged.
+  Before, a table was one paragraph of its cells' words ("Day Opens Monday 9"), so a reader could not
+  tell which value sat in which column. Docling's own cell grid is used; nothing is guessed from the layout. Only
+  tables of two or more rows and two or more columns, and not a table whose cell holds paragraphs of its own (a
+  table used for layout), which stays one paragraph as before. `tree.text`, the sections and their character spans
+  do not change. Applies to both kinds of Docling input, with pages and without; not to a PDF read with Docling's
+  labels as hints (`docling=`), whose lines are the PDF's own.
+- **A chunk does not cut such a table inside a row.** A table that fits under `max_chars` stays whole in one chunk,
+  as any paragraph does; a longer one is cut between rows (a row longer than the cap is cut as before). The first
+  row is not repeated in the later pieces.
+
+### Fixed
+
+- **Rows of numbers alone in a Docling document with pages stay in the text.** A row such as "2024 2025", or a
+  header row printed at the same height on three pages in a row, has the shape of a page number or a running head,
+  and was left out of the text exports. A row of a table that Docling labels is now left out only when its whole
+  box lies inside the page's top or bottom band. The sections are found as before.
+
+Tested on made-up Docling JSON only (no Docling run): 10 new tests, 7 updated tests whose expected text changed
+from words to Markdown tables. On 110 development PDFs read without Docling, every output is byte for byte as in
+0.1.26.
+
 ## 0.1.26 (2026-12-22)
 
 Two small public names for the loader packages. Every output is as in 0.1.25.

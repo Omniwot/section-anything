@@ -30,9 +30,13 @@ import bisect
 import re
 import statistics
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from section_anything.extract import Extraction, Line, OutlineItem
 from section_anything.markers import canon
+
+if TYPE_CHECKING:
+    from section_anything.docling_input import DoclingHints
 
 TOC_TITLE = re.compile(
     r"^(table of contents|contents|contents at a glance|brief contents|chapter outline|outline|in this chapter"
@@ -1200,12 +1204,26 @@ def text_furniture_of(ext: Extraction) -> set[int]:
     When only the band test drops such a line it stays out, whole box in the band or not, because near the page's
     edge it is most often a scrap read out of a logo or a decoration that repeats on many pages. Text inside a
     picture elsewhere on the page is in the text as before. A picture's caption is not text inside the picture,
-    also when Docling stores it under the picture: it comes back like any paragraph."""
+    also when Docling stores it under the picture: it comes back like any paragraph.
+
+    The rows of a table that the exports print as a Markdown table (`DoclingHints.rows`) are left out only when
+    their whole box lies inside the band: a row of numbers alone ("2024 2025") or a header row repeated on the next
+    pages is a row of the table, not a page number or a running head, since Docling labels it a table."""
     hints = ext._derived.get("docling")
     if hints is None or not hints.lines_from_docling:
         return _cached("text_furniture", ext, lambda e: furniture_of(e) - _edge_body_lines(e))
-    # `furniture_of` minus the lines the whole-box test brings back, except those inside a picture.
-    return _cached("text_furniture", ext, lambda e: furniture_of(e) & (_furniture(e, whole_boxes=True) | hints.in_picture))
+    # `furniture_of` minus the lines the whole-box test brings back, except those inside a picture; and minus the rows
+    # of a table printed as a Markdown table (`DoclingHints.rows`) that do not lie wholly inside the band.
+    return _cached("text_furniture", ext, lambda e: _docling_text_furniture(e, hints))
+
+
+def _docling_text_furniture(ext: Extraction, hints: DoclingHints) -> set[int]:
+    out = furniture_of(ext) & (_furniture(ext, whole_boxes=True) | hints.in_picture)
+    if not hints.rows or hints.no_pages:
+        return out
+    heights = {p.n: (p.origin_y, p.height) for p in ext.pages}
+    return {i for i in out if i not in hints.rows or i in hints.in_picture
+            or _in_edge_band(ext.lines[i], *heights[ext.lines[i].page], whole=True)}
 
 
 def detect_toc(ext: Extraction) -> Toc:

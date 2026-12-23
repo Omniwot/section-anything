@@ -136,8 +136,11 @@ These grow with the square of a count. At the default page limit (500) each stay
   - Levels: with one title and one heading level, the headings sit at level 2; a heading that starts with a number
     can be read one level higher; a heading that starts with "Chapter" and a word is split into a number and a
     title.
-  - Tables and code blocks are one paragraph each in the section bodies, Markdown and chunks; numbered list items
-    lose their numbers; captions go where Docling's own text export puts them; permalink signs (¶, §, #) stay in
+  - A table of two or more rows and columns is a Markdown table in the section bodies, Markdown and chunks; a
+    cell that spans columns sits in its first column and leaves the others empty; the first row is taken as the
+    header row even when Docling marks none; a chunk that starts inside a long table does not repeat its first row.
+    A one-row or one-column table, and a table whose cell holds paragraphs of its own, are one paragraph of words.
+    A code block is one paragraph; numbered list items lose their numbers; captions go where Docling's own text export puts them; permalink signs (¶, §, #) stay in
     titles; repeated text is not taken for a running header or footer.
   - A `.txt` file is read by Docling's Markdown reader, so a line that starts with "#" becomes a heading.
   - A document in which only some items have a page reads as one with pages: the items without a page are left out,

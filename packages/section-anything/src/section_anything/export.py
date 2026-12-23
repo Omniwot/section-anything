@@ -101,13 +101,26 @@ def line_end_hyphen(before: str, after: str, forms: tuple[dict[str, int], dict[s
     return "drop" if after[:1].islower() else None
 
 
+def _table_start(ln: Any, cells: tuple[str, ...]) -> Paragraph:
+    """A paragraph that opens a Markdown table with the row `cells`, and the rule line under it."""
+    from section_anything.docling_input import table_row_text, table_rule
+
+    return Paragraph(f"{table_row_text(cells)}\n{table_rule(len(cells))}", [ln], [0])
+
+
 def reflow_paragraphs(lines: list[Any], hyphens: bool = True,
-                      forms: tuple[dict[str, int], dict[str, int]] | None = None) -> list[Paragraph]:
+                      forms: tuple[dict[str, int], dict[str, int]] | None = None,
+                      rows: Mapping[int, tuple[int, tuple[str, ...]]] | None = None) -> list[Paragraph]:
     """`reflow`, keeping each paragraph's lines. `hyphens` False: a line-end hyphen is never undone (the lines of a
     Docling document without pages are whole items or table rows, never a word broken at a line's end). `forms`: the
-    document's word counts (`word_forms`), which tell a broken word from a compound (`line_end_hyphen`)."""
+    document's word counts (`word_forms`), which tell a broken word from a compound (`line_end_hyphen`).
+
+    `rows`: lines that are rows of a table (`docling_input.DoclingHints.rows`: line index -> (table, cells)). The rows
+    of one table that follow one another are one paragraph of their own, printed as a Markdown table: one line per
+    row, cells between bars, and the rule line "| --- |" under the paragraph's first row."""
     if not lines:
         return []
+    rows = rows or {}
     widths = [ln.x1 - ln.x0 for ln in lines if ln.text.strip()]
     full = statistics.median(widths) if widths else 0.0
     paras: list[Paragraph] = []
@@ -116,6 +129,21 @@ def reflow_paragraphs(lines: list[Any], hyphens: bool = True,
     for ln in lines:
         text = ln.text.strip()
         if not text:
+            continue
+        row = rows.get(ln.i)
+        if row is not None or (prev is not None and prev.i in rows):
+            from section_anything.docling_input import table_row_text
+
+            before = rows.get(prev.i) if prev is not None else None
+            if cur is not None and row is not None and before is not None and before[0] == row[0]:
+                cur.lines.append(ln)
+                cur.offsets.append(len(cur.text) + 1)
+                cur.text = f"{cur.text}\n{table_row_text(row[1])}"
+            else:  # a table starts or ends here: a paragraph of its own
+                if cur is not None:
+                    paras.append(cur)
+                cur = _table_start(ln, row[1]) if row is not None else Paragraph(text, [ln], [0])
+            prev = ln
             continue
         if cur is not None and prev is not None:
             gap = prev.y0 - ln.y1  # PDF space: y grows upwards
@@ -179,6 +207,9 @@ def section_parts(ext: Any, sections: list[dict], furniture: set[int] | None = N
     out: list[tuple[list[Any], list[Paragraph]]] = []
     # A Docling document without pages: no line-end hyphen is undone (each line is a whole item or table row).
     on: dict[str, Any] = {"forms": word_forms(ext)} if has_pages(ext) else {"hyphens": False}
+    hints = getattr(ext, "_derived", {}).get("docling")
+    if hints is not None and hints.rows:  # a Docling document's tables, printed as Markdown tables
+        on["rows"] = hints.rows
     for k, sec in enumerate(sections):
         end = starts[k + 1] if k + 1 < len(starts) else len(lines)
         seg = [ln for ln in lines[sec["first_line"]:end] if ln.i not in furniture]

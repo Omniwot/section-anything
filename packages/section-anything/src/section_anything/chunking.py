@@ -33,6 +33,9 @@ if TYPE_CHECKING:
     from section_anything.references import Reference
 
 PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n+")
+# A paragraph that is a Markdown table (as the text exports print a Docling document's tables): rows between bars,
+# one per line, the second a rule line ("| --- | --- |"). Over the size cap, it is cut between rows.
+MARKDOWN_TABLE = re.compile(r"\A\|[^\n]*\|\n\|(?: ?:?-{3,}:? ?\|)+(?:\n\|[^\n]*\|)*\Z")
 SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+(?=\S)")
 Length = Callable[[str], int]
 
@@ -797,7 +800,8 @@ def _kind(marker: str, before: str | None = None) -> str:
 def _units(text: str, budget: int, length: Length) -> list[tuple[str, str]]:
     """The text as (unit, separator before it) pairs, each unit within `budget`: paragraphs
     (joined by a blank line); a paragraph over the budget as sentences, a sentence over the
-    budget cut (joined by a space)."""
+    budget cut (joined by a space). A Markdown table over the budget (`MARKDOWN_TABLE`) goes by
+    rows instead of sentences (joined by a line break)."""
     units: list[tuple[str, str]] = []
     for para in PARAGRAPH_BREAK.split(text):
         para = para.strip()
@@ -807,6 +811,12 @@ def _units(text: str, budget: int, length: Length) -> list[tuple[str, str]]:
             units.append((para, "\n\n"))
             continue
         sep = "\n\n"
+        if MARKDOWN_TABLE.match(para):  # a table over the cap: between its rows, a row over the cap cut
+            for row in para.split("\n"):
+                for n, part in enumerate(_cut(row, budget, length)):
+                    units.append((part, sep if n == 0 else " "))
+                sep = "\n"
+            continue
         for sent in SENTENCE_BREAK.split(para):
             for part in _cut(sent, budget, length):
                 units.append((part, sep))

@@ -155,7 +155,7 @@ def test_nested_lists_keep_every_item_once_and_in_order():
                                    "A hat with a brim.", "Two water bottles.", "Lock the door behind you."])
 
 
-def test_a_table_is_one_paragraph_of_its_rows_in_its_section():
+def test_a_table_is_one_paragraph_of_its_rows_in_its_section_printed_as_a_markdown_table():
     b = Builder()
     b.heading("Opening hours", 1)
     b.para("The hours change in winter.")
@@ -165,9 +165,11 @@ def test_a_table_is_one_paragraph_of_its_rows_in_its_section():
     tree = section_anything.section(b.d)
     assert outline(tree) == [(1, "Opening hours", False), (1, "Prices", False)]
     assert tree.section_bodies()[0] == ["The hours change in winter.",
-                                        "Day Opens Closes Monday 9 17 Saturday 10 14"]
-    no_text_lost_or_doubled(tree, ["The hours change in winter.", "Day Opens Closes", "Monday 9 17",
-                                   "Saturday 10 14", "Entry is free on the first day of each month."])
+                                        "| Day | Opens | Closes |\n| --- | --- | --- |\n| Monday | 9 | 17 |\n"
+                                        "| Saturday | 10 | 14 |"]
+    no_text_lost_or_doubled(tree, ["The hours change in winter.", "| Day | Opens | Closes |", "| Monday | 9 | 17 |",
+                                   "| Saturday | 10 | 14 |", "Entry is free on the first day of each month."])
+    assert "Day Opens Closes\nMonday 9 17\nSaturday 10 14" in tree.text  # the document text is as before
 
 
 LEAD = ("An opening paragraph before the only heading, about the shed, the garden and the path between them, "

@@ -399,7 +399,8 @@ section-anything scanned.json                        # the Docling document itse
   and sections; a heading named Contents is left out only when at least half the lines under it
   equal later headings, so other contents lists keep their heading as a section; bold paragraphs
   without heading styles are not headings; Word footnotes, endnotes and comments are left out; a
-  table or a code block is one paragraph. [Known limits](https://github.com/Omniwot/section-anything/blob/main/docs/LIMITS.md)
+  code block is one paragraph, and a table is a Markdown table (one paragraph of words when it has one row or one
+  column). [Known limits](https://github.com/Omniwot/section-anything/blob/main/docs/LIMITS.md)
   lists every known gap. Tested with Docling
   2.158 in `free` mode on 24 made-up files of these formats, on 612 README files and on 61 real web
   pages and 39 real Word files not used while building: in those real files, 0 of 61 and 0 of 39
@@ -827,8 +828,8 @@ for chunk in HybridChunker().chunk(doc):
 - `HybridChunker` gives each chunk `meta.headings`: the document title, then the section's
   `heading_path`. Its default tokenizer downloads a Hugging Face model; pass `tokenizer=` to use
   another.
-- The body text is what `to_markdown(body=True)` prints. Tables, figures and lists come through as
-  plain paragraphs.
+- The body text is what `to_markdown(body=True)` prints. Figures and lists come through as plain
+  paragraphs; tables too, except in a Docling document, where they are Markdown tables.
 
 ## MCP server
 
