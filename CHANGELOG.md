@@ -22,7 +22,9 @@ sections found for any document, are as in 0.1.26.
   labels as hints (`docling=`), whose lines are the PDF's own.
 - **A chunk does not cut such a table inside a row.** A table that fits under `max_chars` stays whole in one chunk,
   as any paragraph does; a longer one is cut between rows (a row longer than the cap is cut as before). The first
-  row is not repeated in the later pieces.
+  row is not repeated in the later pieces. `chunk_sections` does the same with any paragraph of its input that is a
+  Markdown table (a header row, a rule line, then rows, each between bars); before, such a paragraph was cut at
+  sentence ends.
 
 ### Fixed
 
@@ -32,8 +34,8 @@ sections found for any document, are as in 0.1.26.
   box lies inside the page's top or bottom band. The sections are found as before.
 
 Tested on made-up Docling JSON only (no Docling run): 10 new tests, 7 updated tests whose expected text changed
-from words to Markdown tables. On 110 development PDFs read without Docling, every output is byte for byte as in
-0.1.26.
+from words to Markdown tables. On 110 development PDFs read without Docling, the sections, warnings, `tree.text`,
+both Markdown exports, the section bodies and the default chunks are identical to 0.1.26.
 
 ## 0.1.26 (2026-12-22)
 
