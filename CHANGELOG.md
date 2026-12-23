@@ -3,6 +3,16 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Docs
+
+- Known limits, both READMEs and the Stability page now say that `quick`, `standard`, and `auto` when it calls
+  `quick`, can give different sections from run to run for the same request, which the library does not remove,
+  and that `free` gives the same sections every time for the same file and version. Measured in December 2026 on
+  Claude Haiku 5.5 only: one document, the same `quick` request sent 10 times, gave 16 to 37 sections. The
+  READMEs no longer say such results vary "slightly".
+
 ## 0.1.26 (2026-12-22)
 
 Two small public names for the loader packages. Every output is as in 0.1.25.

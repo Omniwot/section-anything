@@ -71,7 +71,25 @@ These grow with the square of a count. At the default page limit (500) each stay
 
 ## The model modes: `quick`, `standard`, `auto` and `local`
 
-- **Text goes to the provider** you configure, and results vary slightly between runs.
+- **Text goes to the provider** you configure.
+- **The same request can give different sections from run to run.** `quick`, `standard`, and `auto` when it sends
+  a document to `quick`, depend on a model's answer, and a model can answer the same request differently from one send to the next.
+  This is how such models normally work, and the library does not remove it: it sends no `temperature` setting to
+  cloud models, and Claude Haiku 5.5 does not accept one. Measured in December 2026 on Claude Haiku 5.5 only, in
+  `quick`:
+  - One document, the same request sent 10 times unchanged: 16, 17, 20, 33, 34, 35, 35, 35, 35 and 37
+    sections. In 3 of the 10 answers a group of 17 real headings was left out whole.
+  - 20 documents used in development, 6 answers each: two answers for the same document differed on about 6.2
+    section start lines on average. On 3 of the 20 all six answers were the same; on one manual the count ranged
+    from 56 to 164 sections.
+  - Asking three times and keeping a heading that at least two of the answers keep cut that difference to about
+    3.7 lines on the same 20 documents, but did not raise section F1 against their answer keys (0.855 for one
+    answer; +0.0025 with the vote, 95% interval -0.0040 to +0.0102) and cost three times as much, so the library
+    does not do it.
+
+  Other models were not measured. Differences between runs are expected: before concluding that a release changed
+  a document's sections, compare several runs of each. `free` calls no model and gives the same sections every time
+  for the same file, release and installed packages; use it when a repeatable result is needed.
 - **Not run with a real model on recent releases.** From 0.1.19 on, the releases changed `free` and ran only
   `free` (and stand-in models in the unit tests); `quick`, `standard` and `auto` also change where they use
   `free`'s result (`keep_strong`, `auto`'s choice).
