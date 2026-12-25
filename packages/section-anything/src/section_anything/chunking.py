@@ -99,7 +99,7 @@ class Chunk:
     cover, or None when the sections carry no pages. `referenced` is empty unless the chunks were
     made with `expand_references`: then it holds the sections the chunk's text refers to.
     `lead_in` is empty unless the chunks were made with `lead_in=True` (off by default) and the
-    chunk's own text (after any repeated overlap) starts, outside a Markdown table, with an item
+    chunk's own text (after any repeated overlap) starts with an item
     of a list, or inside one (a later sentence or paragraph of the item, or its words printed after
     a marker that stands alone on the line before), whose introducing line is in an earlier chunk
     of the same section (not of a merged neighbour): then it holds that line (its last sentence, at
@@ -196,9 +196,9 @@ def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min
     see `Chunk.lead_in`. The lead-in is not counted in `max_chars`, and the chunk's own `text` does
     not change (with `prefix`, `text` is `prefixed_text`, lead-in included). With `overlap_chars`,
     the chunk's own first paragraph decides, after the repeated tail, so the lead-in can stand above
-    a repeated piece of the previous item. A chunk whose own text starts inside a Markdown table gets no
-    lead-in: neither its rows nor a list inside a cell are read as list items. With the default
-    `lead_in=False`, `lead_in` is "" on every chunk and `prefixed_text` is the heading path and the text alone.
+    a repeated piece of the previous item. In a Markdown table, neither the rows nor a list inside a cell are
+    read as list items. With the default `lead_in=False`, `lead_in` is "" on every chunk and `prefixed_text`
+    is the heading path and the text alone.
 
     The sections' `text` carries no positions, so `text_page_start`, `text_page_end`, `start` and
     `end` are None on these chunks; `SectionTree.chunks` sets them from the PDF's lines.
@@ -445,8 +445,8 @@ def _chunk(secs: list[dict[str, Any]], bodies: list[str], *, max_chars: int, min
                 if first is None:  # none of its text is on a line (a heading whose section has no line of its own)
                     first, last = page_start, page_end
                 chunk.text_page_start, chunk.text_page_end = first, last
-            if lead_in and n and not in_table:  # neither rows nor a list inside a cell are read as list items
-                chunk.lead_in = _lead_in(text, at, max(b for b in bounds if b <= at), piece[:shown])
+            if lead_in and n:
+                chunk.lead_in = _lead_in(text, at, max(b for b in bounds if b <= at), piece[:shown], in_table)
             if mine:
                 words = None
                 if len(pieces) > 1:  # a reference can stand in two cells of a table ("see Section" | "3")
@@ -617,7 +617,7 @@ def _pack(text: str, max_chars: int, overlap: int, length: Length) -> list[tuple
     return pieces
 
 
-def _lead_in(text: str, at: int, lo: int, shown: str) -> str:
+def _lead_in(text: str, at: int, lo: int, shown: str, in_table: bool = False) -> str:
     """The line that introduces the list in which `text[at:]` starts with an item, or inside one (a
     later sentence or paragraph of the item, or its words printed after a marker that stands alone
     on the line before): the nearest lead-in on the lines before, past list items only, no further
@@ -631,7 +631,8 @@ def _lead_in(text: str, at: int, lo: int, shown: str) -> str:
     with no lead-in ("(d) Effect. (1) ..."), when the lead-in holds an item of its own list (text
     run together), or when `shown` (the repeated tail at the chunk's start) holds it. A lead-in
     that opens an item of the chunk's item's kind belongs to that sibling's own sub-list and is
-    passed over; one at the end of such an item ("... Disadvantages include:") is not."""
+    passed over; one at the end of such an item ("... Disadvantages include:") is not. With `in_table`,
+    `text[at:]` starts inside a Markdown table: a marker there is a cell's text, not an item's."""
     if at <= lo:
         return ""
     start = at
@@ -640,7 +641,7 @@ def _lead_in(text: str, at: int, lo: int, shown: str) -> str:
         if start < 0:
             start = lo
             break
-    first = ITEM_START.match(text, at)
+    first = None if in_table else ITEM_START.match(text, at)
     if first is None:
         at = _item_before(text, at, start)
         first = ITEM_START.match(text, at) if at > lo else None

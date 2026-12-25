@@ -334,9 +334,19 @@ LONG = "wash the bowl and dry it with a clean cloth before the next loaf goes in
     [["No", "Remark"], ["7", f"Do this in order: (a) {LONG} (b) {LONG} (c) {LONG}"], ["(d)", "rinse"], ["(e)", LONG]],
 ], ids=["a list in another row's cell", "a list in one cell"])
 @pytest.mark.parametrize("overlap", [0, 30])
-def test_a_chunk_that_starts_inside_a_table_gets_no_lead_in(rows, overlap):
+def test_a_list_inside_a_cell_is_not_read_as_list_items(rows, overlap):
     chunks = section_of("Do the jobs as follows:", rows).chunks(max_chars=130, min_chars=0, lead_in=True, overlap_chars=overlap)
     assert any("(b)" in c.text and "(a)" not in c.text for c in chunks) and not any(c.lead_in for c in chunks)
+
+
+def test_a_table_that_is_the_content_of_a_list_item_keeps_the_line_that_introduces_the_list():
+    """The item's marker stands alone on its line. A chunk that starts in the table, at its first row or at a later one, is inside the item."""
+    tree, starts = section_of("Count the readings before noon:", "(a)", STATIONS[:12], "(b)", NOON), set()
+    for cap in range(80, 200, 10):
+        inside = [c for c in tree.chunks(max_chars=cap, min_chars=0, lead_in=True) if c.text.startswith("|")]
+        assert len(inside) > 1 and all(c.lead_in == "Count the readings before noon:" for c in inside)
+        starts |= {c.text.split("\n")[0] for c in inside}
+    assert markdown(STATIONS)[0] in starts and len(starts) > 5
 
 
 def test_list_items_beside_a_table_keep_their_lead_in():
