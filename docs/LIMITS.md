@@ -141,18 +141,20 @@ These grow with the square of a count. At the default page limit (500) each stay
     that it is one, in one of two ways. (1) The middle of the table lies in the margin (the outer 14% of the page's
     height, at the head or the foot), and each row, bare figures and page numbers aside, stands in that margin on
     three or more pages with the same words, whatever its numbers. (2) The table is the first or the last text on its
-    page, in that margin, and each row stands there on three or more pages with the same numbers or with one that goes
-    up with the pages, or holds just the words of a heading, such as the current chapter's name. When the only number
-    that goes up is the page's own, counted from the first page of the file, such a table can stand further in, its
-    middle up to a sixth of the page's longer side from the edge. A table of bare figures is one only when a figure
-    goes up like that. A table that lies wholly in the top or bottom 6% of its page is left out in any case.
+    page, other page furniture aside, in that margin, and each row stands there on three or more pages with the same
+    numbers or with one that goes up with the pages, or holds just the words of a heading, such as the current
+    chapter's name. When the only number that goes up is the page's own, counted from the first page of the file, such
+    a table can stand further in, its middle up to a sixth of the page's longer side from the edge. A table of bare
+    figures is one only when a figure goes up like that. A table that lies wholly in the top or bottom 6% of its page
+    is left out in any case.
   - Any other running head or foot set as a table stays in the text of every page, as a table: one further in without
     the page's own number, or one with a row whose words change in another way (a page number in Roman numerals beside
     a word, the name of a chapter of one page, a chapter's name with the page number beside it in chapters of one or
     two pages).
   - A small table of data in that margin of three or more pages, with the same words and other numbers on each, can be
-    taken for a running head. A running head or a page number that Docling puts inside a larger table is printed with
-    that table.
+    taken for a running head; so can one a little further in, right under or over other page furniture, that holds the
+    page's own number and is otherwise the same on three or more pages. A running head or a page number that Docling
+    puts inside a larger table is printed with that table.
   - Chunks: a table longer than the `max_chars` of `chunks()`, less `overlap_chars`, is cut between its rows, and the
     later chunks do not repeat the header row. A row over that limit is cut at the end of a sentence, and a sentence
     over it at the end of a cell or at a space (anywhere, as a last resort). When the header row and the rule line do
