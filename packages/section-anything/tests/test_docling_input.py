@@ -377,6 +377,60 @@ def test_round_trip_through_our_own_docling_export(paper_pdf):
     assert headings(again) == headings(tree)
 
 
+# -- Dashes at the end of an item or a row ---------------------------------------------------------
+# A line that ends in "--" can be a command option broken after its dashes ("--" / "port"), which a PDF's own lines show
+# by their places on the page. A Docling line is a whole item or a whole table row and has no such places.
+
+SETTINGS = [["Setting", "Meaning", "Default"], ["host", "name to answer to", "--"], ["port", "number to listen on", "--"],
+            ["timeout", "seconds to wait", "30"], ["logfile", "where the log goes", "--"],
+            ["verbose", "print each request", "no"]]
+SETTINGS_TEXT = ("Setting Meaning Default host name to answer to -- port number to listen on -- timeout seconds to wait 30 "
+                 "logfile where the log goes -- verbose print each request no")
+
+
+def settings_doc() -> dict[str, Any]:
+    """A guide whose text prints the options --port, --timeout and --verbose, and a table of settings with the same
+    names, "--" standing for "no default"."""
+    return with_table(docling_json([
+        at("section_header", "1 Running the server", 0.10, 0.12, level=1),
+        at("text", "Start it with server --port 8080 --timeout 30 when both values are fixed. The switch --verbose prints "
+                   "each request.", 0.14, 0.18),
+        at("section_header", "2 Settings file", 0.22, 0.24, level=1),
+        at("text", "Each setting has a line of its own. Two dashes mean that there is no default.", 0.26, 0.29),
+    ]), SETTINGS, 0.32, 0.45)
+
+
+def test_a_table_row_that_ends_in_dashes_is_not_joined_to_the_next_row():
+    tree = section_anything.section(settings_doc(), "free")
+    assert headings(tree) == [(1, "1 Running the server"), (1, "2 Settings file")]
+    assert tree.section_bodies()[-1] == ["Each setting has a line of its own. Two dashes mean that there is no default.",
+                                         SETTINGS_TEXT]
+    assert SETTINGS_TEXT in tree.to_markdown(body=True)
+    assert SETTINGS_TEXT in chunk_text(tree)
+    assert SETTINGS_TEXT in [e["text"] for e in tree.to_unstructured_elements()]
+
+
+def test_a_table_row_that_ends_in_dashes_is_not_joined_in_the_docling_export():
+    pytest.importorskip("docling_core")
+    doc = section_anything.section(settings_doc(), "free").to_docling_document()
+    assert SETTINGS_TEXT in [t.text for t in doc.texts]
+
+
+def test_an_item_that_ends_in_dashes_is_not_joined_to_the_next_item():
+    """Items one under another, and a paragraph that Docling stores as one item on two pages."""
+    doc = docling_json([
+        at("section_header", "1 Settings", 0.10, 0.12, level=1),
+        at("text", "Start it with server --port 8080 --timeout 30 when both values are fixed, in this order", 0.14, 0.155),
+        at("list_item", "host --", 0.16, 0.175), at("list_item", "port --", 0.18, 0.195),
+        at("list_item", "timeout 30", 0.20, 0.215),
+    ], pages=2)
+    assert "host -- port -- timeout 30" in section_anything.section(doc, "free").to_markdown(body=True)
+    split = doc["texts"][-1]
+    split["text"] = split["orig"] = "To leave a port free omit -- port and go on"
+    split["prov"] = [{**split["prov"][0], "charspan": [0, 28]}, {**split["prov"][0], "page_no": 2, "charspan": [29, 43]}]
+    assert "omit -- port and go on" in section_anything.section(doc, "free").to_markdown(body=True)
+
+
 # -- Hints for a PDF's own lines -----------------------------------------------------------------
 
 

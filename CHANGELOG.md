@@ -3,6 +3,43 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+Two kinds of line end in section text: a long command option broken at the end of a line, and a word broken after a
+glyph that the PDF gives no character for. The sections found for a document are the same as in 0.1.26.
+
+### Fixed
+
+- **A long command option broken at the end of a line is joined.** In section text, the Markdown body and the chunks:
+  - Broken inside its name ("--max-wait-" / "ms"), an option is joined as the document prints it within its lines:
+    whole ("--max-wait-ms", where 0.1.26 gave "--max-waitms"), or without that hyphen when the document prints that
+    form more often. When it prints neither, the join is as in 0.1.26.
+  - Broken right after its dashes ("--" / "keep-going"), an option is joined ("--keep-going", where 0.1.26 gave
+    "-- keep-going") only when the page and the text both show that it is one: the next line is printed right under the
+    line that ends in "--"; that line had no room left for the first part of the name; and the document prints the
+    option whole within its lines, far more often than chance would put the same word after a dash.
+  - In every other case a "--" at the end of a line keeps the space after it, as in 0.1.26: a dash between words, an
+    empty cell of a table, a comment mark, the end of a command's options. So does an option that the document never
+    prints whole, and one broken in a narrow table cell, at the foot of a column or at the end of a page. A table row
+    or an item of a Docling document is never joined to the next one this way.
+- **A word broken after a glyph without a character is joined.** Some PDFs give a ligature no character; it comes out
+  as a code such as "(cid:14)". Since 0.1.25 a word broken right after one kept its hyphen, with a space
+  ("e(cid:14)- ciently"). Now it is joined as any other broken word ("e(cid:14)ciently"), and as with any other word
+  the hyphen stays when the document prints the compound whole within its lines ("o(cid:11)-peak"). A word broken
+  right before such a glyph ("of-" / "(cid:12)cer"), and one whose first letters are the glyph ("(cid:12)-" / "nally"),
+  still keep the hyphen and the space.
+- **Very long paragraphs are put together faster.** The time to join the lines of one paragraph grew with the square of
+  their number, which shows when thousands of lines follow one another without a break (a long table from Docling). It
+  now grows with their number. The text is the same.
+
+### Loader packages
+
+- `lightrag-section-anything` builds its blocks with the library's line joining, but without the document's word counts
+  and the places of its lines. So its blocks get the change for a word broken after a "(cid:N)" code, with the hyphen
+  always dropped before a lower-case letter, as in any other word there ("o(cid:11)-" / "peak" gives "o(cid:11)peak"),
+  and they do not get the change for command options. The other loader packages take the library's section text and get
+  both.
+
 ## 0.1.26 (2026-12-22)
 
 Two small public names for the loader packages. Every output is as in 0.1.25.
