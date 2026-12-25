@@ -317,8 +317,8 @@ def test_on_a_page_of_short_lines_the_longest_one_is_not_a_full_line(rows, want)
 
 def test_in_a_document_of_mostly_short_lines_a_row_of_settings_is_still_a_short_one():
     names = [f"{color} {flower}" for color in ("red", "white", "yellow", "blue") for flower in ("rose", "tulip", "aster")] * 9
-    assert _own_page(["place of the log = --", "timeout of the call = 30"], [*FILLER[:12], *BEFORE[-3:], *names]) == \
-        "place of the log = -- timeout of the call = 30"
+    rows = ["place of the log = --", "timeout of the call = 30", "number of the gate = 80"]
+    assert _own_page(rows, [*FILLER[:12], *BEFORE[-3:], *names]) == " ".join(rows)
 
 
 def test_the_margin_is_that_of_the_pages_as_wide():
@@ -502,7 +502,8 @@ def test_marks_made_of_dashes_are_not_joined_to_the_next_line():
 
 
 def test_only_a_line_under_the_dashes_can_go_on_with_the_option():
-    text = [("Pass --keep-going to see every step;", 72, 700), ("for no steps leave out the option --", 72, 688)]
+    text = [("The tool prints one line for each bed.", 72, 724), ("The path runs to the gate by the pond.", 72, 712),
+            ("Pass --keep-going to see every step;", 72, 700), ("for no steps leave out the option --", 72, 688)]
 
     def joined(x: float, y: float, page: int = 1) -> bool:
         ext = _ext([*text, ("keep-going and start again", x, y)])
