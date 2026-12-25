@@ -28,6 +28,10 @@ glyph that the PDF gives no character for. The sections found for a document are
   the hyphen stays when the document prints the compound whole within its lines ("o(cid:11)-peak"). A word broken
   right before such a glyph ("of-" / "(cid:12)cer"), and one whose first letters are the glyph ("(cid:12)-" / "nally"),
   still keep the hyphen and the space.
+- On 150 development PDFs (45,766 pages) the sections are the same in all 150, and 123 line ends are joined in another
+  way than in 0.1.26: 94 after the dashes of an option, 22 inside an option's name and 7 after a glyph's code. Each was
+  read by hand, and all are right now. Known gap: when a document prints an option and sets no other "--" apart, a dash
+  at the end of a full line is still joined if the next word happens to be that option's name.
 - **Very long paragraphs are put together faster.** The time to join the lines of one paragraph grew with the square of
   their number, which shows when thousands of lines follow one another without a break (a long table from Docling). It
   now grows with their number. The text is the same.
