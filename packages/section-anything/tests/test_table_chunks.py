@@ -348,13 +348,18 @@ def test_a_note_finds_its_marker_in_a_header_row_that_repeats_on_every_page():
     assert len(markers) == 3 and all(c.start <= at < c.end for c, at in zip(on, markers, strict=True)) and len(chunks) > 5
 
 
-def test_a_number_in_a_row_of_numbers_is_no_marker():
-    """The 7 at the end of a row is a value: the note goes where Docling put it, after the table."""
-    b = Paged()
+@pytest.mark.parametrize("row", [["1990", "7"], ["Rye", "7"], ["Page 7", "of 9"]], ids=" ".join)
+def test_a_number_in_a_row_that_came_back_is_no_marker(row):
+    """Such a row stands at one height on three pages in a row, or is numbers alone. The 7 in it is a value: the note goes where
+    Docling put it, after the table."""
+    b = Paged(3)
     b.on(1, 0.10, 0.13).heading("Counts", 1)
-    b.on(1, 0.20, 0.60).table([["Year", "Jars"], ["1990", "7"], *([str(1991 + k), str(30 + k)] for k in range(30))])
-    b.on(1, 0.80, 0.82).text("footnote", "7 Bought second hand in spring.")
-    chunks = section_anything.section(b.d, separate_footnotes=True).chunks(max_chars=200, min_chars=0)
+    for page in (1, 2, 3):
+        b.on(page, 0.20, 0.60).table([["Loaf", "Jars"], row, *([f"{NAMES[k % 5]} {'one two three'.split()[page - 1]}", "a dozen"] for k in range(30))])
+    b.on(3, 0.80, 0.82).text("footnote", "7 Bought second hand in spring.")
+    tree = section_anything.section(b.d, separate_footnotes=True)
+    chunks = tree.chunks(max_chars=200, min_chars=0)
+    assert f"| {' | '.join(row)} |" in chunks[0].text
     assert [bool(c.footnotes) for c in chunks] == [False] * (len(chunks) - 1) + [True] and chunks[-1].footnotes[0]["found_by"] == "position"
 
 

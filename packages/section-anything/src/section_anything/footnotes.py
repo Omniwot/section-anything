@@ -172,8 +172,8 @@ def separate(ext: Any, resolved: list[dict], furniture: set[int], text_furniture
     """Set the Docling notes of `ext` apart from the text of the `resolved` sections (see the module).
 
     `furniture` is the set the sections were found without (`structure.furniture_of`): it says which
-    notes the furniture rules drop, and a note's marker is looked for in the lines it keeps, and in the table rows
-    that come back in the text, rows of numbers alone aside (a number there is a value, not a marker).
+    notes the furniture rules drop, and a note's marker is looked for in the lines it keeps. In a table row that
+    it drops and the text keeps, only a marker set as one counts ("Loaf1", "(3)"): any other number is a value.
     `text_furniture` is the set the text leaves out (`structure.text_furniture_of`, a part of
     `furniture`; the same set when not given): the offsets are places in that text, the section
     bodies without `text_furniture` and without the note lines."""
@@ -214,13 +214,13 @@ def separate(ext: Any, resolved: list[dict], furniture: set[int], text_furniture
     placing = places(parts)
     in_text = placing if same else places(text_parts)
     where = {i: in_text.get(i, place) for i, place in placing.items()}  # the placing lines, at their place in the text
-    rows = {i: in_text[i] for i in (hints.rows if hints is not None else ()) if i in in_text}  # also those the furniture rules drop
-    where.update((i, place) for i, place in rows.items() if not PAGE_NUMBER.fullmatch(re.sub(r"\d+", "#", lines[i].text.lower())))
+    rows = {i: in_text[i] for i in (hints.rows if hints is not None else ()) if i in in_text and i not in placing}
+    where |= rows  # table rows that the furniture rules drop and the text keeps
     heads: dict[int, int] = {}  # heading line -> its section
     for k, (head, _paras) in enumerate(parts):
         for ln in head:
             heads.setdefault(ln.i, k)
-    ends = {i: after(place, len(lines[i].text.strip())) for i, place in {**where, **rows}.items()}
+    ends = {i: after(place, len(lines[i].text.strip())) for i, place in where.items()}
     page_lines: dict[int, list[int]] = {}
     for ln in lines:
         if ln.i in where or ln.i in heads:
@@ -240,7 +240,7 @@ def separate(ext: Any, resolved: list[dict], furniture: set[int], text_furniture
 
     def by_marker(marker: Marker, page: int) -> tuple[int, int] | None:
         for p in (page, page - 1):
-            found = [(s, ln, pos) for ln in page_lines.get(p, []) for pos, s in references(marker, lines[ln].text)]
+            found = [(s, ln, pos) for ln in page_lines.get(p, []) for pos, s in references(marker, lines[ln].text) if s == 2 or ln not in rows]
             if not found:
                 continue
             best = max(s for s, _ln, _pos in found)
