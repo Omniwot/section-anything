@@ -151,16 +151,25 @@ These grow with the square of a count. At the default page limit (500) each stay
     the page's own number, or one with a row whose words change in another way (a page number in Roman numerals beside
     a word, the name of a chapter of one page, a chapter's name with the page number beside it in chapters of one or
     two pages).
-  - A small table of data in that margin of three or more pages, with the same words and other numbers on each, can be
-    taken for a running head; so can one a little further in, right under or over other page furniture, that holds the
-    page's own number and is otherwise the same on three or more pages. A running head or a page number that Docling
-    puts inside a larger table is printed with that table.
+  - So two kinds of small tables of data are left out as running heads or feet, on three or more pages. (1) One in that
+    margin with the same words on each page, whatever its numbers. (2) One that is the first or the last text on its page
+    and the same on each page but for one number that goes up with the pages, such as a record on each page with its
+    running number. In that margin it can be any such number. When it is the page's own, its place in the file, the table is
+    left out further in too, with nothing else at the page's edge: its middle can lie up to a sixth of the page's longer side
+    from the edge. That is 17% of the page's height on an upright page, 22% on a 4:3 slide, 24% on an A4 landscape page,
+    30% on a 16:9 slide and 50% on a page three times as wide as it is high. As only the middle counts, a tall table of
+    this kind can reach past the middle of a wide slide.
+  - A table of kind (2) is the first or the last text on its page also when lines stand before or after it that the rules
+    for page furniture know by their words or numbers (a line that only its place in the outer 6% leaves out counts as
+    text). The rows of another table are such lines when they are bare figures or the same on every page: that table
+    can be printed while one of kind (2) right under it, or over it at the foot of the page, is left out.
+  - A running head or a page number that Docling puts inside a larger table is printed with that table.
   - Chunks: a table longer than the `max_chars` of `chunks()`, less `overlap_chars`, is cut between its rows, and the
     later chunks do not repeat the header row. A row over that limit is cut at the end of a sentence, and a sentence
     over it at the end of a cell or at a space (anywhere, as a last resort). When the header row and the rule line do
-    not fit in one chunk, the rule line is left out. With `lead_in=True`, rows are not read as list items: a chunk
-    that starts at a row "(b)" does not get the line that introduces the rows, and the last cell of a table introduces
-    no list after it.
+    not fit in one chunk, the rule line is left out. With `lead_in=True`, a chunk that starts inside a table gets no
+    lead-in, whether it starts at a row "(b)" or at a "(b)" in a cell that holds a list, and the last cell of a table
+    introduces no list after it.
   - Without pages, a cell whose block in the JSON holds a picture, a heading or another table is read from that block:
     words that stand only in the cell's own text are lost.
   - `tree.text`, `to_dict(text=True)` and a saved extraction hold the words of a table, a line for each row, so

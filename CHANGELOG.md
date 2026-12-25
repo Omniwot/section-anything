@@ -32,8 +32,10 @@ sections found for any document, are as in 0.1.26.
   cut: at the end of a sentence, as running text is, and a sentence over the limit at the end of a cell or at a space
   (anywhere, as a last resort), without the empty cells at the cut. The header row is not repeated in the later chunks.
   With `overlap_chars`, the repeated tail starts at the start of a row, unless that row is itself cut. `Chunk.start` and
-  `Chunk.end` give the place of the chunk's cells in `tree.text`, which has no bars. With `lead_in=True`, a table's rows
-  are not read as list items: a chunk that starts at a row "(b)" no longer gets the line that introduces the rows.
+  `Chunk.end` give the place of the chunk's cells in `tree.text`, which has no bars. With `lead_in=True`, a chunk that
+  starts inside a table gets no lead-in, as neither the rows nor a list inside a cell are read as list items: one that
+  starts at a row "(b)" no longer gets the line that introduces the rows, nor one at a "(b)" in a cell the words before
+  its "(a)".
   `chunk_sections` cuts a Markdown table in its input in the same way (a header row, a rule line, then rows, each between
   bars; a paragraph of its own, or under one line of text); before, such a paragraph was cut at sentence ends.
 
@@ -43,10 +45,14 @@ sections found for any document, are as in 0.1.26.
   numbers alone ("2024 2025"), and a header row that repeats from page to page, were left out of the text exports while
   the rest of the table stayed. A table that is printed as a Markdown table is now left out as a whole or not at all:
   when it is a running head or foot itself, set as a table (the [known limits](docs/LIMITS.md#docling-input) say how one is
-  known), or, as before, when it lies wholly in the top or bottom 6% of its page. Every table that stays words, for
-  whatever reason, still loses its rows of numbers alone on a page. The sections are found as before. With
-  `separate_footnotes=True`, a note whose marker stands in a row that came back ("*", "(3)", or a number set at a
-  word, "Loaf1") goes with that row.
+  known), or, as before, when it lies wholly in the top or bottom 6% of its page. Two kinds of small tables of data are
+  still left out with the running heads, on three pages or more: one in the outer 14% of the page with the same words on
+  each page, whatever its numbers, and one that is the first or last text on its page and the same on each but for the
+  page's own number (one record on each page, say). The middle of the second kind can lie up to a sixth of the page's
+  longer side from the edge: 17% of the height on an upright page, 24% on an A4 landscape page, 30% on a 16:9 slide.
+  Every table that stays words, for whatever reason, still loses its rows of numbers alone on a page. The sections are
+  found as before. With `separate_footnotes=True`, a note whose marker stands in a row that came back ("*", "(3)", or a
+  number set at a word, "Loaf1") goes with that row when no other line of the page has the marker.
 
 Checked on made-up Docling JSON (the new tests, and random tables by the thousand) and on 1,464 saved Docling
 conversions that were at hand while building, so not held out: 140 runs on 70 PDFs (two Docling settings), 612 README
@@ -59,8 +65,9 @@ warnings, the possible misses and the references are the same as in 0.1.26 in al
 of the 1,289 that have no such table. In the others the Markdown with bodies is 1.01 to 1.06 times as long, by kind of
 document. The tables themselves are 1.3 times as long as their words at the median and at most 6.4 times, 86 of them more
 than twice: a cell adds two characters, an empty one three, a row two and the rule line six for each column, so tables of
-single digits, or with few cells filled, grow most. On 110 development PDFs read without Docling, the sections, the
-warnings, `tree.text`, both Markdown exports, the section bodies and the default chunks are identical to 0.1.26.
+single digits, or with few cells filled, grow most. 110 development PDFs were read without Docling, each with the code of
+this entry: the sections, the warnings, `tree.text`, both Markdown exports, the section bodies and the default chunks are
+identical to 0.1.26 in all 110.
 
 ## 0.1.26 (2026-12-22)
 
