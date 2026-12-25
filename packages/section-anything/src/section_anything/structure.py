@@ -1206,24 +1206,76 @@ def text_furniture_of(ext: Extraction) -> set[int]:
     picture elsewhere on the page is in the text as before. A picture's caption is not text inside the picture,
     also when Docling stores it under the picture: it comes back like any paragraph.
 
-    The rows of a table that the exports print as a Markdown table (`DoclingHints.rows`) are left out only when
-    their whole box lies inside the band: a row of numbers alone ("2024 2025") or a header row repeated on the next
-    pages is a row of the table, not a page number or a running head, since Docling labels it a table."""
+    A table that the exports print as a Markdown table (`DoclingHints.rows`) is left out as a whole or not at all
+    (`_table_furniture`): a row of numbers alone ("2024 2025") or a header row repeated on the next pages is a row of
+    its table, not a page number or a running head."""
     hints = ext._derived.get("docling")
     if hints is None or not hints.lines_from_docling:
         return _cached("text_furniture", ext, lambda e: furniture_of(e) - _edge_body_lines(e))
-    # `furniture_of` minus the lines the whole-box test brings back, except those inside a picture; and minus the rows
-    # of a table printed as a Markdown table (`DoclingHints.rows`) that do not lie wholly inside the band.
-    return _cached("text_furniture", ext, lambda e: _docling_text_furniture(e, hints))
+    return _cached("docling_text", ext, lambda e: _docling_text(e, hints))[0]
 
 
-def _docling_text_furniture(ext: Extraction, hints: DoclingHints) -> set[int]:
+def table_rows_kept(ext: Extraction) -> set[int]:
+    """The rows of tables that the text keeps although the line rules leave them out (`_docling_text`): rows of numbers
+    alone, and header rows that repeat from page to page."""
+    hints = ext._derived.get("docling")
+    if hints is None or not hints.rows or hints.no_pages:
+        return set()
+    return _cached("docling_text", ext, lambda e: _docling_text(e, hints))[1]
+
+
+def _docling_text(ext: Extraction, hints: DoclingHints) -> tuple[set[int], set[int]]:
+    """For a Docling document's own lines: (`text_furniture_of`, `table_rows_kept`). The line rules leave out what
+    `furniture_of` holds minus the lines the whole-box test brings back, except those inside a picture; the rows of a
+    table printed as a Markdown table are left out only with their whole table."""
     out = furniture_of(ext) & (_furniture(ext, whole_boxes=True) | hints.in_picture)
     if not hints.rows or hints.no_pages:
-        return out
+        return out, set()
+    rows = {i for i in out if i in hints.rows}
+    kept = rows - _table_furniture(ext, hints, out)
+    return out - kept, kept
+
+
+def _table_furniture(ext: Extraction, hints: DoclingHints, out: set[int]) -> set[int]:
+    """The rows of the tables printed as Markdown tables that the text leaves out: all the rows of a table that is page
+    furniture, and none of any other. `out`: the lines that the line rules leave out of the text. A table is page
+    furniture when they leave out every row of it and one of these holds:
+
+    - Its box lies wholly inside the page's top or bottom band, or reaches into it inside a picture.
+    - It is a running head or foot set as a table. Some row of it is more than a page number, and each such row stands in
+      the same margin on `ZONE_MIN_PAGES` pages or more, its numbers masked (`_zone_key`).
+
+    A line stands in a margin when the middle of its box lies in the outer `ZONE_TOP` of the page, at the head or at the
+    foot; every row of a table has the whole table's box. So the header row of a large table that starts high on page
+    after page stands in no margin, and does not make a running head of that table's last rows on the page where it ends."""
+    tables: dict[int, list[Line]] = {}
+    for i, (table, _cells) in hints.rows.items():
+        tables.setdefault(table, []).append(ext.lines[i])
+    dropped = [rows for rows in tables.values() if all(ln.i in out for ln in rows)]
+    if not dropped:
+        return set()
     heights = {p.n: (p.origin_y, p.height) for p in ext.pages}
-    return {i for i in out if i not in hints.rows or i in hints.in_picture
-            or _in_edge_band(ext.lines[i], *heights[ext.lines[i].page], whole=True)}
+
+    def margin(ln: Line) -> str:
+        oy, h = heights[ln.page]
+        up = ((ln.y0 + ln.y1) / 2 - oy) / h if h > 0 else 0.5  # the middle of the box, from the page's foot
+        return "head" if up > 1 - ZONE_TOP else "foot" if up < ZONE_TOP else ""
+
+    pages: dict[tuple[str, str], set[int]] = {}  # (margin, a line's words with its numbers masked) -> pages
+    for ln in ext.lines:
+        if side := margin(ln):
+            pages.setdefault((side, _zone_key(ln.text)), set()).add(ln.page)
+
+    def left_out(rows: list[Line]) -> bool:
+        first = rows[0]
+        if _in_edge_band(first, *heights[first.page], whole=first.i not in hints.in_picture):
+            return True
+        side = margin(first)
+        words = [ln for ln in rows if not (_PAGE_NUMBER_ONLY.fullmatch(_DIGITS.sub("#", ln.text.lower()))
+                                           or ROMAN_FOLIO.fullmatch(ln.text))]
+        return bool(side and words) and all(len(pages[side, _zone_key(ln.text)]) >= ZONE_MIN_PAGES for ln in words)
+
+    return {ln.i for rows in dropped if left_out(rows) for ln in rows}
 
 
 def detect_toc(ext: Extraction) -> Toc:

@@ -374,7 +374,7 @@ section-anything scanned.json                        # the Docling document itse
   when they differ (its heading-hierarchy stage), and otherwise from the height of each heading's
   box. `tree.text` puts Docling's page headers first and its page footers last on each page. The
   page and character caps apply; the file-size cap and the extraction worker do not, as no PDF is
-  read.
+  read. Its tables come out as Markdown tables (see below).
   With `auto`, Docling's levels are not counted as outline evidence for its own headings, so Free's
   confidence rests on numbering, style and heading names (with pages or without).
 - **A Docling document without pages** (one that Docling made from a Word, HTML, Markdown, AsciiDoc
@@ -399,14 +399,21 @@ section-anything scanned.json                        # the Docling document itse
   and sections; a heading named Contents is left out only when at least half the lines under it
   equal later headings, so other contents lists keep their heading as a section; bold paragraphs
   without heading styles are not headings; Word footnotes, endnotes and comments are left out; a
-  code block is one paragraph, and a table is a Markdown table (one paragraph of words when it has one row or one
-  column). [Known limits](https://github.com/Omniwot/section-anything/blob/main/docs/LIMITS.md)
+  code block is one paragraph. [Known limits](https://github.com/Omniwot/section-anything/blob/main/docs/LIMITS.md)
   lists every known gap. Tested with Docling
   2.158 in `free` mode on 24 made-up files of these formats, on 612 README files and on 61 real web
   pages and 39 real Word files not used while building: in those real files, 0 of 61 and 0 of 39
   lost a Docling heading (headings named like a contents list aside) or a body word (the figures are
   in the changelog). The model modes were not run on such documents. As hints for a PDF
   (`docling=`), such a document gives no hints.
+- **Tables** of a Docling document passed as the input, with pages or without, are Markdown tables in
+  `section_bodies()`, `to_markdown(body=True)`, the chunks, the exports to Unstructured and Docling, and
+  the LangChain, LlamaIndex and Haystack loaders: a line per row, the cells between bars, a rule line
+  under the first row, which is taken as the header row. `tree.text` keeps the words alone, a line per
+  row. A table of one row or one column stays words, and so does one with a cell that holds paragraphs
+  of its own (a table used for layout) or with text in more than 50 columns. The
+  [Known limits](https://github.com/Omniwot/section-anything/blob/main/docs/LIMITS.md#docling-input)
+  say what else is and is not printed.
 - `docling=` belongs to one PDF: `section_many` and folder mode refuse it. The MCP server does not
   take Docling output yet.
 
@@ -524,6 +531,10 @@ for chunk in tree.chunks(max_chars=1500):
   heading lines and running headers and footers removed.
 - A section over `max_chars` is split on paragraph breaks (blank lines), a paragraph over it on
   sentence ends, a sentence over it at a space (or anywhere, as a last resort), packing greedily.
+- A Markdown table over `max_chars` (a Docling document's tables are printed so) is split between its
+  rows. The header row, the rule line and the first row stay together when they fit in one chunk; a row
+  over `max_chars` is cut like a sentence. The header row is not repeated in the later chunks: without
+  `overlap_chars` no chunk repeats text, and the first row of a table is not always a header row.
 - Consecutive sections under `min_chars` merge with the following sections under the same parent
   until `min_chars` is reached, never across a different parent; a last short sibling joins the
   previous chunk when that stays within `max_chars`. A merged chunk's `heading_path` is the
@@ -537,8 +548,10 @@ for chunk in tree.chunks(max_chars=1500):
   `tree.text`. A merged section's heading counts as printed on its heading lines; a heading whose
   section has no line of its own takes its section's pages, with no span. Both are None for
   `chunk_sections` on plain section dicts, whose text carries no positions.
-- `overlap_chars` > 0 repeats that much of the previous chunk's tail (from a word boundary) at
-  the start of the next chunk of the same section; chunks stay within `max_chars`.
+- `overlap_chars` > 0 repeats that much of the previous chunk's tail (from a word boundary; in a
+  Markdown table, from the start of a row) at the start of the next chunk of the same section; chunks
+  stay within `max_chars`, so a paragraph or table is then split when it is longer than `max_chars`
+  less `overlap_chars`.
 - `length` measures `max_chars`, `min_chars` and `overlap_chars`: `len` by default, or a token
   counter, for example tiktoken's `length=lambda s: len(enc.encode(s))`.
 - `prefix=True` puts the heading path into `text` itself.
@@ -554,7 +567,8 @@ for chunk in tree.chunks(max_chars=1500):
   (after the repeated tail) decides. `text` does not change. With the default, `lead_in` is "" on
   every chunk and `prefixed_text` is the heading path and the text.
 - `section_anything.chunk_sections(sections, ...)` does the same on section dicts with `text`
-  (as `to_dict(text=True)` gives), for trees loaded back from JSON.
+  (as `to_dict(text=True)` gives), for trees loaded back from JSON. That text is the document's
+  own, line by line: a Docling document's tables are words in it, not Markdown tables.
 
 Pure Python, deterministic, no model and no extra package. The LangChain loader and LlamaIndex
 reader take `chunk=True` or a dict of these options.
@@ -828,8 +842,9 @@ for chunk in HybridChunker().chunk(doc):
 - `HybridChunker` gives each chunk `meta.headings`: the document title, then the section's
   `heading_path`. Its default tokenizer downloads a Hugging Face model; pass `tokenizer=` to use
   another.
-- The body text is what `to_markdown(body=True)` prints. Figures and lists come through as plain
-  paragraphs; tables too, except in a Docling document, where they are Markdown tables.
+- The body text is what `to_markdown(body=True)` prints. Tables, figures and lists come through as
+  plain paragraphs. When the input was a Docling document, a table is a paragraph that holds a
+  Markdown table, still a `NarrativeText` or a text item, not a table of that format.
 
 ## MCP server
 
@@ -1187,7 +1202,9 @@ pip install lightrag-section-anything             # LightRAG parser engines
 
 - Reads the PDF's text layer. Scanned PDFs need OCR first, or Docling's output of them
   ([Use with Docling](#use-with-docling)).
-- Tables, figures and equations are not structured; their text is part of the section text.
+- Tables, figures and equations are not structured; their text is part of the section text. Only the
+  tables of a Docling document passed as the input come out as Markdown tables
+  ([Use with Docling](#use-with-docling)).
 - At most 5,000 bookmarks are read from one PDF. A longer outline is cut there, with a logged
   warning and a note in `tree.warnings`; sections on the pages after the cut can be missing.
 - `free` relies on bookmarks or a printed table of contents for its best results; without them it

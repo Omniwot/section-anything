@@ -377,7 +377,8 @@ class SectionTree:
         """Each section's body as paragraphs, in the order of `sections`: the text that
         `to_markdown(body=True)`, `chunks()`, the exports, the MCP server and the integrations give,
         reflowed into paragraphs, with the heading lines and the running headers and footers left out
-        (`text_furniture_of`). For a tree made with ``separate_footnotes=True`` the notes are left
+        (`text_furniture_of`). A table of a Docling document is one paragraph, a Markdown table (words when it
+        has one row or one column, and in a few other cases). For a tree made with ``separate_footnotes=True`` the notes are left
         out too (they are in each section's `footnotes`). Empty for a tree with no extraction (one
         built by hand)."""
         return [[para.text for para in paras] for _head, paras in self._section_parts()]
@@ -524,7 +525,8 @@ class SectionTree:
         """Section-aware chunks with a size cap (`section_anything.chunk_sections`), in reading
         order. Each section's text is its body as `to_markdown(body=True)` prints it (reflowed
         into paragraphs, heading lines and running headers and footers removed); a section over
-        `max_chars` is split on paragraph breaks, then sentence ends, then cut; sibling sections
+        `max_chars` is split on paragraph breaks, then sentence ends (a Markdown table between its
+        rows; its header row is not repeated), then cut; sibling sections
         under `min_chars` are merged; a heading with no body is one chunk of its own. Every
         `Chunk` has `text`, `heading_path`, `section_index`, `chunk_index`, `page_start` and
         `page_end` (the pages of the chunk's sections), `text_page_start` and `text_page_end` (the
@@ -613,6 +615,19 @@ def _words_left_out(n: int) -> str:
             "apart by default, option infer_furniture) and are left out")
 
 
+def _tables_as_words(odd: int, over_cap: int) -> list[str]:
+    """The warnings for tables of a Docling document that are given as words instead of Markdown tables for a reason
+    that their text does not show: `odd` with cells that have no usable place, `over_cap` for the character cap."""
+    out = []
+    if odd:
+        out.append(f"{odd:,} table{' has' if odd == 1 else 's have'} cells without a usable row or column number in the Docling "
+                   f"document: {'its' if odd == 1 else 'their'} text is given as words, not as a Markdown table")
+    if over_cap:
+        out.append(f"{over_cap:,} table{' is' if over_cap == 1 else 's are'} given as words: with the bars of Markdown tables the "
+                   "text would be longer than the limit max_chars")
+    return out
+
+
 NO_SECTIONS = ("no heading was found in this document, so it has no sections and no chunks (and the Markdown is "
                "empty); its full text is still in tree.text")
 
@@ -658,17 +673,17 @@ def _page_list(pages: list[int], limit: int = 12) -> str:
 def _extraction_warnings(ext: Extraction) -> list[str]:
     """What the extraction could not read, for `SectionTree.warnings`. Uses only what the extraction
     already records, so it costs one pass over the page list. Never quotes document text."""
-    from section_anything.docling_input import has_pages
+    from section_anything.docling_input import hints_of
 
-    if not has_pages(ext):
-        hints = ext._derived["docling"]
+    hints = hints_of(ext)
+    if hints is not None and hints.no_pages:
         out = [NO_PAGES]
         if hints.notes_left_out:
             out.append(_notes_left_out(hints.notes_left_out))
         if hints.intro_left_out:
             out.append(_words_left_out(hints.intro_left_out))
-        return out
-    out: list[str] = []
+        return out + _tables_as_words(hints.odd_tables, hints.tables_over_cap)
+    out = [] if hints is None else _tables_as_words(hints.odd_tables, hints.tables_over_cap)
     empty = [p.n for p in ext.pages if not p.has_text]
     if empty and len(empty) < len(ext.pages):
         out.append(
@@ -764,6 +779,7 @@ async def asection(
             raise too_many_pages(len(ext.pages), s.max_pages, later=("chars",))
         if len(ext.text) > s.max_chars:
             raise too_much_text(s.max_chars, len(ext.text), later=())
+        docling_input.cap_tables(ext, s.max_chars)
         if not ext.text.strip():
             raise PdfError("the Docling document has no text")
     else:

@@ -10,32 +10,36 @@ sections found for any document, are as in 0.1.26.
 
 ### Changed
 
-- **A table in a Docling document is printed as a Markdown table** in the section bodies
-  (`section_bodies()`), the Markdown body (`to_markdown(body=True)`), the chunks, and the LangChain, LlamaIndex
-  and Haystack loaders, which read them: one line per row, the cells between bars ("| Day | Opens |"), a rule line
-  under the first row, a bar inside a cell written `\|`. The LightRAG loader builds its own blocks and is unchanged.
-  Before, a table was one paragraph of its cells' words ("Day Opens Monday 9"), so a reader could not
-  tell which value sat in which column. Docling's own cell grid is used; nothing is guessed from the layout. Only
-  tables of two or more rows and two or more columns, and not a table whose cell holds paragraphs of its own (a
-  table used for layout), which stays one paragraph as before. `tree.text`, the sections and their character spans
-  do not change. Applies to both kinds of Docling input, with pages and without; not to a PDF read with Docling's
-  labels as hints (`docling=`), whose lines are the PDF's own.
-- **A chunk does not cut such a table inside a row.** A table that fits under `max_chars` stays whole in one chunk,
-  as any paragraph does; a longer one is cut between rows (a row longer than the cap is cut as before). The first
-  row is not repeated in the later pieces. `chunk_sections` does the same with any paragraph of its input that is a
-  Markdown table (a header row, a rule line, then rows, each between bars); before, such a paragraph was cut at
-  sentence ends.
+- **A table in a Docling document is printed as a Markdown table**, with pages and without: in the section bodies
+  (`section_bodies()`), the Markdown body (`to_markdown(body=True)`), the chunks, the exports
+  (`to_unstructured_elements()` and `to_docling_document()`, where it is a paragraph of text that holds the Markdown
+  table), and the LangChain, LlamaIndex and Haystack loaders, which read them. One line per row, the cells between
+  bars ("| Day | Opens |"), a rule line under the first row, a bar inside a cell written `\|`. Before, a table was one
+  paragraph of its cells' words ("Day Opens Monday 9"), so a reader could not tell which value sat in which column.
+  Docling's own cells are used; nothing is guessed from the layout. `tree.text`, the sections and their character spans
+  do not change. Neither does the output of the LightRAG loader, which builds its own blocks, or of a PDF read with
+  Docling's labels as hints (`docling=`), whose lines are the PDF's own.
+- **Some tables stay words, as before:** a table of one row or one column, one with text in more than 50 columns, and
+  one with a cell whose text stands in blocks of its own (a table used for layout). A cell that holds only a picture
+  is an empty cell and does not turn its table into words. A table wider than 50 columns is printed without its
+  columns that have no text. A table with a cell that has no usable row or column number (JSON edited by hand) is
+  given as words, with a line in `tree.warnings`; so are all tables when their bars would take the text over `max_chars`.
+- **Chunks cut such a table between its rows.** A table that fits `max_chars` (less `overlap_chars`) stays in one
+  chunk, as any paragraph does. In a longer one, the header row, the rule line and the first row stay together when they
+  fit in one chunk, and only a row that is longer than the limit itself is cut, like a long sentence, without the empty
+  cells at the cut. The header row is not repeated in the later chunks. With `overlap_chars`, the repeated tail starts at
+  the start of a row. `Chunk.start` and `Chunk.end` give the place of the chunk's cells in `tree.text`, which has no
+  bars. `chunk_sections` cuts any paragraph of its input that is a Markdown table in the same way (a header row, a rule
+  line, then rows, each between bars); before, such a paragraph was cut at sentence ends.
 
 ### Fixed
 
-- **Rows of numbers alone in a Docling document with pages stay in the text.** A row such as "2024 2025", or a
-  header row printed at the same height on three pages in a row, has the shape of a page number or a running head,
-  and was left out of the text exports. A row of a table that Docling labels is now left out only when its whole
-  box lies inside the page's top or bottom band. The sections are found as before.
-
-Tested on made-up Docling JSON only (no Docling run): 10 new tests, 7 updated tests whose expected text changed
-from words to Markdown tables. On 110 development PDFs read without Docling, the sections, warnings, `tree.text`,
-both Markdown exports, the section bodies and the default chunks are identical to 0.1.26.
+- **A table's rows are no longer taken for page numbers or running heads** in a Docling document with pages. A row of
+  numbers alone ("2024 2025"), and a header row that repeats from page to page, were left out of the text exports while
+  the rest of the table stayed. A table that is printed as a Markdown table is now left out as a whole or not at all:
+  when it is a running head or foot itself, set as a table, or, as before, when it lies wholly in the top or bottom 6% of
+  its page. In a table of one row or one column, a row of numbers alone is still left out. The sections are found as
+  before.
 
 ## 0.1.26 (2026-12-22)
 

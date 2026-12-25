@@ -7,7 +7,9 @@ more detail in that release's entry of the [changelog](../CHANGELOG.md). None of
 ## What is read
 
 - **The PDF's text layer only.** A scanned PDF needs OCR first, or Docling's output of it as the input.
-- **Tables, figures and equations are not structured.** Their text stays in the section text.
+- **Tables, figures and equations are not structured.** Their text stays in the section text. Only the tables of a
+  Docling document passed as the input come out as Markdown tables, with the limits given under
+  [Docling input](#docling-input).
 - **Lines at the top and bottom edge of a page are page furniture.** In a PDF, any line of body size or smaller
   whose box reaches into the top or bottom 6% of its page is left out when sections are found, bold or not, so
   `free` does not take it for a heading (a body-size heading there is lost). It is also left out of the section
@@ -117,6 +119,31 @@ These grow with the square of a count. At the default page limit (500) each stay
   in Markdown and are left out of the exports. One Docling version was checked, and the bar for joining sentences
   over page breaks was not met (57 of 61). On the command line, a folder is searched for PDFs only: name Docling
   JSON files one by one.
+- **Tables of a Docling document**, with pages or without, as the section bodies, the Markdown body, the chunks and
+  the exports give them:
+  - The first row with text is printed as the header row, also when Docling marks none. So is the first row of each
+    part of a table that goes on over pages, when Docling stores the part on each page as a table of its own, and the
+    first row after a section that starts inside a table.
+  - A cell over several columns or rows is printed once, in the first column and row it covers; the others are empty.
+    A row without text is left out.
+  - A table stays words, not a Markdown table, when it has one row or one column; when more than 50 of its columns have
+    text; and when a cell's text stands in blocks of its own (paragraphs, a heading, another table, text beside a
+    picture), as in a table used for layout: those blocks are read after the words of the cell's row, or with pages after
+    the table. A table wider than 50 columns is printed without its columns that have no text.
+  - Also words, with a line in `tree.warnings`: a table with a cell that has no usable row or column number (JSON that
+    was edited by hand), and every table when their bars would take the text over `max_chars`.
+  - With pages, a running head or foot that Docling stores as a table is left out of the text, as other running heads
+    are, but only when each of its rows repeats: the same words, numbers aside, in the page's margin (the outer 14% of its
+    height, at the head or the foot) on three or more pages. One with a row whose words change from page to page stays in
+    the text of every page. A small table in that margin of three or more pages, with the same words and other numbers on
+    each, can be taken for a running head.
+  - With pages, a row of numbers alone is still left out of a table of one row or one column, as a page number is.
+  - A table longer than `max_chars` (less `overlap_chars`) is cut between its rows, and the later chunks do not repeat
+    the header row. A row longer than that is cut like a long sentence. When the header row and the rule line do not fit
+    in one chunk, the rule line is left out.
+  - `tree.text`, `to_dict(text=True)` and a saved extraction hold the words of a table, a line for each row, so
+    `chunk_sections` on a tree loaded back from JSON gives words. In the exports to Unstructured and Docling a table is a
+    paragraph of text that holds a Markdown table; read back as a Docling document it is one line.
 - **A Docling document without pages** (from a Word, HTML, Markdown, AsciiDoc or plain-text file) was tested with
   Docling 2.158 in `free` mode only. Its limits:
   - A heading named Contents (or a similar title) is left out only when at least half the lines under it equal
@@ -136,12 +163,9 @@ These grow with the square of a count. At the default page limit (500) each stay
   - Levels: with one title and one heading level, the headings sit at level 2; a heading that starts with a number
     can be read one level higher; a heading that starts with "Chapter" and a word is split into a number and a
     title.
-  - A table of two or more rows and columns is a Markdown table in the section bodies, Markdown and chunks; a
-    cell that spans columns sits in its first column and leaves the others empty; the first row is taken as the
-    header row even when Docling marks none; a chunk that starts inside a long table does not repeat its first row.
-    A one-row or one-column table, and a table whose cell holds paragraphs of its own, are one paragraph of words.
-    A code block is one paragraph; numbered list items lose their numbers; captions go where Docling's own text export puts them; permalink signs (¶, §, #) stay in
-    titles; repeated text is not taken for a running header or footer.
+  - A code block is one paragraph; numbered list items lose their numbers; captions go where Docling's own text
+    export puts them; permalink signs (¶, §, #) stay in titles; repeated text is not taken for a running header or
+    footer.
   - A `.txt` file is read by Docling's Markdown reader, so a line that starts with "#" becomes a heading.
   - A document in which only some items have a page reads as one with pages: the items without a page are left out,
     without a warning.

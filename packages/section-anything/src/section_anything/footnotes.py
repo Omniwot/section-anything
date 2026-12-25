@@ -194,15 +194,21 @@ def separate(ext: Any, resolved: list[dict], furniture: set[int], text_furniture
     def section_of(i: int) -> int:
         return max(bisect.bisect_right(starts, i) - 1, 0)
 
-    def places(of: list[tuple[list[Any], list[Paragraph]]]) -> dict[int, tuple[int, int]]:
-        found: dict[int, tuple[int, int]] = {}  # kept line -> (section, offset of its text in the section's body)
+    def places(of: list[tuple[list[Any], list[Paragraph]]]) -> dict[int, tuple[int, int, Paragraph, int]]:
+        # kept line -> (section, where its paragraph starts in the section's body, the paragraph, the line's number in it)
+        found: dict[int, tuple[int, int, Paragraph, int]] = {}
         for k, (_head, paras) in enumerate(of):
             pos = 0
             for para in paras:
-                for ln, off in zip(para.lines, para.offsets, strict=True):
-                    found.setdefault(ln.i, (k, pos + min(off, len(para.text))))
+                for n, ln in enumerate(para.lines):
+                    found.setdefault(ln.i, (k, pos, para, n))
                 pos += len(para.text) + 2
         return found
+
+    def after(place: tuple[int, int, Paragraph, int], n: int) -> tuple[int, int]:
+        """(section, offset in its body) of the end of the first `n` characters of a line at `place`."""
+        k, pos, para, number = place
+        return k, pos + para.place(number, n)
 
     placing = places(parts)
     in_text = placing if same else places(text_parts)
@@ -211,7 +217,9 @@ def separate(ext: Any, resolved: list[dict], furniture: set[int], text_furniture
     for k, (head, _paras) in enumerate(parts):
         for ln in head:
             heads.setdefault(ln.i, k)
-    ends = {i: (k, off + len(lines[i].text.strip())) for i, (k, off) in where.items()}
+    ends = {i: after(place, len(lines[i].text.strip())) for i, place in where.items()}
+    if hints is not None:  # a row of numbers alone, which the furniture rules drop and the text keeps, ends a table too
+        ends.update((i, after(in_text[i], len(lines[i].text.strip()))) for i in hints.rows if i in in_text)
     page_lines: dict[int, list[int]] = {}
     for ln in lines:
         if ln.i in where or ln.i in heads:
@@ -220,8 +228,7 @@ def separate(ext: Any, resolved: list[dict], furniture: set[int], text_furniture
     def at(line: int, pos: int) -> tuple[int, int]:
         if line in heads:
             return heads[line], 0
-        k, off = where[line]
-        return k, off + pos
+        return after(where[line], pos)
 
     def by_position(i: int) -> tuple[int, int]:
         k = section_of(i)
