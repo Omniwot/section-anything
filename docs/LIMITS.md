@@ -131,17 +131,36 @@ These grow with the square of a count. At the default page limit (500) each stay
     beside a picture), as in a table used for layout: those blocks are read after the words of the cell's row, or with
     pages after the table. A table wider than 50 columns is printed without its columns that have no text.
   - Also words, with a line in `tree.warnings`: a table with a cell that has no usable row or column number (JSON that
-    was edited by hand), and every table when their bars would take the text over `max_chars`.
+    was edited by hand), and every table when their bars would take the document over its limit on characters of
+    text (`section(max_chars=...)`, 5,000,000 unless set).
+  - With pages, every table that stays words, for any of these reasons, loses its rows of numbers alone (digits, full
+    stops and dashes; "1,200" stays), as page numbers are left out, and a header row that repeats at the same height
+    from page to page. `tree.text` has them.
   - With pages, a running head or foot that Docling stores as a table is left out of the text, as other running heads
-    are, but only when each of its rows repeats: the same words, numbers aside, in the page's margin (the outer 14% of its
-    height, at the head or the foot) on three or more pages. One with a row whose words change from page to page stays in
-    the text of every page. A small table in that margin of three or more pages, with the same words and other numbers on
-    each, can be taken for a running head. A running head or a page number that Docling puts inside a larger table is
-    printed with that table.
-  - With pages, a row of numbers alone is still left out of a table of one row or one column, as a page number is.
-  - A table longer than `max_chars` (less `overlap_chars`) is cut between its rows, and the later chunks do not repeat
-    the header row. A row longer than that is cut like a long sentence. When the header row and the rule line do not fit
-    in one chunk, the rule line is left out.
+    are, when the rules for page furniture leave out each of its rows, read as a line, and three or more pages show
+    that it is one, in one of two ways. (1) The middle of the table lies in the margin (the outer 14% of the page's
+    height, at the head or the foot), and each row, bare figures and page numbers aside, stands in that margin on
+    three or more pages with the same words, whatever its numbers. (2) The table is the first or the last text on its
+    page, in that margin, and each row stands there on three or more pages with the same numbers or with one that goes
+    up with the pages, or holds just the words of a heading, such as the current chapter's name. When the only number
+    that goes up is the page's own, counted from the first page of the file, such a table can stand further in, its
+    middle up to a sixth of the page's longer side from the edge. A table of bare figures is one only when a figure
+    goes up like that. A table that lies wholly in the top or bottom 6% of its page is left out in any case.
+  - Any other running head or foot set as a table stays in the text of every page, as a table: one further in without
+    the page's own number, or one with a row whose words change in another way (a page number in Roman numerals beside
+    a word, the name of a chapter of one page, a chapter's name with the page number beside it in chapters of one or
+    two pages).
+  - A small table of data in that margin of three or more pages, with the same words and other numbers on each, can be
+    taken for a running head. A running head or a page number that Docling puts inside a larger table is printed with
+    that table.
+  - Chunks: a table longer than the `max_chars` of `chunks()`, less `overlap_chars`, is cut between its rows, and the
+    later chunks do not repeat the header row. A row over that limit is cut at the end of a sentence, and a sentence
+    over it at the end of a cell or at a space (anywhere, as a last resort). When the header row and the rule line do
+    not fit in one chunk, the rule line is left out. With `lead_in=True`, rows are not read as list items: a chunk
+    that starts at a row "(b)" does not get the line that introduces the rows, and the last cell of a table introduces
+    no list after it.
+  - Without pages, a cell whose block in the JSON holds a picture, a heading or another table is read from that block:
+    words that stand only in the cell's own text are lost.
   - `tree.text`, `to_dict(text=True)` and a saved extraction hold the words of a table, a line for each row, so
     `chunk_sections` on a tree loaded back from JSON gives words. In the exports to Unstructured and Docling a table is a
     paragraph of text that holds a Markdown table; read back as a Docling document it is one line.

@@ -23,24 +23,29 @@ sections found for any document, are as in 0.1.26.
   one with a cell whose text stands in blocks of its own (a table used for layout). A cell that holds only a picture
   is an empty cell and does not turn its table into words. A table wider than 50 columns is printed without its
   columns that have no text. A table with a cell that has no usable row or column number (JSON edited by hand) is
-  given as words, with a line in `tree.warnings`; so are all tables when their bars would take the text over `max_chars`.
-- **Chunks cut such a table between its rows.** A table that fits `max_chars` (less `overlap_chars`) stays in one
-  chunk, as any paragraph does. In a longer one, the header row, the rule line and the first row stay together when
-  they fit in one chunk, and only a row that is longer than the limit itself is cut, like a long sentence, without the
-  empty cells at the cut. The header row is not repeated in the later chunks. With `overlap_chars`, the repeated tail
-  starts at the start of a row, unless that row is itself cut. `Chunk.start` and `Chunk.end` give the place of the
-  chunk's cells in `tree.text`, which has no bars. `chunk_sections` cuts any paragraph of its input that is a Markdown
-  table in the same way (a header row, a rule line, then rows, each between bars); before, such a paragraph was cut at
-  sentence ends.
+  given as words, with a line in `tree.warnings`; so are all tables when their bars would take the document over its
+  limit on characters of text (`section(max_chars=...)`). A tree pickled by an older release still loads, and its
+  tables stay words.
+- **Chunks cut such a table between its rows.** A chunk has room for the `max_chars` of `chunks()`, less
+  `overlap_chars`. A table within that limit stays in one chunk, as any paragraph does. In a longer one, the header row,
+  the rule line and the first row stay together when the three are within it, and only a row that is itself over it is
+  cut: at the end of a sentence, as running text is, and a sentence over the limit at the end of a cell or at a space
+  (anywhere, as a last resort), without the empty cells at the cut. The header row is not repeated in the later chunks.
+  With `overlap_chars`, the repeated tail starts at the start of a row, unless that row is itself cut. `Chunk.start` and
+  `Chunk.end` give the place of the chunk's cells in `tree.text`, which has no bars. With `lead_in=True`, a table's rows
+  are not read as list items: a chunk that starts at a row "(b)" no longer gets the line that introduces the rows.
+  `chunk_sections` cuts a Markdown table in its input in the same way (a header row, a rule line, then rows, each between
+  bars; a paragraph of its own, or under one line of text); before, such a paragraph was cut at sentence ends.
 
 ### Fixed
 
 - **A table's rows are no longer taken for page numbers or running heads** in a Docling document with pages. A row of
   numbers alone ("2024 2025"), and a header row that repeats from page to page, were left out of the text exports while
   the rest of the table stayed. A table that is printed as a Markdown table is now left out as a whole or not at all:
-  when it is a running head or foot itself, set as a table, or, as before, when it lies wholly in the top or bottom 6% of
-  its page. In a table of one row or one column, a row of numbers alone is still left out. The sections are found as
-  before.
+  when it is a running head or foot itself, set as a table (the [known limits](docs/LIMITS.md#docling-input) say how one is
+  known), or, as before, when it lies wholly in the top or bottom 6% of its page. Every table that stays words, for
+  whatever reason, still loses its rows of numbers alone on a page. The sections are found as before. With
+  `separate_footnotes=True`, a note whose marker stands in a header row that came back goes with that row.
 
 Checked on made-up Docling JSON (the new tests, and random tables by the thousand) and on 1,464 saved Docling
 conversions that were at hand while building, so not held out: 140 runs on 70 PDFs (two Docling settings), 612 README
@@ -51,9 +56,10 @@ section, in no section's text, as before, and 6 stay out: one document's running
 on three pages. In the 140 paged runs, 800 table rows that 0.1.26 left out are printed. The sections, `tree.text`, the
 warnings, the possible misses and the references are the same as in 0.1.26 in all 1,464, and so is every text export
 of the 1,289 that have no such table. In the others the Markdown with bodies is 1.01 to 1.06 times as long, by kind of
-document; a table of small numbers alone can be nearly twice as long. On 110 development PDFs read without Docling,
-the sections, the warnings, `tree.text`, both Markdown exports, the section bodies and the default chunks are
-identical to 0.1.26.
+document. The tables themselves are 1.3 times as long as their words at the median and at most 6.4 times, 86 of them more
+than twice: a cell adds two characters, an empty one three, a row two and the rule line six for each column, so tables of
+single digits, or with few cells filled, grow most. On 110 development PDFs read without Docling, the sections, the
+warnings, `tree.text`, both Markdown exports, the section bodies and the default chunks are identical to 0.1.26.
 
 ## 0.1.26 (2026-12-22)
 

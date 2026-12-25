@@ -531,10 +531,12 @@ for chunk in tree.chunks(max_chars=1500):
   heading lines and running headers and footers removed.
 - A section over `max_chars` is split on paragraph breaks (blank lines), a paragraph over it on
   sentence ends, a sentence over it at a space (or anywhere, as a last resort), packing greedily.
-- A Markdown table over `max_chars` (a Docling document's tables are printed so) is split between its
-  rows. The header row, the rule line and the first row stay together when they fit in one chunk; a row
-  over `max_chars` is cut like a sentence. The header row is not repeated in the later chunks: without
-  `overlap_chars` no chunk repeats text, and the first row of a table is not always a header row.
+- A Markdown table (a Docling document's tables are printed so) that is longer than `max_chars`, less
+  `overlap_chars`, is split between its rows. The header row, the rule line and the first row stay
+  together when the three fit in that limit. A row over the limit is split on sentence ends, a sentence
+  over it at the end of a cell or at a space (or anywhere, as a last resort). The header row is not
+  repeated in the later chunks: without `overlap_chars` no chunk repeats text, and the first row of a
+  table is not always a header row.
 - Consecutive sections under `min_chars` merge with the following sections under the same parent
   until `min_chars` is reached, never across a different parent; a last short sibling joins the
   previous chunk when that stays within `max_chars`. A merged chunk's `heading_path` is the
@@ -564,8 +566,9 @@ for chunk in tree.chunks(max_chars=1500):
   item) and whose list has items of the same kind as the chunk's item, found by looking back over
   list items (and the paragraphs that continue them) within the chunk's own section; at most 300
   characters; not counted in `max_chars`. With `overlap_chars`, the chunk's own first paragraph
-  (after the repeated tail) decides. `text` does not change. With the default, `lead_in` is "" on
-  every chunk and `prefixed_text` is the heading path and the text.
+  (after the repeated tail) decides. The rows of a Markdown table are not read as list items. `text`
+  does not change. With the default, `lead_in` is "" on every chunk and `prefixed_text` is the heading
+  path and the text.
 - `section_anything.chunk_sections(sections, ...)` does the same on section dicts with `text`
   (as `to_dict(text=True)` gives), for trees loaded back from JSON. That text is the document's
   own, line by line: a Docling document's tables are words in it, not Markdown tables.
