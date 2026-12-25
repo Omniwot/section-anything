@@ -3,7 +3,7 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## Unreleased
+## 0.1.27 (2026-12-25)
 
 Two kinds of line end in section text: a long command option broken at the end of a line, and a word broken after a
 glyph that the PDF gives no character for. The sections found for a document are the same as in 0.1.26.
