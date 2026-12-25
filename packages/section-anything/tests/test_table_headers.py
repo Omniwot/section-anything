@@ -373,6 +373,15 @@ def test_a_header_with_the_same_words_does_not_take_a_lead_in_away(header):
     assert second.prefixed_text.startswith(f"Garden\n\n{lead}\n| {header[0]} |")
 
 
+def test_every_item_of_a_list_in_a_cell_goes_by_its_own_row():
+    """Not only the last chunk of the table: "(b)" and "(c)" each start a chunk."""
+    for before, lead in (("In the morning", ""), ("Do this at noon:", "| Yard | Do this at noon:")):
+        rows = [["Room", "Remark"], ["Oven", f"Do this at night: (a) {LONG}"], ["Yard", f"{before} (a) {LONG} (b) {LONG} (c) {LONG}"], ["Hall", "none"]]
+        chunks = tree_of(rows).chunks(max_chars=140, min_chars=0, lead_in=True)
+        found = {c.text.split("\n")[2][:3]: c.lead_in for c in chunks if c.text.split("\n")[2].startswith(("(b)", "(c)"))}
+        assert found == {"(b)": lead, "(c)": lead}
+
+
 def test_a_cut_row_of_a_table_that_is_the_content_of_a_list_item_keeps_the_lead_in_of_that_list():
     """The item's marker stands alone on the line above the table."""
     rows = [["Bed", "Cans"], ["1", "2"], ["3", f"{LONG} {LONG} {LONG}"], ["4", "5"]]
