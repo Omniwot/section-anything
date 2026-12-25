@@ -8,6 +8,7 @@ tells how many leading lines of a section print its heading, so a body export do
 
 from __future__ import annotations
 
+import bisect
 import math
 import re
 import statistics
@@ -67,8 +68,9 @@ class Paragraph:
 
 # A long command option's name as far as it goes ("keep-going", "max_wait_ms", "log.level").
 _NAME = r"[^\W_]\w*(?:[-.]\w+)*"
-_NAME_REST = re.compile(_NAME)
-# The same where it is the whole of its token. What follows shows when it is not: the name goes on ("--no-" stands for a
+# The rest of a name that a line's end broke. Not one that goes on with a hyphen and is broken again ("wait-" / "ms").
+_NAME_REST = re.compile(rf"{_NAME}(?![\w-]|\.\w)")
+# The name where it is the whole of its token. What follows shows when it is not: the name goes on ("--no-" stands for a
 # group of options, "--keep-" is broken at the line's end), or it is part of a path, an address ("file/a", "host:80",
 # "user@host") or a line of code ("--count;", "count(x)").
 _WHOLE_NAME = rf"{_NAME}(?![\w;(@-]|[.:]\w|/(?!-))"
@@ -168,7 +170,8 @@ def line_end_hyphen(before: str, after: str, forms: tuple[dict[str, int], dict[s
 
     A long command option broken inside its name ("--keep-" / "going") is joined whole ("--keep-going") or without the
     hyphen ("--keepgoing"), whichever the document prints more often within its lines, and as any other word when it
-    prints neither or both alike; what follows the name on the next line ("going; or") does not matter. One broken right
+    prints neither or both alike; what follows the name on the next line ("going; or") does not matter, but for a further
+    hyphen: a name broken twice ("--max-" / "wait-" / "ms") is not looked up at its first break. One broken right
     after its dashes ("--" / "keep-going") is joined only when the line was ended there because the name did not fit
     (`wrapped`: the lines' places on the page show it, `_did_not_fit`), the next line starts with a whole name (not
     "file.txt" or "going;") and the document prints that option whole, far more often than chance would put its name
@@ -203,8 +206,9 @@ def _is_option(name: str, forms: tuple[dict[str, int], dict[str, int]]) -> bool:
     "--name" within its lines, at least `_OPTION_ODDS` times as often as it can be expected to print the name after a
     "--" that stands for itself. That is how often it does so ("-- name"), plus how often chance alone would: the number of
     its dashes (those it sets apart, and a few that do not show, `_STRAY_DASHES`) times the name's share of its words
-    (that of the name's rarest word, or pair of words with a hyphen). So one print is not enough for a word as common as
-    "and": it can be a dash typed without the space after it."""
+    (that of the name's rarest word, or pair of words with a hyphen). So one print is not enough for a word that the text
+    uses often, as "and": it can be a dash typed without the space after it. With no dash set apart, often is more than
+    about ten times in a text of up to 1,000 words, and more than about once in a hundred words in a longer one."""
     words, compounds = forms
     whole, parts = compounds.get(f"--{name}", 0), _LETTERS.findall(name.lower())
     if not whole or not parts:
@@ -229,7 +233,9 @@ def _did_not_fit(ext: Any, ln: Any, nx: Any) -> bool:
       its first hyphen. A table's row or a line of code mostly ends with room to spare. The right edge is the furthest
       that a line above or below on the page reaches, up to the margin. A line that is the longest of its page says
       nothing about that edge: `ln` must end at the margin, or two or more other lines of the page about as far to the
-      right (not counting those that end in "--" too, as the rows of a table can one after another).
+      right (not counting those that end in "--" too, as the rows of a table can one after another). Nor does the margin
+      of a document of one page, or of the only page of its width, when `ln` itself sets it: two or more other lines of the
+      pages of that width must end about there too, counted the same way.
 
     A line across both columns of a page is taken for the edge of the left one, so no option is joined there. False when
     the lines do not have the places of their words: a Docling item or table row, which has the box of the whole item or
@@ -242,24 +248,27 @@ def _did_not_fit(ext: Any, ln: Any, nx: Any) -> bool:
     *others, gap = [b - a for a, b in zip(ln.words[3::4], ln.words[6::4], strict=False)]  # between the words of `ln`
     if gap > _CELL_GAP * size or gap > max(size, _CELL_GAP * statistics.median(others or [0])):
         return False
-    spans, margin, usual = _text_edges(ext)[ln.page]
+    spans, margin, usual, ends = _text_edges(ext)[ln.page]
     if right - left < _SHORT_LINE * usual or sum(abs(start - ln.words[-2]) <= 1 for start, _end, _dashes in spans) > 1:
         return False
     first, last, x0, x1 = nx.words[:4]
     need = len(re.match(r"[^\s-]*-?", nx.text.strip()).group(0)) * (x1 - x0) / (last - first)
     across = [(end, dashes) for start, end, dashes in spans
               if start < right and end > left and (end <= margin + 1 or right > margin + 1)]
-    shown = margin - need < right <= margin + 1 or sum(end > right - need and not dashes for end, dashes in across) > 1
+    at_margin = bisect.bisect_right(ends, margin + 1) - bisect.bisect_right(ends, right - need)  # other lines that end about there
+    shown = (margin - need < right <= margin + 1 and at_margin > 1
+             or sum(end > right - need and not dashes for end, dashes in across) > 1)
     return shown and all(end - right < need for end, _dashes in across)
 
 
-def _text_edges(ext: Any) -> dict[int, tuple[list[tuple[float, float, bool]], float, float]]:
+def _text_edges(ext: Any) -> dict[int, tuple[list[tuple[float, float, bool]], float, float, list[float]]]:
     """Per page: for each line, where its first word starts, where its last word ends and whether it ends in "--"; the right
-    margin, which `_RIGHT_MARGIN_SHARE` of the lines on the document's pages of that width end at or before; and the usual
+    margin, which `_RIGHT_MARGIN_SHARE` of the lines on the document's pages of that width end at or before; the usual
     width of those lines: their median, but no less than half of the text's width from margin to margin, as a document
-    can hold mostly short lines."""
+    can hold mostly short lines, and no less than the median of all the document's lines, as one page of its own width can
+    hold only short ones; and where those of them that do not end in "--" end, in order."""
 
-    def make(ext: Any) -> dict[int, tuple[list[tuple[float, float, bool]], float, float]]:
+    def make(ext: Any) -> dict[int, tuple[list[tuple[float, float, bool]], float, float, list[float]]]:
         width = {p.n: round(p.width) for p in ext.pages}
         spans: dict[int, list[tuple[float, float, bool]]] = defaultdict(list)
         for ln in ext.lines:
@@ -269,10 +278,12 @@ def _text_edges(ext: Any) -> dict[int, tuple[list[tuple[float, float, bool]], fl
         for n, on in spans.items():
             alike[width.get(n, 0)] += on
         edges = {}
+        whole = statistics.median([end - start for on in spans.values() for start, end, _d in on])
         for w, on in alike.items():
             k = math.ceil(_RIGHT_MARGIN_SHARE * (len(on) - 1))
             left, margin = sorted(start for start, _e, _d in on)[-1 - k], sorted(end for _s, end, _d in on)[k]
-            edges[w] = margin, max(statistics.median(end - start for start, end, _d in on), (margin - left) / 2)
+            usual = max(statistics.median(end - start for start, end, _d in on), (margin - left) / 2, whole)
+            edges[w] = margin, usual, sorted(end for _s, end, dashes in on if not dashes)
         return {n: (on, *edges[width.get(n, 0)]) for n, on in spans.items()}
 
     return ext.derived("text_edges", make)
