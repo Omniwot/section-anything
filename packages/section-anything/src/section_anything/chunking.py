@@ -641,7 +641,7 @@ def _pack(text: str, max_chars: int, overlap: int, length: Length, headers: Mapp
     pieces = _fill(text, _units(text, budget, length, {}), max_chars, overlap, length)
     short = {a: b for a, b in (headers or {}).items() if 3 * length(text[a:b]) <= budget}
     starts = [p.at for p in pieces]
-    for a, b in sorted(short.items()):
+    for a, b in short.items():  # in the text's order
         end = text.find("\n\n", b)
         if bisect.bisect_right(starts, a) < bisect.bisect_left(starts, end if end >= 0 else len(text)):  # the first table that is cut
             units = _units(text, budget, length, {start: to for start, to in short.items() if start >= a})

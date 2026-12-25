@@ -514,7 +514,8 @@ section-anything report.json --separate-footnotes --format json
 
 ### Chunks with a size cap
 
-`tree.chunks(max_chars=2000, min_chars=200, overlap_chars=0, length=len, prefix=False, lead_in=False)`
+`tree.chunks(max_chars=2000, min_chars=200, overlap_chars=0, length=len, prefix=False, lead_in=False,
+repeat_table_header=True)`
 returns section-aware chunks in reading order, each a `Chunk` with `text`, `heading_path` (outermost
 heading down to the chunk's section), `section_index`, `chunk_index` (within the section),
 `page_start`, `page_end` (the pages of the chunk's sections), `text_page_start`, `text_page_end` (the pages of
@@ -534,9 +535,13 @@ for chunk in tree.chunks(max_chars=1500):
 - A Markdown table (a Docling document's tables are printed so) that is longer than `max_chars`, less
   `overlap_chars`, is split between its rows. The header row, the rule line and the first row stay
   together when the three fit in that limit. A row over the limit is split on sentence ends, a sentence
-  over it at the end of a cell or at a space (or anywhere, as a last resort). The header row is not
-  repeated in the later chunks: without `overlap_chars` no chunk repeats text, and the first row of a
-  table is not always a header row.
+  over it at the end of a cell or at a space (or anywhere, as a last resort).
+- `repeat_table_header=True` (the default): a chunk that starts further down in such a table starts with the
+  table's header and the rule line, so its rows stand under their column names. The header is the rows at the
+  top of the table that Docling marks as column headers, one or several; a table without them gets nothing, as
+  its first row can be a row of data. It counts in `max_chars`, and is not repeated when it is longer than
+  a third of `max_chars` less `overlap_chars`. `start`, `end`, the pages, `lead_in` and `footnotes` leave it out, as
+  they do the repeated overlap, which follows it. With `False`, only `overlap_chars` repeats text.
 - Consecutive sections under `min_chars` merge with the following sections under the same parent
   until `min_chars` is reached, never across a different parent; a last short sibling joins the
   previous chunk when that stays within `max_chars`. A merged chunk's `heading_path` is the
@@ -545,8 +550,8 @@ for chunk in tree.chunks(max_chars=1500):
   gives chunks rather than nothing.
 - `page_start` and `page_end` are the pages of the chunk's sections, so every piece of a long
   section gets the whole section's pages. `text_page_start` and `text_page_end` are the pages its own
-  text is printed on (not the heading path, the repeated overlap or the lead-in): a piece in the
-  middle of a 40-page chapter gets its one or two pages. `start` and `end` give the same text's span in
+  text is printed on (not the heading path, a repeated table header, the repeated overlap or the
+  lead-in): a piece in the middle of a 40-page chapter gets its one or two pages. `start` and `end` give the same text's span in
   `tree.text`. A merged section's heading counts as printed on its heading lines; a heading whose
   section has no line of its own takes its section's pages, with no span. Both are None for
   `chunk_sections` on plain section dicts, whose text carries no positions.
@@ -567,11 +572,12 @@ for chunk in tree.chunks(max_chars=1500):
   list items (and the paragraphs that continue them) within the chunk's own section; at most 300
   characters; not counted in `max_chars`. With `overlap_chars`, the chunk's own first paragraph
   (after the repeated tail) decides. The rows of a Markdown table are not read as list items; a list
-  inside a cell is. `text` does not change. With the default, `lead_in` is "" on every chunk and
-  `prefixed_text` is the heading path and the text.
+  inside a cell is, and only its own row can introduce it. `text` does not change. With the default,
+  `lead_in` is "" on every chunk and `prefixed_text` is the heading path and the text.
 - `section_anything.chunk_sections(sections, ...)` does the same on section dicts with `text`
   (as `to_dict(text=True)` gives), for trees loaded back from JSON. That text is the document's
-  own, line by line: a Docling document's tables are words in it, not Markdown tables.
+  own, line by line: a Docling document's tables are words in it, not Markdown tables. It has no
+  `repeat_table_header`: plain text does not say whether a table's first row is a header.
 
 Pure Python, deterministic, no model and no extra package. The LangChain loader and LlamaIndex
 reader take `chunk=True` or a dict of these options.
