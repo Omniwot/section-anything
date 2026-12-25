@@ -24,8 +24,8 @@ sections found for any document, are as in 0.1.26.
   is an empty cell and does not turn its table into words. A table wider than 50 columns is printed without its
   columns that have no text. A table with a cell that has no usable row or column number (JSON edited by hand) is
   given as words, with a line in `tree.warnings`; so are all tables when their bars would take the document over its
-  limit on characters of text (`section(max_chars=...)`). A tree pickled by an older release still loads, and its
-  tables stay words.
+  limit on characters of text (`section(max_chars=...)`). A tree pickled by 0.1.26 still loads, and its tables stay
+  words.
 - **Chunks cut such a table between its rows.** A chunk has room for the `max_chars` of `chunks()`, less
   `overlap_chars`. A table within that limit stays in one chunk, as any paragraph does. In a longer one, the header row,
   the rule line and the first row stay together when the three are within it, and only a row that is itself over it is
