@@ -549,9 +549,9 @@ for chunk in tree.chunks(max_chars=1500):
   section has no line of its own takes its section's pages, with no span. Both are None for
   `chunk_sections` on plain section dicts, whose text carries no positions.
 - `overlap_chars` > 0 repeats that much of the previous chunk's tail (from a word boundary; in a
-  Markdown table, from the start of a row) at the start of the next chunk of the same section; chunks
-  stay within `max_chars`, so a paragraph or table is then split when it is longer than `max_chars`
-  less `overlap_chars`.
+  Markdown table, from the start of a row, unless the row itself is cut) at the start of the next
+  chunk of the same section; chunks stay within `max_chars`, so a paragraph or table is then split
+  when it is longer than `max_chars` less `overlap_chars`.
 - `length` measures `max_chars`, `min_chars` and `overlap_chars`: `len` by default, or a token
   counter, for example tiktoken's `length=lambda s: len(enc.encode(s))`.
 - `prefix=True` puts the heading path into `text` itself.

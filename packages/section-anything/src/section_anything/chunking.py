@@ -171,9 +171,9 @@ def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min
     text reaches `min_chars` (never across a different parent; the document title and front
     matter stay on their own). A section with no text of its own gives one chunk whose text is its
     heading. `overlap_chars` > 0 repeats that much of the previous chunk's tail (from a word
-    boundary; in a Markdown table, from the start of a row) at the start of the next chunk of the
-    same section; chunks stay within `max_chars`, so a paragraph or a table is then split when it is
-    longer than `max_chars` less `overlap_chars`.
+    boundary; in a Markdown table, from the start of a row, unless the row itself is cut) at the
+    start of the next chunk of the same section; chunks stay within `max_chars`, so a paragraph or a
+    table is then split when it is longer than `max_chars` less `overlap_chars`.
 
     `max_chars`, `min_chars` and `overlap_chars` are in units of `length`, `len` by default. Pass a
     token counter to cap by tokens, for example tiktoken's:

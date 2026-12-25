@@ -201,6 +201,16 @@ def test_a_cell_that_holds_only_a_picture_or_nothing_is_an_empty_cell(paged, hol
     assert last_paragraphs(b) == ["| Model | Bell | Lamp |\n| --- | --- | --- |\n| City |  | yes |\n| Hill | no | yes |"]
 
 
+@pytest.mark.parametrize(("paged", "expected"), [(False, ["Model Bell City", "brass", "Hill none"]), (True, ["Model Bell City brass Hill none brass"])],
+                         ids=["without pages", "with pages"])
+def test_a_cell_with_text_beside_a_picture_keeps_the_table_words(paged, expected):
+    b, ref = one_table([["Model", "Bell"], ["City", "brass"], ["Hill", "none"]], paged)
+    group = rich_cell(b, ref, 3)
+    b._add("pictures", {"label": "picture", "captions": []}, group)
+    b.para("brass", group)
+    assert last_paragraphs(b) == expected
+
+
 def test_a_picture_with_a_caption_in_a_cell_keeps_the_table_words():
     b, ref = one_table([["Model", "Bell"], ["City", ""]], False)
     group = rich_cell(b, ref, 3)
@@ -386,6 +396,32 @@ def test_a_table_is_left_out_as_a_whole_or_not_at_all():
                                       0.03, 0.09, 5)
     for page in range(1, 6):
         assert f"| Bakery handbook | Copy 4 |\n| --- | --- |\n| {NAMES[page - 1]} bread | Page {page} of 5 |" in text
+
+
+def test_a_page_head_set_as_a_table_on_two_pages_only_is_not_known_as_one():
+    """Three pages are the least for a running head of any kind, as before."""
+    text = with_a_table_on_every_page(lambda page: [["Bakery handbook", "Copy 4"], ["Kitchen", f"Page {page} of 2"]], 0.03, 0.09, 2)
+    assert text.count("| Bakery handbook | Copy 4 |\n| --- | --- |\n| Kitchen | Page ") == 2
+
+
+def test_a_small_table_with_the_same_words_in_the_margin_of_every_page_is_taken_for_a_running_head():
+    """A known limit: only the numbers differ, as they do in a page head. Further down the page the table is data."""
+    def beds(page: int) -> list[list[str]]:
+        return [["Bed", "Plants"], [str(page), str(page * 7)]]
+
+    assert "Plants" not in with_a_table_on_every_page(beds, 0.05, 0.11, 5)
+    assert with_a_table_on_every_page(beds, 0.40, 0.46, 5).count("| Bed | Plants |\n| --- | --- |\n") == 5
+
+
+@pytest.mark.parametrize(("top", "bottom", "printed"), [(0.03, 0.12, False), (0.40, 0.55, True)])
+def test_a_table_inside_a_picture_stays_out_near_the_edge_as_other_text_there_does(top, bottom, printed):
+    b = Paged(1)
+    b.on(1, 0.18, 0.21).heading("Signs", 1)
+    b.on(1, 0.23, 0.35).para(LOAVES)
+    b.on(1, top - 0.01, bottom + 0.01)
+    picture = b._add("pictures", {"label": "picture", "captions": []}, "#/body")
+    b.on(1, top, bottom).table(NUMBERS, picture)
+    assert last_paragraphs(b) == (["| 2024 | 2025 |\n| --- | --- |\n| 12 | 15 |"] if printed else [])
 
 
 def test_a_row_that_returns_does_not_change_the_other_paragraphs():

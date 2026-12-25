@@ -28,7 +28,7 @@ sections found for any document, are as in 0.1.26.
   chunk, as any paragraph does. In a longer one, the header row, the rule line and the first row stay together when they
   fit in one chunk, and only a row that is longer than the limit itself is cut, like a long sentence, without the empty
   cells at the cut. The header row is not repeated in the later chunks. With `overlap_chars`, the repeated tail starts at
-  the start of a row. `Chunk.start` and `Chunk.end` give the place of the chunk's cells in `tree.text`, which has no
+  the start of a row, unless that row is itself cut. `Chunk.start` and `Chunk.end` give the place of the chunk's cells in `tree.text`, which has no
   bars. `chunk_sections` cuts any paragraph of its input that is a Markdown table in the same way (a header row, a rule
   line, then rows, each between bars); before, such a paragraph was cut at sentence ends.
 
