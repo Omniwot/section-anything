@@ -15,7 +15,6 @@ import pytest
 
 import section_anything
 from section_anything import chunk_sections
-from section_anything.chunking import _pack
 
 from test_docling_no_pages import Builder
 from test_docling_tables import NAMES, Paged
@@ -329,14 +328,15 @@ def test_a_repeated_tail_of_running_text_may_be_bars():
 LONG = "wash the bowl and dry it with a clean cloth before the next loaf goes in."
 
 
-@pytest.mark.parametrize("rows", [
-    [["Room", "Remark"], ["Oven", f"Do this at night: (a) {LONG}"], ["Yard", f"In the morning (a) {LONG} (b) {LONG}"]],
-    [["No", "Remark"], ["7", f"Do this in order: (a) {LONG} (b) {LONG} (c) {LONG}"], ["(d)", "rinse"], ["(e)", LONG]],
-], ids=["a list in another row's cell", "a list in one cell"])
-@pytest.mark.parametrize("overlap", [0, 30])
-def test_a_list_inside_a_cell_is_not_read_as_list_items(rows, overlap):
-    chunks = section_of("Do the jobs as follows:", rows).chunks(max_chars=130, min_chars=0, lead_in=True, overlap_chars=overlap)
-    assert any("(b)" in c.text and "(a)" not in c.text for c in chunks) and not any(c.lead_in for c in chunks)
+def test_the_rows_of_a_table_are_no_list_items_and_a_list_inside_a_cell_is_one():
+    """The second table is a known limit: nothing in its last cell introduces the list there, so the line of another row is taken."""
+    def lead_ins(rows, starts):
+        chunks = section_of("Do the jobs as follows:", rows).chunks(max_chars=130, min_chars=0, lead_in=True)
+        return [c.lead_in for c in chunks if c.text.startswith(starts)]
+
+    assert lead_ins([["Step", "Remark"], ["(a)", LONG], ["(b)", LONG], ["(c)", LONG]], "| (b) |") == [""]
+    assert lead_ins([["No", "Remark"], ["7", f"Do this in order: (a) {LONG} (b) {LONG}"]], "(b)") == ["| 7 | Do this in order:"]
+    assert lead_ins([["Room", "Remark"], ["Oven", f"Do this at night: (a) {LONG}"], ["Yard", f"In the morning (a) {LONG} (b) {LONG}"]], "(b)") == ["| Oven | Do this at night:"]
 
 
 def test_a_table_that_is_the_content_of_a_list_item_keeps_the_line_that_introduces_the_list():
@@ -368,14 +368,6 @@ def test_sentences_that_repeat_have_their_own_places():
     chunks = tree.chunks(max_chars=100, min_chars=0)
     assert len(chunks) > 4 and all(tree.text[c.start:c.end] == c.text for c in chunks)
     assert all(after.start == before.end + 1 for before, after in zip(chunks, chunks[1:], strict=False))
-
-
-def test_every_piece_comes_with_its_place_and_says_whether_it_starts_in_a_table():
-    table = "\n".join(markdown(STATIONS[:9]))
-    text = f"\n\n  {NOON * 5}\n\n{table}\n\nThe loaves.\n{table}\n\n{NOON * 5}"
-    pieces = _pack(text, 160, 0, len)
-    assert all(text[at:].startswith(piece[:20]) and text[:stop].endswith(piece[-20:]) for piece, at, _shown, stop, _table in pieces)
-    assert [starts for *_place, starts in pieces] == [piece.startswith("|") for piece, *_place in pieces] and pieces[0][1] == 4
 
 
 def test_a_row_of_dashes_is_not_taken_for_the_rule_line_that_was_left_out():

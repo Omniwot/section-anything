@@ -196,8 +196,8 @@ def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min
     see `Chunk.lead_in`. The lead-in is not counted in `max_chars`, and the chunk's own `text` does
     not change (with `prefix`, `text` is `prefixed_text`, lead-in included). With `overlap_chars`,
     the chunk's own first paragraph decides, after the repeated tail, so the lead-in can stand above
-    a repeated piece of the previous item. In a Markdown table, neither the rows nor a list inside a cell are
-    read as list items. With the default `lead_in=False`, `lead_in` is "" on every chunk and `prefixed_text`
+    a repeated piece of the previous item. The rows of a Markdown table are not read as list items; a
+    list inside a cell is. With the default `lead_in=False`, `lead_in` is "" on every chunk and `prefixed_text`
     is the heading path and the text alone.
 
     The sections' `text` carries no positions, so `text_page_start`, `text_page_end`, `start` and
@@ -438,7 +438,7 @@ def _chunk(secs: list[dict[str, Any]], bodies: list[str], *, max_chars: int, min
         runs = _group_runs(secs, bodies, group, placed) if placed is not None else []
         his = [r.hi for r in runs]
         group_at = len(out)  # the group's first chunk
-        for n, (piece, at, shown, stop, in_table) in enumerate(pieces):
+        for n, (piece, at, shown, stop) in enumerate(pieces):
             chunk = Chunk(piece, path, k, n, page_start, page_end)
             if placed is not None:
                 first, last, chunk.start, chunk.end = _place(runs, his, at, stop)
@@ -446,7 +446,7 @@ def _chunk(secs: list[dict[str, Any]], bodies: list[str], *, max_chars: int, min
                     first, last = page_start, page_end
                 chunk.text_page_start, chunk.text_page_end = first, last
             if lead_in and n:
-                chunk.lead_in = _lead_in(text, at, max(b for b in bounds if b <= at), piece[:shown], in_table)
+                chunk.lead_in = _lead_in(text, at, max(b for b in bounds if b <= at), piece[:shown])
             if mine:
                 words = None
                 if len(pieces) > 1:  # a reference can stand in two cells of a table ("see Section" | "3")
@@ -458,7 +458,7 @@ def _chunk(secs: list[dict[str, Any]], bodies: list[str], *, max_chars: int, min
                 chunk.text = chunk.prefixed_text
             out.append(chunk)
         if notes is not None:
-            starts = [at for _piece, at, *_rest in pieces]
+            starts = [at for _piece, at, _shown, _stop in pieces]
             for pos, note in _note_places(secs, bodies, group, notes):
                 out[group_at + max(bisect.bisect_right(starts, pos) - 1, 0)].footnotes.append(note)
     if notes is not None and out:
@@ -588,36 +588,35 @@ def _merged_bounds(secs: list[dict[str, Any]], bodies: list[str], group: list[in
     return bounds or [0]
 
 
-def _pack(text: str, max_chars: int, overlap: int, length: Length) -> list[tuple[str, int, int, int, bool]]:
+def _pack(text: str, max_chars: int, overlap: int, length: Length) -> list[tuple[str, int, int, int]]:
     """Pack `text` into pieces of at most `max_chars`: paragraphs, then sentences (rows in a Markdown
     table), then cuts, in order, each piece taking as many units as fit. With `overlap`, each piece after
     the first starts with the previous piece's tail. Each piece comes with where its own first unit starts in
     `text` (every unit is a verbatim part of `text`, found in order), how many of its leading
-    characters repeat the previous piece (0 without overlap), where its last unit ends in `text`, and
-    whether its own first unit starts inside a Markdown table."""
+    characters repeat the previous piece (0 without overlap), and where its last unit ends in `text`."""
     if length(text) <= max_chars:
-        return [(text, 0, 0, len(text), False)]
-    pieces: list[tuple[str, int, int, int, bool]] = []
-    cur, first, shown, stop = "", _Unit("", "", 0), 0, 0
+        return [(text, 0, 0, len(text))]
+    pieces: list[tuple[str, int, int, int]] = []
+    cur, first, shown, stop = "", 0, 0, 0
     held: list[tuple[int, _Unit]] = []  # the units in `cur`, each with where it starts there
     for u in _units(text, max_chars - overlap, length):
         unit, sep, at = u.text, u.sep, u.at
         if not cur:
-            cur, first, shown = unit, u, 0
+            cur, first, shown = unit, at, 0
         elif length(f"{cur}{sep}{unit}") <= max_chars:
             cur = f"{cur}{sep}{unit}"
         else:
-            pieces.append((cur, first.at, shown, stop, first.table == 0))
+            pieces.append((cur, first, shown, stop))
             tail, held = _tail(cur, overlap - length(sep), length, held) if overlap else ("", [])
-            cur, first, shown = (f"{tail}{sep}{unit}", u, len(tail) + len(sep)) if tail else (unit, u, 0)
+            cur, first, shown = (f"{tail}{sep}{unit}", at, len(tail) + len(sep)) if tail else (unit, at, 0)
         held.append((len(cur) - len(unit), u))
         stop = at + len(unit)  # the end of the last unit in `cur`
     if cur:
-        pieces.append((cur, first.at, shown, stop, first.table == 0))
+        pieces.append((cur, first, shown, stop))
     return pieces
 
 
-def _lead_in(text: str, at: int, lo: int, shown: str, in_table: bool = False) -> str:
+def _lead_in(text: str, at: int, lo: int, shown: str) -> str:
     """The line that introduces the list in which `text[at:]` starts with an item, or inside one (a
     later sentence or paragraph of the item, or its words printed after a marker that stands alone
     on the line before): the nearest lead-in on the lines before, past list items only, no further
@@ -631,8 +630,7 @@ def _lead_in(text: str, at: int, lo: int, shown: str, in_table: bool = False) ->
     with no lead-in ("(d) Effect. (1) ..."), when the lead-in holds an item of its own list (text
     run together), or when `shown` (the repeated tail at the chunk's start) holds it. A lead-in
     that opens an item of the chunk's item's kind belongs to that sibling's own sub-list and is
-    passed over; one at the end of such an item ("... Disadvantages include:") is not. With `in_table`,
-    `text[at:]` starts inside a Markdown table: a marker there is a cell's text, not an item's."""
+    passed over; one at the end of such an item ("... Disadvantages include:") is not."""
     if at <= lo:
         return ""
     start = at
@@ -641,7 +639,7 @@ def _lead_in(text: str, at: int, lo: int, shown: str, in_table: bool = False) ->
         if start < 0:
             start = lo
             break
-    first = None if in_table else ITEM_START.match(text, at)
+    first = ITEM_START.match(text, at)
     if first is None:
         at = _item_before(text, at, start)
         first = ITEM_START.match(text, at) if at > lo else None
@@ -832,15 +830,14 @@ def _kind(marker: str, before: str | None = None) -> str:
 
 class _Unit(NamedTuple):
     """A part of a text that `_pack` keeps in one piece: it starts at `at` in the text, and `sep` joins it to the unit
-    before it in the same piece. `table`: where in it a table, or a part of one, starts (-1: it holds none). `starts`: for whole
-    rows, the places in it where a repeated tail may start: where a row starts, never the rule line (None: at any word, as in
-    running text)."""
+    before it in the same piece. `table`: it is a part of a table, or ends with a table. `starts`: for whole rows, the places in
+    it where a repeated tail may start: where a row starts, never the rule line (None: at any word, as in running text)."""
 
     text: str
     sep: str
     at: int
     starts: tuple[int, ...] | None = None
-    table: int = -1
+    table: bool = False
 
 
 def _units(text: str, budget: int, length: Length) -> list[_Unit]:
@@ -862,7 +859,7 @@ def _units(text: str, budget: int, length: Length) -> list[_Unit]:
         rows = _table_units(para[line:], at + line, budget, length) if MARKDOWN_TABLE.match(para[line:]) else []
         if rows and whole and line:
             words = (m.end() for m in re.finditer(r"\s+", para[:line]))
-            units.append(_Unit(para, "\n\n", at, (0, *words, *(line + k for k in rows[0].starts or ())), line))
+            units.append(_Unit(para, "\n\n", at, (0, *words, *(line + k for k in rows[0].starts or ())), True))
             continue
         if rows:
             para = para[:line].rstrip()  # what stands above the table, if anything
@@ -889,7 +886,7 @@ def _table_units(table: str, at: int, budget: int, length: Length) -> list[_Unit
     row. No units when no row of a table that long has text."""
     rows = [m.span() for m in re.finditer(r"[^\n]+", table)]
     if length(table) <= budget:
-        return [_Unit(table, "\n\n", at, (0, *(a for a, _b in rows[2:])), 0)]
+        return [_Unit(table, "\n\n", at, (0, *(a for a, _b in rows[2:])), True)]
     head, data = rows[1][1], rows[2:]
     parts: list[tuple[int, int, tuple[int, ...] | None]] = []  # (from, to, `starts`)
     if length(table[:head]) > budget:
@@ -913,7 +910,7 @@ def _table_units(table: str, at: int, budget: int, length: Length) -> list[_Unit
     units: list[_Unit] = []
     for n, (a, b, starts) in enumerate(parts):
         sep = table[parts[n - 1][1]:a] if n else "\n\n"  # between two parts of a row, what stands between them there
-        units.append(_Unit(table[a:b], "\n" if n and "\n" in sep else sep, at + a, starts, 0))
+        units.append(_Unit(table[a:b], "\n" if n and "\n" in sep else sep, at + a, starts, True))
     return units
 
 
@@ -1024,7 +1021,7 @@ def _tail(text: str, overlap: int, length: Length, held: list[tuple[int, _Unit]]
             break
     else:
         return "", []
-    if held[-1][1].table >= 0 and CELL_TEXT.search(text, at) is None:
+    if held[-1][1].table and CELL_TEXT.search(text, at) is None:
         return "", []  # nothing but the bars of empty cells
     rest = []
     for start, u in held:
