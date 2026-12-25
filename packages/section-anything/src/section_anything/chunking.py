@@ -39,6 +39,8 @@ PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n+")
 MARKDOWN_TABLE = re.compile(r"\A\|[^\n]*\|\n\|(?: ?:?-{3,}:? ?\|)+(?:\n\|[^\n]*\|)*\Z")
 # In a table row, a character of a cell's text: no space and no bar, or a bar with the backslash that says it is text
 CELL_TEXT = re.compile(r"\\\||[^\s|]")
+# In a table row, the end of a sentence (as `SENTENCE_BREAK` finds it), with the bar after it when it ends its cell
+ROW_SENTENCE_END = re.compile(r"[.!?](?:\s*\||(?=\s))")
 SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+(?=\S)")
 Length = Callable[[str], int]
 
@@ -162,18 +164,19 @@ def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min
 
     A section longer than `max_chars` is split on paragraph breaks (blank lines), a paragraph
     longer than that on sentence ends, and a sentence longer than that cut at a space (or
-    anywhere, as a last resort), packing greedily up to `max_chars`. A paragraph that is a Markdown
-    table (a header row, a rule line and rows, each a line between bars, as a tree from a Docling
-    document prints its tables) is split between its rows instead: the header row, the rule line and the
-    first row stay together when they fit in one chunk, a row longer than `max_chars` is cut like a
-    sentence, and the header row is not repeated in the later chunks. Consecutive sections shorter
+    anywhere, as a last resort), packing greedily up to `max_chars`. A Markdown table (a header row, a
+    rule line and rows, each a line between bars, as a tree from a Docling document prints its tables; a
+    paragraph of its own, or under one line of text) is split between its rows instead: the header row, the
+    rule line and the first row stay together when they fit in one chunk, a row that does not fit in one is
+    split on sentence ends, a sentence that does not at the end of a cell or at a space (or anywhere), and
+    the header row is not repeated in the later chunks. Consecutive sections shorter
     than `min_chars` are merged with the following sections under the same parent until the merged
     text reaches `min_chars` (never across a different parent; the document title and front
     matter stay on their own). A section with no text of its own gives one chunk whose text is its
     heading. `overlap_chars` > 0 repeats that much of the previous chunk's tail (from a word
     boundary; in a Markdown table, from the start of a row, unless the row itself is cut) at the
-    start of the next chunk of the same section; chunks stay within `max_chars`, so a paragraph or a
-    table is then split when it is longer than `max_chars` less `overlap_chars`.
+    start of the next chunk of the same section; chunks stay within `max_chars`, so what fits in one chunk
+    is then `max_chars` less `overlap_chars`: a paragraph, a table or a row longer than that is split.
 
     `max_chars`, `min_chars` and `overlap_chars` are in units of `length`, `len` by default. Pass a
     token counter to cap by tokens, for example tiktoken's:
@@ -193,8 +196,9 @@ def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min
     see `Chunk.lead_in`. The lead-in is not counted in `max_chars`, and the chunk's own `text` does
     not change (with `prefix`, `text` is `prefixed_text`, lead-in included). With `overlap_chars`,
     the chunk's own first paragraph decides, after the repeated tail, so the lead-in can stand above
-    a repeated piece of the previous item. With the default `lead_in=False`, `lead_in` is "" on every
-    chunk and `prefixed_text` is the heading path and the text alone.
+    a repeated piece of the previous item. The rows of a Markdown table are not read as list items. With
+    the default `lead_in=False`, `lead_in` is "" on every chunk and `prefixed_text` is the heading path and
+    the text alone.
 
     The sections' `text` carries no positions, so `text_page_start`, `text_page_end`, `start` and
     `end` are None on these chunks; `SectionTree.chunks` sets them from the PDF's lines.
@@ -375,7 +379,8 @@ def _place(runs: list[_Run], his: list[int], lo: int, hi: int) -> tuple[int | No
     chunk text whose runs are `runs` (`his`: their ends); all None when none of them is placed."""
     pages: list[int] = []
     first = last = None
-    for r in runs[bisect.bisect_right(his, lo):]:
+    for k in range(bisect.bisect_right(his, lo), len(runs)):
+        r = runs[k]
         if r.lo >= hi:
             break
         a, b = max(lo, r.lo), min(hi, r.hi)
@@ -394,7 +399,8 @@ def _cell_text(text: str, runs: list[_Run], his: list[int], lo: int, hi: int) ->
     """The text of the table cells between `lo` and `hi` of a chunk text (`runs` and `his` as in `_place`), joined by
     spaces: the rows as the document text has them, without bars."""
     out: list[str] = []
-    for r in runs[bisect.bisect_right(his, lo):]:
+    for k in range(bisect.bisect_right(his, lo), len(runs)):
+        r = runs[k]
         if r.lo >= hi:
             break
         if r.cell:
@@ -591,13 +597,10 @@ def _pack(text: str, max_chars: int, overlap: int, length: Length) -> list[tuple
     if length(text) <= max_chars:
         return [(text, 0, 0, len(text))]
     pieces: list[tuple[str, int, int, int]] = []
-    cur, first, shown, pos, stop = "", 0, 0, 0, 0
+    cur, first, shown, stop = "", 0, 0, 0
     held: list[tuple[int, _Unit]] = []  # the units in `cur`, each with where it starts there
     for u in _units(text, max_chars - overlap, length):
-        unit, sep = u.text, u.sep
-        at = text.find(unit, pos) if u.at is None else u.at
-        at = pos if at < 0 else at
-        pos = at + len(unit)
+        unit, sep, at = u.text, u.sep, u.at
         if not cur:
             cur, first, shown = unit, at, 0
         elif length(f"{cur}{sep}{unit}") <= max_chars:
@@ -607,7 +610,7 @@ def _pack(text: str, max_chars: int, overlap: int, length: Length) -> list[tuple
             tail, held = _tail(cur, overlap - length(sep), length, held) if overlap else ("", [])
             cur, first, shown = (f"{tail}{sep}{unit}", at, len(tail) + len(sep)) if tail else (unit, at, 0)
         held.append((len(cur) - len(unit), u))
-        stop = pos  # the end of the last unit in `cur`
+        stop = at + len(unit)  # the end of the last unit in `cur`
     if cur:
         pieces.append((cur, first, shown, stop))
     return pieces
@@ -826,40 +829,43 @@ def _kind(marker: str, before: str | None = None) -> str:
 
 
 class _Unit(NamedTuple):
-    """A part of a text that `_pack` keeps in one piece. `sep` joins it to the unit before it in the same piece.
-    For a part of a table: `at`, where it starts in the text (None: `_pack` looks for it), and `starts`, the places
-    in it where a repeated tail may start: where a row starts, never the rule line (None: at any word, as in
-    running text)."""
+    """A part of a text that `_pack` keeps in one piece: it starts at `at` in the text, and `sep` joins it to the unit
+    before it in the same piece. `table`: it is a part of a table. `starts`: for whole rows, the places in it where a
+    repeated tail may start: where a row starts, never the rule line (None: at any word, as in running text)."""
 
     text: str
     sep: str
-    at: int | None = None
+    at: int
     starts: tuple[int, ...] | None = None
+    table: bool = False
 
 
 def _units(text: str, budget: int, length: Length) -> list[_Unit]:
     """The text as units within `budget`: paragraphs (joined by a blank line); a paragraph over the
     budget as sentences, a sentence over the budget cut (joined by a space); a Markdown table
-    (`MARKDOWN_TABLE`) over the budget as rows (`_table_units`)."""
+    (`MARKDOWN_TABLE`) over the budget as rows (`_table_units`), also under a first line of text (a heading
+    without a letter or digit, "* * *", stays in its section's text, on the line above the table)."""
     units: list[_Unit] = []
     end = 0
     for para in PARAGRAPH_BREAK.split(text):
         para = para.strip()
         if not para:
             continue
-        start = text.find(para, end)
-        end = start + len(para)
-        if MARKDOWN_TABLE.match(para) and (rows := _table_units(para, start, budget, length)):
-            units.extend(rows)
-            continue
-        if length(para) <= budget:
-            units.append(_Unit(para, "\n\n"))
-            continue
-        sep = "\n\n"
-        for sent in SENTENCE_BREAK.split(para):
-            for part in _cut(sent, budget, length):
-                units.append(_Unit(part, sep))
-                sep = " "
+        at = text.find(para, end)
+        end = at + len(para)
+        whole = length(para) <= budget
+        line = 0 if whole or MARKDOWN_TABLE.match(para) else para.find("\n") + 1
+        rows = _table_units(para[line:], at + line, budget, length) if MARKDOWN_TABLE.match(para[line:]) else []
+        if rows:
+            para = para[:line].rstrip()  # what stands above the table, if anything
+        parts = [para] if whole else [part for sent in SENTENCE_BREAK.split(para) for part in _cut(sent, budget, length)]
+        for n, part in enumerate(filter(None, parts)):
+            at = text.find(part, at)
+            units.append(_Unit(part, " " if n else "\n\n", at))
+            at += len(part)
+        if rows and para:
+            rows[0] = rows[0]._replace(sep="\n")
+        units.extend(rows)
     return units
 
 
@@ -868,13 +874,14 @@ def _table_units(table: str, at: int, budget: int, length: Length) -> list[_Unit
     its rows.
 
     The header row, the rule line under it and the first row after them are one unit, so no piece ends between them.
-    When that row does not fit with the other two, it is a unit of its own, or, when it is over the budget itself, the
-    part of it that fits stays with them. A row over the budget is cut (`_row_parts`). When not even the header row
-    and the rule line fit together, the header row is a row like the others and the rule line, which holds no text, is
-    left out: no piece has a rule line without its header row. No units when no row of a table that long has text."""
+    When that row does not fit with the other two, it is a unit of its own. A row over the budget is its sentences
+    (`_row_parts`); of a first row, the first sentence stays with the header row and the rule line when it fits there, and when it
+    is over the budget itself, the part of it that fits. When not even the header row and the rule line fit together, the header
+    row is a row like the others and the rule line, which holds no text, is left out: no piece has a rule line without its header
+    row. No units when no row of a table that long has text."""
     rows = [m.span() for m in re.finditer(r"[^\n]+", table)]
     if length(table) <= budget:
-        return [_Unit(table, "\n\n", at, (0, *(a for a, _b in rows[2:])))]
+        return [_Unit(table, "\n\n", at, (0, *(a for a, _b in rows[2:])), True)]
     head, data = rows[1][1], rows[2:]
     parts: list[tuple[int, int, tuple[int, ...] | None]] = []  # (from, to, `starts`)
     if length(table[:head]) > budget:
@@ -884,7 +891,9 @@ def _table_units(table: str, at: int, budget: int, length: Length) -> list[_Unit
         parts.append((0, b, (0, a)))
     elif data and length(table[data[0][0]:data[0][1]]) > budget:
         a, b = data.pop(0)
-        n = _row_cut(table, 0, b, budget, length)
+        n = _sentence_end(table, a, b)
+        if length(table[:n]) > budget:
+            n = head if length(table[a:n]) <= budget else _row_cut(table, 0, a, n, budget, length)
         if n <= a:  # no room for text of the row
             n = head
         words = (m.end() for m in re.finditer(r"\s", table[:n]) if m.end() >= a)
@@ -896,21 +905,34 @@ def _table_units(table: str, at: int, budget: int, length: Length) -> list[_Unit
     units: list[_Unit] = []
     for n, (a, b, starts) in enumerate(parts):
         sep = table[parts[n - 1][1]:a] if n else "\n\n"  # between two parts of a row, what stands between them there
-        units.append(_Unit(table[a:b], "\n" if n and "\n" in sep else sep, at + a, starts))
+        units.append(_Unit(table[a:b], "\n" if n and "\n" in sep else sep, at + a, starts, True))
     return units
 
 
+def _sentence_end(table: str, a: int, b: int) -> int:
+    """Where the first sentence that ends in `table[a:b]`, a table row or the rest of one, ends, with the bar that closes its
+    cell: the cells before it that have no full stop belong to it. The row's end when none does."""
+    end = ROW_SENTENCE_END.search(table, a, b)
+    return b if end is None else end.end()
+
+
 def _row_parts(table: str, a: int, b: int, budget: int, length: Length, inside: bool = False) -> list[tuple[int, int, None]]:
-    """The row `table[a:b]`, over the budget (or, `inside`, the rest of one), as parts within it: (from, to, None). Every
-    part has text: empty cells where a part ends (`_row_cut`), or before the next text, are left out."""
+    """The row `table[a:b]`, over the budget (or, `inside`, the rest of one), as parts within it: (from, to, None). A part is
+    a sentence, as in running text, or a piece of one that is over the budget itself (`_row_cut`). Every part has text:
+    empty cells between two parts are in neither, and at the row's end only when they fit."""
     parts: list[tuple[int, int, None]] = []
+    end = a  # of the sentence that the next text stands in
     while (text := CELL_TEXT.search(table, a, b)) is not None:
         bar = table.rfind("|", a, text.start())  # the bar that opens the cell of that text; -1 inside the cell
         if parts or inside:
             a = bar if bar >= 0 else text.start()
-        if length(table[a:b]) <= budget:
-            return [*parts, (a, b, None)]
-        n = _row_cut(table, a, b, budget, length)
+        end = end if end > text.start() else _sentence_end(table, text.start(), b)
+        if CELL_TEXT.search(table, end, b) is None and length(table[a:b]) <= budget:
+            n = b
+        elif end < b and length(table[a:end]) <= budget:
+            n = end
+        else:
+            n = _row_cut(table, a, a, end, budget, length)
         if n > a:
             parts.append((a, n, None))
             a = n
@@ -922,14 +944,17 @@ def _row_parts(table: str, a: int, b: int, budget: int, length: Length, inside: 
     return parts
 
 
-def _row_cut(table: str, a: int, b: int, budget: int, length: Length) -> int:
-    """Where to end a part that starts at `a` of the row `table[a:b]`, over the budget: after the last text before the
-    place `_cut_place` gives, with the bar that closes its cell; `a` when there is none. Never between a backslash and
-    the bar it says is text."""
-    n = a + _cut_place(table[a:b], budget, length)
+def _row_cut(table: str, start: int, a: int, b: int, budget: int, length: Length) -> int:
+    """Where to end a part that starts at `start` (`a`, or the header row above it) and takes in the piece `table[a:b]` of a row
+    as far as the budget goes: after the last cell that ends in the second half of what fits of that piece, else after the last
+    text before the place `_cut_place` gives, with the bar that closes its cell; `start` when there is none. Never between a
+    backslash and the bar it says is text."""
+    n = start + _cut_place(table[start:b], budget, length)
     n -= table[n - 1:n + 1] == "\\|"
-    end = max((m.end() for m in CELL_TEXT.finditer(table, a, n)), default=a)
-    return end + 2 if a < end <= n - 2 and table[end:end + 2] == " |" else end
+    cell = table.rfind(" |", a + 1 + (n - a) // 2, n)
+    n = cell + 2 if cell >= 0 else n
+    end = max((m.end() for m in CELL_TEXT.finditer(table, start, n)), default=start)
+    return end + 2 if start < end <= n - 2 and table[end:end + 2] == " |" else end
 
 
 def _cut(text: str, budget: int, length: Length) -> list[str]:
@@ -991,7 +1016,7 @@ def _tail(text: str, overlap: int, length: Length, held: list[tuple[int, _Unit]]
             break
     else:
         return "", []
-    if held[-1][1].at is not None and CELL_TEXT.search(text, at) is None:
+    if held[-1][1].table and CELL_TEXT.search(text, at) is None:
         return "", []  # nothing but the bars of empty cells
     rest = []
     for start, u in held:

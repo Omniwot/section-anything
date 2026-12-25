@@ -7,6 +7,7 @@ Docling JSON built by hand; no Docling run."""
 from __future__ import annotations
 
 import copy
+import pickle
 import sys
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -28,9 +29,10 @@ class Paged(Builder):
     """A DoclingDocument's JSON with pages, built in reading order. `on(page, top, bottom)` gives the box of the items
     added next, its top and bottom as shares of the page's height from its top."""
 
-    def __init__(self, pages: int = 1) -> None:
+    def __init__(self, pages: int = 1, size: tuple[float, float] = (W, H)) -> None:
         super().__init__()
-        self.d["pages"] = {str(n): {"size": {"width": W, "height": H}, "page_no": n} for n in range(1, pages + 1)}
+        self.d["pages"] = {str(n): {"size": {"width": size[0], "height": size[1]}, "page_no": n} for n in range(1, pages + 1)}
+        self.height = size[1]
         self.box: tuple[int, float, float] = (1, 0.0, 1.0)
 
     def on(self, page: int, top: float, bottom: float) -> Paged:
@@ -41,7 +43,7 @@ class Paged(Builder):
         page, top, bottom = self.box
         prov = [] if kind == "groups" else [{
             "page_no": page, "charspan": [0, len(obj.get("text", ""))],
-            "bbox": {"l": 72.0, "t": H * (1 - top), "r": 540.0, "b": H * (1 - bottom), "coord_origin": "BOTTOMLEFT"}}]
+            "bbox": {"l": 72.0, "t": self.height * (1 - top), "r": 540.0, "b": self.height * (1 - bottom), "coord_origin": "BOTTOMLEFT"}}]
         return super()._add(kind, {**obj, "prov": prov}, parent)
 
 
@@ -171,6 +173,35 @@ def test_numbers_alone_in_a_table_of_one_row_or_one_column_are_still_left_out_wi
     assert last_paragraphs(one_table([["Jars", "Lids"], ["12", "15"]], True)[0]) == ["| Jars | Lids |\n| --- | --- |\n| 12 | 15 |"]
 
 
+def _column_minus_one(b: Builder, ref: str) -> None:
+    cells_of(b, ref)[5]["start_col_offset_idx"] = -1
+
+
+def _paragraph_in_a_cell(b: Builder, ref: str) -> None:
+    group = rich_cell(b, ref, 5)
+    cells_of(b, ref)[5]["text"] = ""
+    b.para("41 blue", group)
+
+
+def _51_columns(b: Builder, ref: str) -> None:
+    cells_of(b, ref).extend({"text": f"lid {c}", "start_row_offset_idx": 0, "start_col_offset_idx": c} for c in range(2, 51))
+
+
+@BOTH
+@pytest.mark.parametrize("change", [_column_minus_one, _paragraph_in_a_cell, _51_columns, None], ids=["a cell without a place", "a paragraph in a cell", "51 columns", "the character cap"])
+def test_with_pages_every_table_that_stays_words_loses_its_rows_of_numbers_alone(paged, change):
+    """As in a table of one column. The document text has them, and without pages the section text too."""
+    b, ref = one_table([["Jars", "Lids"], ["12", "15"], ["30 blue", "41 blue"], ["7", "9"]], paged)
+    if change is not None:
+        change(b, ref)
+    tree = section_anything.section(b.d, max_chars=125 if change is None else 5_000_000)
+    words = " ".join(" ".join(p for p in tree.section_bodies()[0]).split())
+    assert "|" not in words and "30 blue" in words and "12 15\n" in tree.text
+    assert ("12 15" in words, "7 9" in words) == (not paged, not paged)
+    told = [w for w in tree.warnings if "as words" in w]
+    assert [w.endswith("; any row of numbers alone is left out, as a page number is") for w in told] == [paged] * (change in (None, _column_minus_one))
+
+
 def rich_cell(b: Builder, ref: str, n: int) -> str:
     """The `n`th cell of the table refers to a group of its own under the table; the group's ref."""
     group = b.group(ref, "unspecified")
@@ -215,6 +246,15 @@ def test_a_picture_with_a_caption_in_a_cell_keeps_the_table_words():
     b, ref = one_table([["Model", "Bell"], ["City", ""]], False)
     group = rich_cell(b, ref, 3)
     caption = b.text("caption", "A brass bell.", group)
+    b._add("pictures", {"label": "picture", "captions": [{"$ref": caption}]}, group)
+    assert last_paragraphs(b) == ["Model Bell City", "A brass bell."]
+
+
+def test_a_picture_whose_caption_docling_stores_elsewhere_keeps_the_table_words():
+    """The caption is no child of the cell's group or of the picture: only the picture's own list names it."""
+    b, ref = one_table([["Model", "Bell"], ["City", ""]], False)
+    group = rich_cell(b, ref, 3)
+    caption = b.text("caption", "A brass bell.")
     b._add("pictures", {"label": "picture", "captions": [{"$ref": caption}]}, group)
     assert last_paragraphs(b) == ["Model Bell City", "A brass bell."]
 
@@ -288,7 +328,8 @@ def test_a_cell_without_a_usable_place_gives_the_table_as_words_with_a_warning(p
     body = " ".join(tree.section_bodies()[0])
     assert "|" not in body and all(body.count(text) == 1 for row in rows for text in row)
     assert tree.warnings[-1] == ("1 table has cells without a usable row or column number in the Docling document: its "
-                                 "text is given as words, not as a Markdown table")
+                                 "text is given as words, not as a Markdown table"
+                                 + ("; any row of numbers alone is left out, as a page number is" if paged else ""))
     assert b.d == given
 
 
@@ -356,8 +397,163 @@ def test_a_page_head_set_as_a_table_does_not_cut_the_sentence_that_runs_over_the
     assert "Bakery handbook Copy 4\n" in tree.text  # the document text keeps every line
 
 
+def with_a_head_on_every_page(rows_of, pages: int, size: tuple[float, float] = (W, H), foot: bool = False, row: float = 20.0,
+                              edge: float = 36.0, chapters: tuple[str, ...] = ("Baking",), above: Any = None) -> str:
+    """The Markdown body of a document with a table at the head (or `foot`) of every page: its rows are `row` points tall and start
+    `edge` points from the page's edge. The chapters have the same number of pages, and one paragraph on each; `above(page)` is a line of
+    text over the table."""
+    b, height = Paged(pages, size), size[1]
+    per = pages // len(chapters)
+    for page in range(1, pages + 1):
+        rows = rows_of(page)
+        a, z = edge / height, (edge + row * len(rows)) / height
+        if above is not None:
+            b.on(page, max(a - 0.04, 0.0), a - 0.005).para(above(page))
+        if not foot:
+            b.on(page, a, z).table(rows)
+        if (page - 1) % per == 0:
+            b.on(page, 0.46, 0.49).heading(chapters[(page - 1) // per], 1)
+        b.on(page, 0.50, 0.54).para(f"The {NAMES[page % 5]} bread is mixed in the morning, left to rise and then baked on shelf {NAMES[page // 5]}.")
+        if foot:
+            b.on(page, 1 - z, 1 - a).table(rows)
+    tree = section_anything.section(b.d)
+    assert [s["title"] for s in tree.sections if "front_matter" not in s["flags"]] == list(chapters)
+    return tree.to_markdown(body=True)
+
+
 NUMBERS = [["2024", "2025"], ["12", "15"]]
 NAMES = ["Rye", "Oat", "Corn", "Malt", "Plain"]
+HEAD = [["Made by", "Ann"], ["Checked by", "Ben"], ["Day", "4 May 2024"], ["Shelf", "Lower"]]
+
+
+@pytest.mark.parametrize("foot", [False, True], ids=["head", "foot"])
+@pytest.mark.parametrize("number", ["Page {}of5", "Page{}of5", "Sheet {}OF5", "handbook_p{}_final", "KH{}v2", "{}ème page", "{}st page", "стр.{}",
+                                    "第{}页 共5页", "{}ページ", "{}쪽", "หน้า{}"])
+def test_a_page_number_that_touches_a_letter_does_not_bring_a_page_head_back(number, foot):
+    """In many scripts that is how a page number is written."""
+    text = with_a_head_on_every_page(lambda page: [["Bakery handbook", "Copy 4"], ["Kitchen", number.format(page)]], 5, foot=foot)
+    assert "Bakery" not in text and "|" not in text
+
+
+@pytest.mark.parametrize("number", ["Page {}of99", "第{}页"])
+def test_a_page_number_that_touches_a_letter_need_not_go_up_by_one(number):
+    """A file that holds every second page of a book: in the margin, the words of a row are enough, whatever its numbers."""
+    text = with_a_head_on_every_page(lambda page: [["Bakery handbook", "Copy 4"], ["Kitchen", number.format(28 + 2 * page)]], 5)
+    assert "Bakery" not in text and "|" not in text
+
+
+def test_a_page_head_that_names_its_part_by_a_roman_number_stays_out():
+    text = with_a_head_on_every_page(lambda page: [["Bakery handbook", "Copy 4"], [f"Part {['I', 'II', 'III', 'IV', 'V'][page - 1]}", "Kitchen"]], 5)
+    assert "Bakery" not in text and "|" not in text
+
+
+@pytest.mark.parametrize("foot", [False, True], ids=["head", "foot"])
+@pytest.mark.parametrize("rows", [2, 3, 4, 5, 6])
+@pytest.mark.parametrize("size", [(842.0, 595.0), (960.0, 540.0), (595.0, 420.0)], ids=["A4 landscape", "slide", "A5 landscape"])
+def test_a_page_head_that_is_tall_for_its_page_stays_out_when_it_holds_the_page_number(size, rows, foot):
+    """The same rows take more of a low page's height. Page 4 has "Copy 4" too, and the last page's number is the number of pages."""
+    for number in ("Page {} of 8", "第{}页 共8页", "Page {0} ({0})"):
+        text = with_a_head_on_every_page(lambda page, n=number: [["Bakery handbook", "Copy 4"], ["Kitchen", n.format(page)], *HEAD][:rows], 8, size, foot)
+        assert "Bakery" not in text and "|" not in text
+
+
+SLIDE = (960.0, 540.0)
+
+
+@pytest.mark.parametrize("rows_of", [
+    lambda page: [["Loaf", "Sold"], ["Rye", str(90 + 7 * page)]],
+    lambda page: [["Loaf", "Sold"], ["Rye", str(100 + page)]],
+    lambda page: [["Loaf", "Rye"], ["Weight", "900 g"]],
+], ids=["other numbers", "a number that goes up, but is not the page's own", "the same on every page, without its number"])
+def test_that_far_into_the_page_a_small_table_is_data(rows_of):
+    text = with_a_head_on_every_page(rows_of, 5, SLIDE, row=54.0, edge=54.0)
+    assert text.count("\n| --- | --- |\n") == 4  # the one on page 1 stands before the first heading, in no section's text
+
+
+def test_a_form_that_fills_most_of_every_page_is_no_page_head():
+    """The same on every page but for the page's own number, and the first and last text there."""
+    text = with_a_head_on_every_page(lambda page: [["Sheet", str(page)], *([f"{name} bread", "baked by"] for name in NAMES * 2)], 5, row=26.0, edge=30.0)
+    assert text.count("| Rye bread | baked by |") == 8
+
+
+@pytest.mark.parametrize("edge", [54.0, 24.0])
+def test_a_table_with_the_page_number_under_a_line_of_text_is_data(edge):
+    """Each page is about one loaf, whose number is the page's own, and the other values are the same. The line above says that the
+    table is not the page's head, also when it stands so high that the rules for page heads leave it out."""
+    text = with_a_head_on_every_page(lambda page: [["Loaf no.", str(page)], ["Weight", "900 g"], ["Keeps for", "3 days"]], 5, SLIDE, row=50.0, edge=edge,
+                                     above=lambda page: f"{NAMES[page - 1]} bread")
+    assert text.count("| Weight | 900 g |") == 4  # page 1's stands before the first heading
+
+
+CHAPTERS = ("Mixing the bread", "Shaping the loaves", "Heating the oven", "Cleaning the trays")
+
+
+@pytest.mark.parametrize("ahead", [0, 14])
+@pytest.mark.parametrize(("size", "more"), [((W, H), []), (SLIDE, HEAD)], ids=["upright", "slide, six rows"])
+def test_a_page_head_that_names_the_chapter_stays_out_also_in_chapters_of_two_pages(size, more, ahead):
+    """The name stands on two pages only; that it is a heading of the document explains it. `ahead`: how far the printed page
+    number is ahead of the page's place in the file."""
+    def rows(page: int) -> list[list[str]]:
+        return [["Bakery handbook", f"Page {page + ahead}"], [CHAPTERS[(page - 1) // 2], ""], *more]
+
+    text = with_a_head_on_every_page(rows, 8, size, chapters=CHAPTERS)
+    assert ("Bakery" in text) == (bool(more) and ahead > 0)  # that far into the page, only the page's own number is known
+    assert text.count(f"## {CHAPTERS[1]}") == 1
+
+
+@pytest.mark.parametrize("ahead", [0, 14])
+@pytest.mark.parametrize("rows_of", [lambda n: [["Page", n], ["", n]], lambda n: [[n, ""], ["", n]], lambda n: [["Mixing the bread", ""], ["", n]]],
+                         ids=["Page 3", "3", "a chapter and 3"])
+def test_a_page_foot_that_holds_page_numbers_only_stays_out(rows_of, ahead):
+    chapters = CHAPTERS[:1] if rows_of("3")[0][0].startswith("Mixing") else ("Baking",)
+    assert "|" not in with_a_head_on_every_page(lambda page: rows_of(str(page + ahead)), 5, foot=True, row=12.0, chapters=chapters)
+
+
+def test_a_number_of_thousands_of_digits_in_a_page_head_is_read_as_text():
+    text = with_a_head_on_every_page(lambda page: [["Bakery handbook", "7" * 5000], ["Kitchen", f"Page {page}"], *HEAD], 4, SLIDE)
+    assert "Bakery" not in text
+
+
+@pytest.mark.parametrize("last", [lambda k: [["Total", str(4000 + 731 * k)]], lambda k: [["Rye", str(410 + 59 * k)], ["12", "15"]]], ids=["a total", "a name and a row of numbers"])
+def test_the_last_rows_of_long_tables_under_a_group_title_are_data(last):
+    """Each chapter has a table that fills a page and ends at the top of the next one, both times under its header row and a group
+    title, the chapter's own name. The rules for page heads leave out all of these rows; the numbers beside them say that they are data."""
+    b = Paged(12)
+    for k, chapter in enumerate(CHAPTERS):
+        page, lead = 3 * k + 1, [["Loaf", "Sold"], [chapter, ""]]
+        b.on(page, 0.20, 0.23).heading(chapter, 1)
+        b.on(page, 0.25, 0.28).para(LOAVES)
+        b.on(page + 1, 0.05, 0.92).table([*lead, *([name, str(37 * page + 3 * n)] for n, name in enumerate(NAMES * 4))])
+        b.on(page + 2, 0.05, 0.11).table([*lead, *last(k)])
+        b.on(page + 2, 0.40, 0.50).para(LOAVES)
+    text = section_anything.section(b.d).to_markdown(body=True)
+    for k, chapter in enumerate(CHAPTERS):
+        assert text.count(f"| Loaf | Sold |\n| --- | --- |\n| {chapter} |  |\n") == 2 and f"| {chapter} |  |\n| {last(k)[0][0]} | {last(k)[0][1]} |" in text
+
+
+def test_last_rows_whose_names_stand_in_the_long_tables_are_data():
+    """Every row at the top of pages 2, 4 and 6 repeats a row of a table that starts high on three pages or more, so the rules for page heads
+    leave each of them out; but only the header row comes back in the margin itself."""
+    b = Paged(6)
+    b.on(1, 0.10, 0.13).heading("Counts", 1)
+    for page in (1, 3, 5):
+        b.on(page, 0.15 if page == 1 else 0.07, 0.92).table([["Loaf", "Sold"], *([name, str(100 * page + n)] for n, name in enumerate(NAMES * 3))])
+        b.on(page + 1, 0.07, 0.11).table([["Loaf", "Sold"], [NAMES[page // 2], str(7 * page)]])
+        b.on(page + 1, 0.40, 0.50).para(LOAVES)
+    text = section_anything.section(b.d).to_markdown(body=True)
+    assert text.count("| Loaf | Sold |\n") == 6 and all(f"| {NAMES[page // 2]} | {7 * page} |" in text for page in (1, 3, 5))
+
+
+def test_a_title_row_that_repeats_its_section_heading_on_two_pages_is_data():
+    """The rules for page heads leave out a line that repeats a heading on two pages; a head is known by three."""
+    b = Paged(3)
+    b.on(1, 0.20, 0.23).heading("Opening hours", 1)
+    b.on(1, 0.30, 0.50).para(LOAVES * 6)
+    for page, hours in ((2, ["9", "17"]), (3, ["10", "14"])):
+        b.on(page, 0.05, 0.10).table([["Opening hours", ""], hours])
+        b.on(page, 0.20, 0.40).para(LOAVES * 6)
+    bodies = section_anything.section(b.d).section_bodies()[0]
+    assert [p for p in bodies if p.startswith("|")] == [f"| Opening hours |  |\n| --- | --- |\n| {a} | {z} |" for a, z in (("9", "17"), ("10", "14"))]
 
 
 @pytest.mark.parametrize(("rows_of", "first"), [
@@ -484,6 +680,22 @@ def test_the_docling_export_gives_a_table_paragraph_its_whole_character_span(mon
 def test_the_docling_export_of_a_table_with_docling_core():
     pytest.importorskip("docling_core")
     _spans_cover_the_text(section_anything.section(_paged_hours().d).to_docling_document().texts)
+
+
+@BOTH
+def test_a_tree_pickled_before_tables_were_printed_loads_and_gives_words(paged):
+    """An older release's object has no `rows` and no counts of tables; the attributes are taken away here as it lacks them."""
+    b, _ref = one_table(HOURS, paged)
+    tree = section_anything.section(b.d)
+    for name in ("rows", "odd_tables", "tables_over_cap"):
+        del tree.extraction._derived["docling"].__dict__[name]
+    again = pickle.loads(pickle.dumps(tree))
+    body = again.section_bodies()[0][1]
+    assert body == ("Day Opens Closes Monday 9 17 Saturday 10 14")
+    assert again.chunks()[0].text.endswith(body) and body in again.to_markdown(body=True) and again.sections == tree.sections
+    assert body in [e["text"] for e in again.to_unstructured_elements()]
+    new = section_anything.section(b.d)
+    assert pickle.loads(pickle.dumps(new)).section_bodies()[0][1] == HOURS_MD == copy.deepcopy(new).section_bodies()[0][1]
 
 
 def test_a_saved_extraction_keeps_the_words_only(tmp_path):

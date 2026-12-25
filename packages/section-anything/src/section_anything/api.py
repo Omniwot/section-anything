@@ -615,16 +615,18 @@ def _words_left_out(n: int) -> str:
             "apart by default, option infer_furniture) and are left out")
 
 
-def _tables_as_words(odd: int, over_cap: int) -> list[str]:
+def _tables_as_words(odd: int, over_cap: int, paged: bool) -> list[str]:
     """The warnings for tables of a Docling document that are given as words instead of Markdown tables for a reason
-    that their text does not show: `odd` with cells that have no usable place, `over_cap` for the character cap."""
+    that their text does not show: `odd` with cells that have no usable place, `over_cap` for the character cap. With
+    pages (`paged`), the rules for page numbers still read the rows of such a table one by one."""
     out = []
+    lost = "; any row of numbers alone is left out, as a page number is" if paged else ""
     if odd:
         out.append(f"{odd:,} table{' has' if odd == 1 else 's have'} cells without a usable row or column number in the Docling "
-                   f"document: {'its' if odd == 1 else 'their'} text is given as words, not as a Markdown table")
+                   f"document: {'its' if odd == 1 else 'their'} text is given as words, not as a Markdown table{lost}")
     if over_cap:
         out.append(f"{over_cap:,} table{' is' if over_cap == 1 else 's are'} given as words: with the bars of Markdown tables the "
-                   "text would be longer than the limit max_chars")
+                   f"text would be longer than the limit max_chars{lost}")
     return out
 
 
@@ -682,8 +684,8 @@ def _extraction_warnings(ext: Extraction) -> list[str]:
             out.append(_notes_left_out(hints.notes_left_out))
         if hints.intro_left_out:
             out.append(_words_left_out(hints.intro_left_out))
-        return out + _tables_as_words(hints.odd_tables, hints.tables_over_cap)
-    out = [] if hints is None else _tables_as_words(hints.odd_tables, hints.tables_over_cap)
+        return out + _tables_as_words(hints.odd_tables, hints.tables_over_cap, paged=False)
+    out = [] if hints is None else _tables_as_words(hints.odd_tables, hints.tables_over_cap, paged=True)
     empty = [p.n for p in ext.pages if not p.has_text]
     if empty and len(empty) < len(ext.pages):
         out.append(

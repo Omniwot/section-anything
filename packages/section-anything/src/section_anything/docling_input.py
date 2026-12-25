@@ -113,6 +113,10 @@ class DoclingHints:
     odd_tables: int = 0  # tables printed as words because a cell has no usable row or column number (`_odd`)
     tables_over_cap: int = 0  # tables printed as words to keep the text within the character cap (`cap_tables`)
 
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        """An object pickled by an older release gets the fields it lacks: its tables stay words."""
+        self.__dict__.update({**vars(DoclingHints()), **state})
+
     def same_item(self, a: int, b: int) -> bool:
         """Lines `a` and `b` belong to one Docling heading, or Docling does not say otherwise."""
         return a not in self.item or b not in self.item or self.item[a] == self.item[b]
