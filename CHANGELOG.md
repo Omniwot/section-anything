@@ -49,9 +49,9 @@ glyph that the PDF gives no character for. The sections found for a document are
   there, and a rare word typed once right after a dash ("--then") passes for an option.
 - **Very long paragraphs are put together faster.** The time to join the lines of one paragraph grew with the square of
   their number, which shows when thousands of lines follow one another without a break (a long table from Docling). It
-  now grows with their number, as long as the lines hold more than one word each. A made-up paragraph of 64,000 lines
-  of about 100 characters took 0.03 s on a laptop, and 0.1 s with a hyphen at the end of every line; with 0.1.26, 2,000
-  of these lines took 0.7 s and 11.5 s. The text is the same.
+  now grows with their number, as long as the lines hold more than one word each. On a laptop, a made-up paragraph of
+  64,000 lines of about 100 characters took about 0.03 s, and under 0.1 s with a hyphen at the end of every line; with
+  0.1.26, 2,000 of these lines took about 0.6 s, and 8 to 12 s. The text is the same.
 
 ### Loader packages
 
