@@ -17,19 +17,26 @@ CHAR = 5.0  # a character of the made-up lines is this wide, at 10 points
 LEFT, TOP = 72.0, 700.0
 
 
+class Mono(str):
+    """A line of a listing in a monospaced font: its characters are 6 points wide."""
+
+
 def _ext(rows: list) -> Extraction:
     """One page of made-up lines at 10 points. A row is a line's text, set at the left margin 12 points under the row
     before it (one paragraph), or (text, x, y) for a line that starts elsewhere. Several spaces in a row's text are a
-    wide gap on the page; the line's text has one space there, as the extraction gives it."""
+    wide gap on the page; the line's text has one space there, as the extraction gives it. A row of a table whose cells
+    came out as one line is ("cell|cell", (x, x), y)."""
     lines, pos, y = [], 0, TOP + 12
     for i, row in enumerate(rows):
         printed, x, y = row if isinstance(row, tuple) else (row, LEFT, y - 12)
+        char = 6.0 if isinstance(printed, Mono) else CHAR
         text, words = "", []
-        for m in re.finditer(r"\S+", printed):
-            text += " " if text else ""
-            words += [len(text), len(text) + len(m.group(0)), x + CHAR * m.start(), x + CHAR * m.end()]
-            text += m.group(0)
-        lines.append(Line(i=i, page=1, text=text, x0=x, y0=y, x1=words[-1], y1=y + 10, size=10, bold=False,
+        for cell, at in zip(printed.split("|"), x, strict=True) if isinstance(x, tuple) else [(printed, x)]:
+            for m in re.finditer(r"\S+", cell):
+                text += " " if text else ""
+                words += [len(text), len(text) + len(m.group(0)), at + char * m.start(), at + char * m.end()]
+                text += m.group(0)
+        lines.append(Line(i=i, page=1, text=text, x0=words[2], y0=y, x1=words[-1], y1=y + 10, size=10, bold=False,
                           start=pos, end=pos + len(text), words=words))
         pos += len(text) + 1
     pages = [Page(n=1, width=612, height=792, origin_x=0, origin_y=0, rotation=0, has_text=True)]
@@ -112,9 +119,11 @@ def test_offsets_point_at_each_line_when_the_hyphen_goes():
         "The gardener writes the infor", "mation on a card by the gate, and most e(cid:14)", "ciently at night."]
 
 
-def test_a_word_broken_over_three_lines_is_read_as_one():
+def test_a_word_or_an_option_broken_over_three_lines_is_read_as_one():
     """In a narrow column a line can hold a single word: the word that a hyphen breaks starts on the line before."""
     assert _text(["An unself-conscious walk, and then another un-", "self-", "conscious walk."]).endswith("another unself-conscious walk.")
+    rows = ["Set --max-wait=2 or --max-wait-ms=200 for slow disks, or a larger --max-", "wait-", "ms value."]
+    assert _text(rows).endswith("or a larger --max-wait-ms value.")
     # But the word before it, or the last one of the paragraph above, is another word.
     assert _text(["A self-contained unit and a second", "self-", "contained unit."]).endswith("and a second self-contained unit.")
     rows = [("A self-contained unit stands by the gate", 72, 700), ("self-", 72, 660), ("contained units stand by the shed", 72, 648)]
@@ -158,6 +167,8 @@ def test_a_hyphen_after_a_glyph_stays_when_the_document_prints_the_compound_whol
     rows = ["The o(cid:11)-peak rate is low, and an o(cid:11)-peak ticket costs less. The gate opens for o(cid:11)-",
             "peak visits only."]
     assert _text(rows).endswith("The gate opens for o(cid:11)-peak visits only.")
+    assert _text(["The o(cid:11)-pro(cid:12)t plan is a dull one, and so is the second o(cid:11)-", "pro(cid:12)t plan."]).endswith(
+        "the second o(cid:11)-pro(cid:12)t plan.")
     rows = ["A mul(cid:415)-year plan and a mul(cid:415)-year budget were agreed. The club has a mul(cid:415)-",
             "year plan for the pond."]
     assert _text(rows).endswith("The club has a mul(cid:415)-year plan for the pond.")
@@ -167,6 +178,8 @@ def test_a_hyphen_after_a_glyph_stays_when_the_document_prints_the_compound_whol
     assert _text(rows).endswith("Tulips fill the C(cid:3)-shaped bed by the wall.")
     rows = ["A glyph without a character is printed as f(cid:7)-style text. A search does not find f(cid:7)-", "style words."]
     assert _text(rows).endswith("A search does not find f(cid:7)-style words.")
+    # A plain word before the hyphen: the letters of the next one up to its glyph decide, as in any word.
+    assert line_end_hyphen("the self-", "e(cid:14)cient pump", _forms("One self-e(cid:14)cient pump.")) == "keep"
     # Before a capital, and after a glyph that stands alone.
     assert line_end_hyphen("the o(cid:11)-", "Broadway stage", _forms("One o(cid:11)-Broadway stage.")) == "keep"
     assert line_end_hyphen("the (cid:12)-", "shaped bed", _forms("One (cid:12)-shaped bed.")) == "keep"
@@ -258,6 +271,143 @@ def test_an_empty_cell_drawn_as_dashes_is_not_joined_to_the_next_row():
     assert reflow_paragraphs(ext.lines[2:], forms=word_forms(ext), ext=_ext(rows))[0].text == "host -- port -- timeout 30"
 
 
+# A first page of ordinary size, which prints the options --port, --timeout, --file and --keep-going
+BEFORE = [*FILLER, *PROSE,
+          "Pass --file NAMES to read the names of the beds from a file, and --keep-going to see each step that it takes"]
+
+
+def _above(rows: list) -> list:
+    """`rows` one under another, well above the lines that a test sets at y = 700 and lower."""
+    return [(text, LEFT, 1300.0 - 12 * k) for k, text in enumerate(rows)]
+
+
+def _own_page(rows: list, before: list = BEFORE) -> str:
+    """The text of `rows` alone on the second page of a document whose first page holds `before`."""
+    ext = _ext([*before, *rows])
+    ext.pages.append(Page(n=2, width=612, height=792, origin_x=0, origin_y=0, rotation=0, has_text=True))
+    for ln in ext.lines[len(before):]:
+        ln.page = 2
+    return " / ".join(p.text for p in reflow_paragraphs(ext.lines[len(before):], forms=word_forms(ext), ext=ext))
+
+
+RESTORE = "tool restore [--quiet] [--file NAMES] [--to PLACE] --"
+
+
+@pytest.mark.parametrize(("rows", "want"), [
+    (["host = --", "port = --", "timeout = 30", "verbose = no"], "host = -- port = -- timeout = 30 verbose = no"),  # settings
+    (["tool list [--quiet] [--all]", RESTORE, "file NAME", "tool sort [--by KEY]"], f"{RESTORE} file NAME tool sort [--by KEY]"),
+    # A listing with its columns two spaces apart
+    ([Mono(t) for t in ("name         default", "host         --", "port         8080", "log-to-file  --", "timeout      30")],
+     "name default host -- port 8080 log-to-file -- timeout 30"),
+    # A table with 8 points between its columns: the longest cell and the dashes come out as one line
+    ([("host", 72, 700), ("--", 160, 700), ("place of the log|--", (72, 160), 688), ("timeout", 72, 676), ("30", 160, 676)],
+     "host -- place of the log -- timeout 30"),
+    # A reference card: commands in its left column, text in the right one
+    ([("tool list", 72, 700), ("tool copy [--quiet] [--file NAMES] --", 72, 688), ("file NAME", 72, 676),
+      ("The tool keeps the names of the trees in one file", 320, 700), ("for each bed and prints them in that order when", 320, 688)],
+     "tool list tool copy [--quiet] [--file NAMES] -- file NAME The tool keeps"),
+    # A slide, and a verse set in the middle of the page
+    (["Settings to check --", "timeout in seconds", "port of the server"], "Settings to check -- timeout in seconds port of the server"),
+    ([("The gate is old and the path is long --", 236, 700), ("timeout of the mind, a walk along the river", 226, 688),
+      ("to the shed", 306, 676)], "the path is long -- timeout of the mind, a walk along the river to the shed"),
+])
+def test_on_a_page_of_short_lines_the_longest_one_is_not_a_full_line(rows, want):
+    assert want in _own_page(rows)
+
+
+def test_in_a_document_of_mostly_short_lines_a_row_of_settings_is_still_a_short_one():
+    names = [f"{color} {flower}" for color in ("red", "white", "yellow", "blue") for flower in ("rose", "tulip", "aster")] * 9
+    assert _own_page(["place of the log = --", "timeout of the call = 30"], [*FILLER[:12], *BEFORE[-3:], *names]) == \
+        "place of the log = -- timeout of the call = 30"
+
+
+def test_the_margin_is_that_of_the_pages_as_wide():
+    # The document also has pages turned on their side, whose lines run much further to the right.
+    wide = ["The path runs along the river and past the old mill before it turns to the gate by the pond and the shed, and goes on to the lane"] * 60
+    full = "To see each step pass the option on the first line of the file, and for no steps at all then leave out --"
+    ext = _ext([*BEFORE, *wide, full, "keep-going and start again."])
+    ext.pages += [Page(n=n, width=w, height=612, origin_x=0, origin_y=0, rotation=0, has_text=True) for n, w in ((2, 792), (3, 612))]
+    for ln in ext.lines[len(BEFORE):]:
+        ln.page = 2 if ln.i < len(BEFORE) + len(wide) else 3
+    text = reflow_paragraphs(ext.lines[-2:], forms=word_forms(ext), ext=ext)[0].text
+    assert text.endswith("then leave out --keep-going and start again.")
+
+
+def test_only_the_margin_or_other_lines_show_where_the_text_ends():
+    full = "To see each step pass the option on the first line of the file, and for no steps at all then leave out --"
+    rest = "keep-going and start again by the gate."
+    assert len(full) == len(FILLER[0]) + 1
+    # A line that reaches the margin of the document's other pages is full, also when nothing else stands on its page.
+    assert _own_page([full, rest]).endswith("leave out --keep-going and start again by the gate.")
+    # A page whose text ends further left: there its other lines show the edge. One can be as long by chance.
+    short = "For no steps at all, on this page or on the next one, leave out the option --"
+    other = "The path runs along the river and past the old mill to the gate by the pond"
+    assert _own_page([other, other, short, rest]).endswith("leave out the option --keep-going and start again by the gate.")
+    for others in ([other], []):
+        assert _own_page([*others, short, rest]).endswith("leave out the option -- keep-going and start again by the gate.")
+    # Lines that also end in "--" show nothing: three commands, each ended before what it works on.
+    rows = [f"tool {name} [--quiet] [--file NAMES] [--to PLACE] [--owner NAME] --" for name in ("restore", "compare", "arrange")]
+    rows = [line for row in rows for line in (row, "file NAME")]
+    assert _own_page(rows) == " ".join(rows)
+    # A line that runs past the margin does not end at it.
+    rows = [f"{RESTORE[:-3]} [--owner NAME] [--since DATE] [--until DATE] [--limit NUMBER] [--sort KEY] [--by COLOR] --", "file NAME"]
+    assert len(rows[0]) > len(full) + 5
+    assert _own_page(rows) == " ".join(rows)
+
+
+def test_a_line_of_less_than_half_the_usual_width_is_a_short_one():
+    usual = len(FILLER[0])
+    for width, joined in ((usual // 2 + 1, "x --keep-going"), (usual // 2 - 1, "x -- keep-going")):
+        lines = ["x" * width] * 5 + ["x" * (width - 3) + " --", "keep-going to see each step."]  # a narrow block of text
+        assert joined in _own_page(lines)
+
+
+@pytest.mark.parametrize("gap", [6, 10])
+def test_dashes_in_the_last_column_of_a_table_are_a_cell_of_their_own(gap):
+    """A table nearly as wide as the text, on a page with text above it. The longest cell and the dashes beside it come out as
+    one line; the other cells of that column show where it starts."""
+    longest = "the place of the file that the server writes a line to for each call that comes in"
+    last = 144 + CHAR * len(longest) + gap  # the last column starts so many points after the longest cell
+    rows = [("Setting", 72, 700), ("Meaning", 144, 700), ("Default", last, 700),
+            ("host", 72, 688), ("the name that the server answers to", 144, 688),
+            (f"log-to-file|{longest}|--", (72, 144, last), 676),
+            ("timeout", 72, 664), ("the seconds that the server waits", 144, 664), ("30", last, 664)]
+    assert " ".join(_paras([*_above(BEFORE), *rows])).endswith(
+        f"log-to-file {longest} -- timeout the seconds that the server waits 30")
+
+
+def test_dashes_two_spaces_after_the_text_of_a_listing_are_a_cell_of_their_own():
+    rows = ["name         meaning                                                            default",
+            "host         the name that the server answers to                                --",
+            "log-to-file  the place of the file that the server writes a line to by the call  --",
+            "timeout      the seconds that the server waits                                  30"]
+    assert _text([*BEFORE, *map(Mono, rows)]).endswith("writes a line to by the call -- timeout the seconds that the server waits 30")
+
+
+def test_a_wide_gap_before_the_dashes_is_a_cell_and_a_wide_space_of_a_justified_line_is_not():
+    # A line stretched to the margin, at 10 points: with spaces of 12 points it is a loose line of text, with 16 a row of cells.
+    under = ("keep-going and start again.", LEFT, 688)
+    for space, want in ((12, "leave out the --keep-going"), (16, "leave out the -- keep-going")):
+        words, at = "To see each step pass --keep-going to it, and for no steps at all leave out the --".split(), [LEFT]
+        for word in words:
+            at.append(at[-1] + CHAR * len(word) + space)
+        row, full = ("|".join(words), tuple(at[:-1]), 700), "x" * round((at[-1] - space - LEFT) / CHAR)
+        assert want in " ".join(_paras([*_above([full] * 30), row, under]))
+    # The dashes 20 points after a line of ordinary spaces
+    text = "To see each step pass --keep-going to it, and for no steps at all or for the first of them leave out the"
+    row = (f"{text}|--", (LEFT, LEFT + CHAR * len(text) + 20), 700)
+    full = "x" * (len(text) + 6)
+    assert " ".join(_paras([*_above([full] * 30), row, under])).endswith("leave out the -- keep-going and start again.")
+
+
+def test_one_line_that_starts_right_where_the_dashes_stand_does_not_make_them_a_cell():
+    line = "Pass --keep-going to see each step, and to see no steps at all or only the first of them all leave out --"
+    assert len(line) == len(FILLER[0]) + 1
+    number = ("12", LEFT + CHAR * (len(line) - 2), 40)  # a page number in the corner
+    rows = [number, *_above(FILLER), (line, LEFT, 700), ("keep-going and go on.", LEFT, 688)]
+    assert " ".join(_paras(rows)).endswith("leave out --keep-going and go on.")
+
+
 def test_a_table_read_cell_by_cell_keeps_its_dashes_apart():
     # Long form, short form, meaning; "--" says that there is no short form. The first column is the evidence.
     cells = [[("--port", 72, 700), ("-p", 160, 700), ("port to listen on", 220, 700)],
@@ -287,7 +437,7 @@ def test_a_two_column_option_table_read_out_of_order_keeps_the_dashes_apart():
 
 def test_the_end_of_a_commands_options_is_not_joined_to_what_follows():
     # "--" ends the options, and what follows is not the option "--file": a file's name, an address, a call.
-    for name in ("file.txt", "file/a.txt", "file:3", "file@host", "file(3)"):
+    for name in ("file.txt", "file.txt;", "file/a.txt", "file:3", "file@host", "file(3)"):
         rows = ["Read the names with --file names.txt or --file more.txt. To bring back one file only, run tool restore --",
                 f"{name} and look at the result."]
         assert _text(rows).endswith(f"run tool restore -- {name} and look at the result.")
@@ -365,17 +515,29 @@ def test_only_a_line_under_the_dashes_can_go_on_with_the_option():
     assert not joined(320, 700)  # at the top of the next column
     assert not joined(320, 676)  # in the next column or cell, lower
     assert not joined(72, 740)  # higher on the page, read after it
+    assert not joined(90, 684)  # in the same row, a little lower
     assert not joined(-60, 676)  # lower, but in the margin or in the first cell of the next row, with nothing above it
     assert not joined(72, 676, page=2)  # on the next page, whatever its height there
     assert not joined(72, 700, page=2)
 
 
+# A page of two columns, an option broken in the left one
+COLUMNS = [("The tool prints one line for each bed.", 72, 712), ("Pass --keep-going to see each step, and", 72, 700),
+           ("for no steps at all leave out the word --", 72, 688), ("keep-going and start again", 72, 676),
+           ("The other column of this page is as wide as", 320, 712), ("the first one, and says nothing of note", 320, 700)]
+
+
 def test_an_option_broken_in_one_column_of_a_page_is_joined():
-    left = [("Pass --keep-going to see each step, and", 72, 700), ("for no steps at all leave out the word --", 72, 688),
-            ("keep-going and start again", 72, 676)]
-    right = [("The other column of this page is as wide as", 320, 700), ("the first one, and says nothing of note", 320, 688)]
-    assert " ".join(_paras([*left, *right])).startswith(
-        "Pass --keep-going to see each step, and for no steps at all leave out the word --keep-going and start again")
+    assert "for no steps at all leave out the word --keep-going and start again" in " ".join(_paras(COLUMNS))
+
+
+@pytest.mark.parametrize("across", [
+    ("The Garden Guide, volume 3", 230, 760),  # a running head in the middle of the page
+    ("Figure 1. The path by the river, the gate and the shed, with the pond and the old mill to the left of the lane", 72, 300),
+])
+def test_a_line_across_both_columns_keeps_an_option_in_the_left_one_apart(across):
+    """Known limit: that line is taken for the edge of the left column, so every line there seems to have had room."""
+    assert "for no steps at all leave out the word -- keep-going and start again" in " ".join(_paras([across, *COLUMNS]))
 
 
 def test_lines_without_the_places_of_their_words_keep_the_dashes_apart():
@@ -391,6 +553,9 @@ def test_a_line_of_code_past_the_margin_does_not_make_a_full_line_short():
     code = "tool --keep-going --output notes.txt --list names.txt --theme plain --port 8080 --timeout 30 --name first --last yes"
     assert len(option[0]) == len(FILLER[0]) < len(code)
     assert _text([*FILLER, code, *option]).endswith("leave out --keep-going and start again.")
+    # A line that ends half a point past the others is still a line of the text, not one of code.
+    rows = [*FILLER, code, (option[0], LEFT + 0.5, TOP - 12 * (len(FILLER) + 1)), option[1]]
+    assert _text(rows).endswith("leave out --keep-going and start again.")
     # Seven characters short of the margin the line had room for the name's first part ("keep-"): it was ended on purpose.
     short = [option[0].replace("at one error", "early"), option[1]]
     assert _text([*FILLER, *short]).endswith("leave out -- keep-going and start again.")
@@ -420,6 +585,17 @@ def test_a_long_option_broken_after_an_inner_hyphen_keeps_it_when_the_document_p
     assert line_end_hyphen("use the --", "keep-going option", ({}, {})) is None
 
 
+@pytest.mark.parametrize("rest", ["ms; or a larger one.", "ms(2) too.", "ms/s as well.", "ms@gate once.", "ms:90 once."])
+def test_at_an_inner_hyphen_it_does_not_matter_what_follows_the_name(rest):
+    rows = ["Set --max-wait-ms=200 for slow disks, or try a larger --max-wait-", rest]
+    assert _text(rows) == f"Set --max-wait-ms=200 for slow disks, or try a larger --max-wait-{rest}"
+    # Nor in the lines that print the option whole.
+    printed = f"Try --max-wait-{rest}"
+    assert _text([printed, "The card says so, and it also names a larger --max-wait-", "ms value."]).endswith("a larger --max-wait-ms value.")
+    # After a lone "--" it does: "going;" can be a word after a dash.
+    assert line_end_hyphen("try the --", f"max-wait-{rest}", _forms(printed), wrapped=True) is None
+
+
 # -- What counts as an option ---------------------------------------------------------------------
 
 
@@ -427,6 +603,7 @@ def test_a_long_option_broken_after_an_inner_hyphen_keeps_it_when_the_document_p
     ("Set --log.level=debug or --log.format=plain to change the log.", "log"),  # only longer names
     ("Every switch that starts with --no- turns a part off.", "no"),  # the start of a group of names
     ("To see every step, run the tool with the option --keep-", "keep"),  # a name broken at the line's end
+    ("Every switch that starts with --keep-going- is new.", "keep-going"),  # a longer name of a group
     ("while (n > 0) { --count; water(tree); }", "count"),  # code that counts down
     ("<!--config file--> opens the list.", "config"),  # a comment
     ("+--docs", "docs"),  # a drawing of folders
@@ -437,6 +614,53 @@ def test_what_only_looks_like_an_option_is_no_evidence(printed, name):
     assert f"--{name}" not in forms[1]
     assert line_end_hyphen("the shed has two parts --", f"{name} and plank", forms, wrapped=True) is None
     assert line_end_hyphen("the shed has two parts --", f"{name} and plank", _forms(f"Pass --{name} once."), wrapped=True) == "keep"
+
+
+def test_a_dash_typed_without_the_space_after_it_is_no_option():
+    # A slip, in a text that sets no other dash apart. "and" is one of its commonest words.
+    rows = [*FILLER, "It rained --and then it cleared, so the path is dry by now but the bench is not. The gate by the shed is wet --",
+            "and the grass is too."]
+    assert _text(rows).endswith("The gate by the shed is wet -- and the grass is too.")
+
+
+def test_an_option_named_like_a_common_word_needs_more_than_one_print():
+    def joined(uses: int, prints: int, total: int = 1000) -> bool:
+        forms = ({"and": uses, "the": total - uses}, {"--and": prints})
+        return line_end_hyphen("pass --", "and once", forms, wrapped=True) == "keep"
+
+    # One print for every hundredth of the text's words that the name makes up
+    assert joined(10, 1) and not joined(11, 1)
+    assert joined(20, 2) and not joined(22, 2)
+    assert joined(300, 3, 10_000) and not joined(320, 3, 10_000)
+    # In a short text any word is common: up to ten uses are few.
+    assert joined(10, 1, 100) and not joined(11, 1, 100)
+    # A name of two words is as rare as the pair.
+    forms = ({"keep": 50, "going": 50, "the": 900}, {"--keep-going": 1, "keep-going": 2})
+    assert line_end_hyphen("pass --", "keep-going once", forms, wrapped=True) == "keep"
+    # A dash set apart before the very word weighs as much as twenty prints of the option.
+    for prints, how in ((21, "keep"), (19, None)):
+        forms = ({"file": 10, "the": 9990}, {"--file": prints, "-- file": 1, "-- ": 1})
+        assert line_end_hyphen("pass --", "file once", forms, wrapped=True) == how
+
+
+def test_dashes_in_a_row_and_a_number_after_dashes_are_no_option():
+    for before in ("leave out ---", "leave out ----"):
+        assert line_end_hyphen(before, "keep-going and go on", _forms("Pass --keep-going once."), wrapped=True) is None
+    rows = ["Pass --keep-going to see every step of the run, or take the bridge. A rule drawn by hand stands here ---",
+            "keep-going is not its name."]
+    assert _text(rows).endswith("stands here --- keep-going is not its name.")
+    # "--9" has no letters to look up among the words.
+    assert line_end_hyphen("the shed has --", "9 gates", _forms("Pass --9 once."), wrapped=True) is None
+
+
+def test_dashes_inside_other_marks_are_neither_an_option_nor_set_apart():
+    forms = _forms("Pass --_x once, then draw a rule --- like this ---- one.")[1]
+    assert not any(k.startswith("--") for k in forms)
+    option = ({}, {"--keep-going": 3, "--_keep-going": 3})
+    for before in ("docs +--", "<!--", "ate--"):  # a drawing of folders, a comment, a dash without spaces
+        assert line_end_hyphen(before, "keep-going on", option, wrapped=True) is None
+    for before in ("docs +--keep-", "<!--keep-", "ate--keep-", "--_keep-"):  # joined as any other word
+        assert line_end_hyphen(before, "going on", option) == "drop"
 
 
 def test_options_are_counted_with_the_marks_that_may_follow_them():
@@ -476,3 +700,20 @@ def test_a_pdf_with_a_broken_option_and_a_settings_table(tmp_path: Path):
     tree.extraction.save(tmp_path / "saved.json")
     again = section_parts(Extraction.load(tmp_path / "saved.json"), tree.resolved)
     assert [[p.text for p in paras] for _head, paras in again] == tree.section_bodies()
+
+
+def test_a_pdf_with_settings_and_commands_on_pages_of_their_own(tmp_path: Path):
+    prose = ["The path runs along the river and past the old mill before it turns to the gate by the pond and the shed.",
+             "The key hangs on the board by the lamp, and the card under it names the trees that were cut in the spring"]
+    first = "Start the server with server --port 8080 --timeout 30 when both are fixed, and pass --file NAMES to read names."
+    pdf = write_pdf(tmp_path / "manual.pdf", [
+        [("1 Running the server", 14, True), (first, 10, False), *((t, 10, False) for t in prose * 8)],
+        [(t, 10, False) for t in ("tool list [--quiet] [--all]", RESTORE, "file NAME", "tool sort [--by KEY]")],
+        [("2 Settings file", 14, True), *((t, 10, False) for t in prose * 8)],
+        [(t, 10, False) for t in ("host = --", "port = --", "timeout = 30", "verbose = no")],
+    ])
+    tree = section_anything.section(pdf)
+    assert [s["title"] for s in tree.sections] == ["Running the server", "Settings file"]
+    for want in (f"{RESTORE} file NAME tool sort [--by KEY]", "host = -- port = -- timeout = 30 verbose = no"):
+        assert want in tree.to_markdown(body=True)
+        assert any(want in c.text for c in tree.chunks())

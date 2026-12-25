@@ -13,15 +13,28 @@ glyph that the PDF gives no character for. The sections found for a document are
 - **A long command option broken at the end of a line is joined.** In section text, the Markdown body and the chunks:
   - Broken inside its name ("--max-wait-" / "ms"), an option is joined as the document prints it within its lines:
     whole ("--max-wait-ms", where 0.1.26 gave "--max-waitms"), or without that hyphen when the document prints that
-    form more often. When it prints neither, the join is as in 0.1.26.
+    form more often. When it prints neither, or both as often, the join is as in 0.1.26.
   - Broken right after its dashes ("--" / "keep-going"), an option is joined ("--keep-going", where 0.1.26 gave
-    "-- keep-going") only when the page and the text both show that it is one: the next line is printed right under the
-    line that ends in "--"; that line had no room left for the first part of the name; and the document prints the
-    option whole within its lines, far more often than chance would put the same word after a dash.
+    "-- keep-going") only when the page and the text both show that it is one:
+    - the next line is printed right under the line that ends in "--";
+    - that line is a full one: at least half as wide as the document's lines mostly are and a quarter as wide as its
+      text, and with no room left for the first part of the name before the right edge of the text, which the document's
+      margin or two other lines of the page must show;
+    - the dashes follow a word on their line, and do not look like a cell of a table (a wide gap before them, or two
+      other lines that start right where they stand);
+    - the next line starts with a whole option name, and the document prints that option within its lines far more
+      often than chance would put the word after a dash. One print is enough for most names, not for a word as common
+      as "and".
   - In every other case a "--" at the end of a line keeps the space after it, as in 0.1.26: a dash between words, an
-    empty cell of a table, a comment mark, the end of a command's options. So does an option that the document never
-    prints whole, and one broken in a narrow table cell, at the foot of a column or at the end of a page. A table row
-    or an item of a Docling document is never joined to the next one this way.
+    empty cell of a table, a comment mark, the end of a command's options. Some broken options keep it too:
+    - one that the document never prints whole, or prints too rarely for so common a word or beside many dashes set
+      apart, and one whose name has no letters;
+    - one broken in a narrow column or table cell, at the foot of a column, at the end of a page, in the left column of
+      a page where a line runs across both columns (a running head in the middle, a wide caption), or on a page with so
+      little text that nothing shows its edge;
+    - one whose name runs on to a third line or stands in brackets ("[no-]color"), and one followed right away by a
+      mark that a line of code, a path or an address can have there (";", "(", "/", "@", or ":" or "." before a letter);
+    - every one in a Docling document, whose items and table rows are never joined to the next one this way.
 - **A word broken after a glyph without a character is joined.** Some PDFs give a ligature no character; it comes out
   as a code such as "(cid:14)". Since 0.1.25 a word broken right after one kept its hyphen, with a space
   ("e(cid:14)- ciently"). Now it is joined as any other broken word ("e(cid:14)ciently"), and as with any other word
@@ -30,19 +43,23 @@ glyph that the PDF gives no character for. The sections found for a document are
   still keep the hyphen and the space.
 - On 150 development PDFs (45,766 pages) the sections are the same in all 150, and 123 line ends are joined in another
   way than in 0.1.26: 94 after the dashes of an option, 22 inside an option's name and 7 after a glyph's code. Each was
-  read by hand, and all are right now. Known gap: when a document prints an option and sets no other "--" apart, a dash
-  at the end of a full line is still joined if the next word happens to be that option's name.
+  read by hand, and all are right now.
+- Known gap: a dash at the end of a full line is still joined when the next word happens to be the name of an option the
+  document prints, unless it sets many other dashes apart. The same goes for the "--" that ends a command's options
+  there, and a rare word typed once right after a dash ("--then") passes for an option.
 - **Very long paragraphs are put together faster.** The time to join the lines of one paragraph grew with the square of
   their number, which shows when thousands of lines follow one another without a break (a long table from Docling). It
-  now grows with their number. The text is the same.
+  now grows with their number, as long as the lines hold more than one word each. A made-up paragraph of 64,000 lines
+  of about 100 characters took 0.03 s on a laptop, and 0.1 s with a hyphen at the end of every line; with 0.1.26, 2,000
+  of these lines took 0.7 s and 11.5 s. The text is the same.
 
 ### Loader packages
 
 - `lightrag-section-anything` builds its blocks with the library's line joining, but without the document's word counts
-  and the places of its lines. So its blocks get the change for a word broken after a "(cid:N)" code, with the hyphen
-  always dropped before a lower-case letter, as in any other word there ("o(cid:11)-" / "peak" gives "o(cid:11)peak"),
-  and they do not get the change for command options. The other loader packages take the library's section text and get
-  both.
+  and the places of its lines. So its blocks get the faster join and the change for a word broken after a "(cid:N)"
+  code, with the hyphen always dropped before a lower-case letter, as in any other word there ("o(cid:11)-" / "peak"
+  gives "o(cid:11)peak"), and they do not get the change for command options. The other loader packages take the
+  library's section text and get all of it.
 
 ## 0.1.26 (2026-12-22)
 
