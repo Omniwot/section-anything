@@ -485,6 +485,69 @@ def test_a_table_with_the_page_number_under_a_line_of_text_is_data(edge):
     assert text.count("| Weight | 900 g |") == 4  # page 1's stands before the first heading
 
 
+@pytest.mark.parametrize("rows_of", [
+    lambda page: [["Week", "Loaves"], [str(page), f"{page * 37 % 90} sold"]],
+    lambda page: [["Week", str(page)], ["Loaves so far", str(page + 40)]],
+], ids=["another number that differs", "a second number that goes up with the pages"])
+@pytest.mark.parametrize(("size", "edge", "row"), [((W, H), 79.0, 47.0), (SLIDE, 54.0, 54.0)], ids=["upright", "slide"])
+def test_further_in_a_table_with_the_page_number_is_data_when_another_number_changes(size, edge, row, rows_of):
+    """The first text on its page, and the number of the week is the page's own: every other number has to stay the same."""
+    text = with_a_head_on_every_page(rows_of, 8, size, edge=edge, row=row)
+    assert text.count("| Week |") == 7  # the one on page 1 stands before the first heading, in no section's text
+
+
+@pytest.mark.parametrize("foot", [False, True], ids=["head", "foot"])
+@pytest.mark.parametrize("size", [(W, H), (842.0, 595.0), (720.0, 540.0), SLIDE], ids=["upright", "A4 landscape", "slide 4:3", "slide 16:9"])
+def test_how_far_in_a_table_that_changes_by_the_page_number_alone_is_taken_for_a_page_head(size, foot):
+    """A known limit: one record on each page, whose number is the page's place in the file. Nothing else stands at the edge; the middle of
+    the table is just less, then just more than a sixth of the page's longer side from it."""
+    for inside in (3.0, -3.0):
+        text = with_a_head_on_every_page(lambda page: [["Batch", str(page)], ["Oven", "north"]], 5, size, foot, edge=max(size) / 6 - 20.0 - inside)
+        assert text.count("| Oven | north |") == (0 if inside > 0 else 5 if foot else 4)
+
+
+@pytest.mark.parametrize("above", ["Bakery handbook", [["2024", "7"], ["12", "15"]]], ids=["a line that is left out", "a table of numbers, which is printed"])
+def test_text_that_the_rules_for_page_furniture_read_as_their_own_does_not_stand_over_a_table(above):
+    """The table under it counts as the first text on its page: the right answer for a page head in two parts, a known limit for a record."""
+    b = Paged(6, SLIDE)
+    b.on(1, 0.20, 0.23).heading("Mills", 1)
+    b.on(1, 0.40, 0.60).para(LOAVES)
+    for page in range(2, 7):
+        b.on(page, 0.10, 0.18)
+        b.para(above) if isinstance(above, str) else b.table(above)
+        b.on(page, 0.20, 0.32).table([["Batch", str(page)], ["Oven", "north"]])
+        b.on(page, 0.40, 0.60).para(f"The {NAMES[page - 2]} bread is mixed in the morning and left to rise.")
+    text = section_anything.section(b.d).to_markdown(body=True)
+    assert "Batch" not in text and "Bakery" not in text and text.count("| 2024 | 7 |") == (0 if isinstance(above, str) else 5)
+
+
+@pytest.mark.parametrize(("line", "printed"), [(None, 0), ("{} loaves are on the shelf.", 5)], ids=["nothing under it", "a line of text under it"])
+def test_a_table_with_the_page_number_at_the_foot_of_a_page(line, printed):
+    """Page 4 holds nothing else. The line under the table is the lowest text of its page wherever Docling's reading order has it."""
+    b = Paged(6, SLIDE)
+    b.on(1, 0.20, 0.23).heading("Mills", 1)
+    b.on(1, 0.40, 0.60).para(LOAVES)
+    for page in range(2, 7):
+        if line:
+            b.on(page, 0.86, 0.90).para(line.format(NAMES[page - 2]))
+        if line or page != 4:
+            b.on(page, 0.40, 0.60).para(f"The {NAMES[page - 2]} bread is mixed in the morning and left to rise.")
+        b.on(page, 0.70, 0.82).table([["Batch", str(page)], ["Oven", "north"]])
+    text = section_anything.section(b.d).to_markdown(body=True)
+    assert text.count("| Oven | north |") == printed
+
+
+def test_a_page_number_beside_the_word_page_and_a_number_that_stays_are_a_page_head():
+    """No row holds other words. The printed page numbers go up by two."""
+    text = with_a_head_on_every_page(lambda page: [["Page", str(2 * page + 1)], ["", "12"]], 5)
+    assert "|" not in text
+
+
+def test_a_row_of_numbers_says_nothing_against_a_page_head():
+    text = with_a_head_on_every_page(lambda page: [["Bakery handbook", "Kitchen"], ["", str(page * page)]], 5)
+    assert "|" not in text
+
+
 CHAPTERS = ("Mixing the bread", "Shaping the loaves", "Heating the oven", "Cleaning the trays")
 
 

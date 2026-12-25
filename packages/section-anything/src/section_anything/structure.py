@@ -27,6 +27,7 @@ object itself, so they are freed with it and are safe across threads.
 from __future__ import annotations
 
 import bisect
+import math
 import re
 import statistics
 from dataclasses import dataclass, field
@@ -1302,13 +1303,15 @@ def _table_furniture(ext: Extraction, hints: DoclingHints, out: set[int], band_o
         return words(ln) + numbered(ln, False) + numbered(ln, True)
 
     pages: dict[tuple, set[int]] = {key: set() for rows in dropped for ln in rows for key in keys(ln)}
-    standing: dict[int, list[float]] = {}  # per page, where its lines of text stand
+    standing: dict[int, tuple[float, float]] = {}  # per page, how low and how high its lines of text stand
     for ln in ext.lines:
         for key in keys(ln):
             if key in pages:
                 pages[key].add(ln.page)
         if ln.i not in out or ln.i in band_only:
-            standing.setdefault(ln.page, []).append((ln.y0 + ln.y1) / 2)
+            middle = (ln.y0 + ln.y1) / 2
+            low, high = standing.get(ln.page, (middle, middle))
+            standing[ln.page] = min(low, middle), max(high, middle)
 
     def back(keys: list[tuple]) -> list[tuple]:
         return [key for key in keys if len(pages[key]) >= ZONE_MIN_PAGES]
@@ -1322,8 +1325,8 @@ def _table_furniture(ext: Extraction, hints: DoclingHints, out: set[int], band_o
         known = [bool(back(words(ln))) for ln in rows]
         if all(k or f for k, f in zip(known, figures, strict=True)) and any(k and w for k, w in zip(known, worded, strict=True)):
             return True
-        head = margin(first, deep=True) == "head"
-        if not all(y < first.y1 if head else y > first.y0 for y in standing.get(first.page, [])):
+        low, high = standing.get(first.page, (math.inf, -math.inf))
+        if (high >= first.y1) if margin(first, deep=True) == "head" else (low <= first.y0):
             return False
         chapter = [canon(ln.text) in headings for ln in rows]
         ahead = [{key[3] for key in back(numbered(ln, False))} for ln in rows]

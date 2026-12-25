@@ -15,6 +15,7 @@ import pytest
 
 import section_anything
 from section_anything import chunk_sections
+from section_anything.chunking import _pack
 
 from test_docling_no_pages import Builder
 from test_docling_tables import NAMES, Paged
@@ -199,6 +200,17 @@ def test_chunk_sections_finds_a_table_under_a_first_line_of_text():
     assert [c.text for c in small] == ["\n".join([NOON.strip(), *table[:5]])]
 
 
+def test_a_line_of_text_stays_with_the_table_under_it_when_both_fit_the_limit():
+    table = markdown(STATIONS)[:6]
+    block = "\n".join([NOON.strip(), *table])
+    for size in range(0, 400, 7):
+        text = "\n\n".join(filter(None, [("Rye. " * 90)[:size].strip(), block, "The end is near. " * 20]))
+        for overlap in (0, 60):
+            chunks = chunk_sections([{"title": "Readings", "level": 1, "text": f"Readings\n{text}"}], max_chars=400, min_chars=0, overlap_chars=overlap)
+            assert sum(block in c.text for c in chunks) == 1
+            assert all(c.text.startswith(block) or f"\n\n{block}" in c.text for c in chunks if block in c.text)
+
+
 def test_chunk_sections_cuts_a_markdown_table_in_its_input_the_same_way():
     table = "\n".join(markdown(STATIONS))
     chunks = chunk_sections([{"number": "", "title": "Readings", "level": 1, "text": f"Readings\n{NOON}\n\n{table}"}], max_chars=400, min_chars=0)
@@ -237,6 +249,38 @@ def test_a_repeated_tail_starts_at_the_start_of_a_row(overlap):
         assert before.end <= after.start  # the span leaves the repeated rows out
 
 
+@pytest.mark.parametrize("head", ["* * *", "Shelf"])
+def test_a_repeated_tail_starts_at_the_start_of_a_row_also_under_a_heading_without_a_letter(head):
+    """The heading and the table fit the limit together; the text after them is cut."""
+    b = Builder()
+    b.heading(head, 1)
+    b.table(STATIONS[:6])
+    b.para("word " * 300)
+    tree, lines, tails = section_anything.section(b.d), markdown(STATIONS[:6]), 0
+    for cap in range(300, 420, 10):
+        for overlap in (40, 60, 80, 100):
+            for before, after in zip(chunks := tree.chunks(max_chars=cap, min_chars=0, overlap_chars=overlap), chunks[1:], strict=False):
+                first = after.text.split("\n")[0]
+                if "|" in after.text and first in before.text:  # it repeats a part of the table
+                    tails += 1
+                    assert first in (lines[0], *lines[2:]), first
+                assert len(after.text) <= cap
+    assert tails > 20
+
+
+def test_a_repeated_tail_may_start_inside_the_line_above_a_table_or_at_the_table():
+    block = "\n".join(["The jars stand by the door.", "| Jar | Place |", "| --- | --- |", "| Blue | Left |"])
+    text = f"{block}\n\n{'x' * 500}"
+    seen = set()
+    for overlap in range(10, len(block) + 2):
+        chunks = chunk_sections([{"title": "Jars", "level": 1, "text": f"Jars\n{text}"}], max_chars=len(block) + overlap + 2, min_chars=0, overlap_chars=overlap)
+        tail = chunks[1].text.split("\n\n")[0] if "|" in chunks[1].text else ""
+        assert chunks[0].text == block and block.endswith(tail)
+        seen |= {len(block) - len(tail)} - {len(block)}
+    row, table = block.index("| Blue"), block.index("| Jar")
+    assert seen == {row, table, *(m.end() for m in re.finditer(" ", block[:table]))}
+
+
 def test_a_repeated_tail_inside_a_row_over_the_cap_starts_at_a_word():
     rows = [["No", "Remark"], ["1", " ".join(f"word{k}" for k in range(200))]]
     chunks = section_of(rows).chunks(max_chars=300, overlap_chars=50, min_chars=0)
@@ -267,9 +311,61 @@ def test_a_repeated_tail_is_never_the_bars_of_empty_cells_alone():
     for cap in range(50, 90):
         chunks = section_of(rows).chunks(max_chars=cap, overlap_chars=12, min_chars=0)
         assert not any(re.match(r"[|\s]+(?:\n|$)", c.text) for c in chunks)
+    for line in ("", "The tools.\n"):  # a table in the input of chunk_sections can end in a row without text, also under a line of text
+        text = f"{line}| Tool | Use |\n| --- | --- |\n| Rake | beds |\n|  |  |\n\n{'word ' * 100}"
+        chunks = chunk_sections([{"title": "Tools", "level": 1, "text": f"Tools\n{text}"}], max_chars=110, min_chars=0, overlap_chars=12)
+        assert len(chunks) > 3 and chunks[0].text.endswith("|  |  |") and chunks[1].text.startswith("word")
+
+
+def test_a_repeated_tail_of_running_text_may_be_bars():
+    text = f"{'word ' * 18}| | |\n\n{'x' * 200}"
+    chunks = chunk_sections([{"title": "Tools", "level": 1, "text": f"Tools\n{text}"}], max_chars=108, min_chars=0, overlap_chars=8)
+    assert chunks[0].text.endswith("word | | |") and chunks[1].text.startswith("| | |\n\nx")
+
+
+# -- Lead-ins ------------------------------------------------------------------------------------------------
+
+
+LONG = "wash the bowl and dry it with a clean cloth before the next loaf goes in."
+
+
+@pytest.mark.parametrize("rows", [
+    [["Room", "Remark"], ["Oven", f"Do this at night: (a) {LONG}"], ["Yard", f"In the morning (a) {LONG} (b) {LONG}"]],
+    [["No", "Remark"], ["7", f"Do this in order: (a) {LONG} (b) {LONG} (c) {LONG}"], ["(d)", "rinse"], ["(e)", LONG]],
+], ids=["a list in another row's cell", "a list in one cell"])
+@pytest.mark.parametrize("overlap", [0, 30])
+def test_a_chunk_that_starts_inside_a_table_gets_no_lead_in(rows, overlap):
+    chunks = section_of("Do the jobs as follows:", rows).chunks(max_chars=130, min_chars=0, lead_in=True, overlap_chars=overlap)
+    assert any("(b)" in c.text and "(a)" not in c.text for c in chunks) and not any(c.lead_in for c in chunks)
+
+
+def test_list_items_beside_a_table_keep_their_lead_in():
+    """One item is the line above a table that fits the limit with it; the others stand after a table that is cut."""
+    table = "| Jar | Place |\n| --- | --- |\n| Blue | Left |"
+    text = f"Do this at night:\n\n(a) {LONG}\n\n(b) Fill the jars.\n{table}"
+    chunks = chunk_sections([{"title": "Jobs", "level": 1, "text": f"Jobs\n{text}"}], max_chars=100, min_chars=0, lead_in=True)
+    assert [c.lead_in for c in chunks if c.text.startswith("(b)")] == ["Do this at night:"]
+    chunks = section_of(STATIONS, "Do this at night:", f"(a) {LONG}", f"(b) {LONG}").chunks(max_chars=100, min_chars=0, lead_in=True)
+    assert [c.lead_in for c in chunks if c.text.startswith("(b)")] == ["Do this at night:"]
+    assert not any(c.lead_in for c in chunks if c.text.startswith("|"))
 
 
 # -- Places in the document text ---------------------------------------------------------------------------
+
+
+def test_sentences_that_repeat_have_their_own_places():
+    tree = section_of("Rye. " * 3 + "The loaves rise. " * 30)
+    chunks = tree.chunks(max_chars=100, min_chars=0)
+    assert len(chunks) > 4 and all(tree.text[c.start:c.end] == c.text for c in chunks)
+    assert all(after.start == before.end + 1 for before, after in zip(chunks, chunks[1:], strict=False))
+
+
+def test_every_piece_comes_with_its_place_and_says_whether_it_starts_in_a_table():
+    table = "\n".join(markdown(STATIONS[:9]))
+    text = f"\n\n  {NOON * 5}\n\n{table}\n\nThe loaves.\n{table}\n\n{NOON * 5}"
+    pieces = _pack(text, 160, 0, len)
+    assert all(text[at:].startswith(piece[:20]) and text[:stop].endswith(piece[-20:]) for piece, at, _shown, stop, _table in pieces)
+    assert [starts for *_place, starts in pieces] == [piece.startswith("|") for piece, *_place in pieces] and pieces[0][1] == 4
 
 
 def test_a_row_of_dashes_is_not_taken_for_the_rule_line_that_was_left_out():
@@ -361,6 +457,36 @@ def test_a_number_in_a_row_that_came_back_is_no_marker(row):
     chunks = tree.chunks(max_chars=200, min_chars=0)
     assert f"| {' | '.join(row)} |" in chunks[0].text
     assert [bool(c.footnotes) for c in chunks] == [False] * (len(chunks) - 1) + [True] and chunks[-1].footnotes[0]["found_by"] == "position"
+
+
+@pytest.mark.parametrize(("ref", "header", "cell"), [
+    (". 2", "CO2", "Day {} of page {}"), (" 2", "CO2", "Day {} of page {}"), ("2", "CO2", "Day {} of page {}"), (". 10", "PM10", "Day {} of page {}"),
+    (". 2", "Gas", "CO2 on day {} of {}"), (". 2", "Gas", "Day {} of page {}")],
+    ids=["after a full stop", "after a word", "at a word", "two digits", "in a row of the table", "no such word"])
+def test_a_note_goes_to_the_sentence_with_its_marker_and_not_to_a_word_with_that_digit_in_a_row_that_came_back(ref, header, cell):
+    """The rows repeat from page to page, so the rules for page heads leave them out and the text keeps them."""
+    number = "".join(c for c in ref if c.isdigit())
+    b = Paged(5)
+    for page in range(1, 6):
+        b.on(page, 0.10, 0.13).heading(f"{NAMES[page - 1]} mill", 1)
+        b.on(page, 0.20, 0.40).table([["Time", header, "Dust"], *([cell.format(k, 7 * page), "low", "none"] for k in (1, 3, 4))])
+        b.on(page, 0.50, 0.60).para(f"In the {NAMES[page - 1]} mill the readings by the door were low{ref if page == 4 else ''} And the gate stayed shut until noon on most days.")
+    b.on(4, 0.80, 0.82).text("footnote", f"{number} Read at noon.")
+    tree = section_anything.section(b.d, separate_footnotes=True)
+    at = tree.text.index(f"were low{ref}") + len(f"were low{ref}") - 1
+    on = [c for c in tree.chunks(max_chars=110, min_chars=0) if c.footnotes]
+    assert [f["found_by"] for c in on for f in c.footnotes] == ["marker"] and on[0].start <= at < on[0].end
+
+
+def test_a_marker_in_a_table_that_stands_on_one_page_only_still_wins_over_a_number_in_a_sentence():
+    """No rule for page heads leaves its header row out, so the row counts like any other line."""
+    b = Paged()
+    b.on(1, 0.10, 0.13).heading("Loaves", 1)
+    b.on(1, 0.20, 0.40).table([["Loaf1", "Weight"], ["Rye", "light"], ["Oat", "heavy"]])
+    b.on(1, 0.50, 0.60).para("The loaves rise for 1 hour in the cellar and are then set on the shelf by the door.")
+    b.on(1, 0.80, 0.82).text("footnote", "1 Weighed with the crust.")
+    chunks = section_anything.section(b.d, separate_footnotes=True).chunks(max_chars=90, min_chars=0)
+    assert [c.text.startswith("| Loaf1 |") for c in chunks if c.footnotes] == [True]
 
 
 def test_a_note_without_a_marker_goes_on_the_chunk_with_the_last_row_of_the_table_before_it():

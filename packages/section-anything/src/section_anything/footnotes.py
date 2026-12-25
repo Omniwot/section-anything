@@ -173,7 +173,8 @@ def separate(ext: Any, resolved: list[dict], furniture: set[int], text_furniture
 
     `furniture` is the set the sections were found without (`structure.furniture_of`): it says which
     notes the furniture rules drop, and a note's marker is looked for in the lines it keeps. In a table row that
-    it drops and the text keeps, only a marker set as one counts ("*", "(3)", "Loaf1"): any other number is a value.
+    it drops and the text keeps, only a marker set as one counts ("*", "(3)", "Loaf1"), any other number is a value, and only
+    when no other line of the page has the marker.
     `text_furniture` is the set the text leaves out (`structure.text_furniture_of`, a part of
     `furniture`; the same set when not given): the offsets are places in that text, the section
     bodies without `text_furniture` and without the note lines."""
@@ -240,7 +241,9 @@ def separate(ext: Any, resolved: list[dict], furniture: set[int], text_furniture
 
     def by_marker(marker: Marker, page: int) -> tuple[int, int] | None:
         for p in (page, page - 1):
-            found = [(s, ln, pos) for ln in page_lines.get(p, []) for pos, s in references(marker, lines[ln].text) if s == 2 or ln not in rows]
+            # in a row that came back only when no other line of the page has the marker: "CO2" there is no note 2
+            found = [(-1 if ln in rows else s, ln, pos) for ln in page_lines.get(p, [])
+                     for pos, s in references(marker, lines[ln].text) if s == 2 or ln not in rows]
             if not found:
                 continue
             best = max(s for s, _ln, _pos in found)
