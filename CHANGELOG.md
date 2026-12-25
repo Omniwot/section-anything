@@ -32,10 +32,9 @@ sections found for any document, are as in 0.1.26.
   cut: at the end of a sentence, as running text is, and a sentence over the limit at the end of a cell or at a space
   (anywhere, as a last resort), without the empty cells at the cut. The header row is not repeated in the later chunks.
   With `overlap_chars`, the repeated tail starts at the start of a row, unless that row is itself cut. `Chunk.start` and
-  `Chunk.end` give the place of the chunk's cells in `tree.text`, which has no bars. With `lead_in=True`, a chunk that
-  starts inside a table gets no lead-in, as neither the rows nor a list inside a cell are read as list items: one that
-  starts at a row "(b)" no longer gets the line that introduces the rows, nor one at a "(b)" in a cell the words before
-  its "(a)".
+  `Chunk.end` give the place of the chunk's cells in `tree.text`, which has no bars. With `lead_in=True`, neither
+  a table's rows nor a list inside a cell are read as list items: a chunk that starts at a row "(b)" no longer gets the
+  line that introduces the rows, nor one that starts at a "(b)" in a cell the words that introduce that list.
   `chunk_sections` cuts a Markdown table in its input in the same way (a header row, a rule line, then rows, each between
   bars; a paragraph of its own, or under one line of text); before, such a paragraph was cut at sentence ends.
 

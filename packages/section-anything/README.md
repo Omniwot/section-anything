@@ -566,9 +566,9 @@ for chunk in tree.chunks(max_chars=1500):
   item) and whose list has items of the same kind as the chunk's item, found by looking back over
   list items (and the paragraphs that continue them) within the chunk's own section; at most 300
   characters; not counted in `max_chars`. With `overlap_chars`, the chunk's own first paragraph
-  (after the repeated tail) decides. A chunk whose own text starts inside a Markdown table gets no
-  lead-in: neither its rows nor a list inside a cell are read as list items. `text` does not change.
-  With the default, `lead_in` is "" on every chunk and `prefixed_text` is the heading path and the text.
+  (after the repeated tail) decides. In a Markdown table, neither the rows nor a list inside a cell are
+  read as list items. `text` does not change. With the default, `lead_in` is "" on every chunk and
+  `prefixed_text` is the heading path and the text.
 - `section_anything.chunk_sections(sections, ...)` does the same on section dicts with `text`
   (as `to_dict(text=True)` gives), for trees loaded back from JSON. That text is the document's
   own, line by line: a Docling document's tables are words in it, not Markdown tables.
