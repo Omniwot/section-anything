@@ -294,6 +294,20 @@ def test_a_long_tail_that_holds_a_part_of_the_tail_before_starts_at_a_row():
         assert all(len(c.text) <= cap and c.text.startswith(HEAD) for c in chunks)
 
 
+def test_the_tail_is_as_many_rows_as_the_overlap_holds():
+    """Also when the piece before starts with the header and a tail of its own."""
+    tree = tree_of(BEDS)
+    for cap in range(280, 330, 7):
+        for overlap in range(30, 200, 9):
+            if 3 * len(HEAD) > cap - overlap:
+                continue
+            chunks = tree.chunks(max_chars=cap, min_chars=0, overlap_chars=overlap)
+            for before, c in zip(chunks, chunks[1:], strict=False):
+                rows, own = before.text.split("\n")[2:], tree.text[c.start:c.end].count("\n") + 1
+                most = max(k for k in range(len(rows) + 1) if len("\n".join(rows[len(rows) - k:])) < overlap)
+                assert c.text.split("\n")[2:-own] == rows[len(rows) - most:]
+
+
 def test_a_tail_that_reaches_back_to_the_header_is_not_given_it_again():
     rows = [["A", "B"], ["1", "2"], *([str(k), " ".join(["word"] * 20)] for k in range(5))]
     head = "| A | B |\n| --- | --- |"
