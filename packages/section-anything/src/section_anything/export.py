@@ -72,6 +72,7 @@ class Paragraph:
     lines: list[Any] = field(default_factory=list)
     offsets: list[int] = field(default_factory=list)
     rows: list[Runs] | None = None  # a Markdown table: the `runs` of each line, one line per row
+    header: int = 0  # a Markdown table: how many of its first rows are its header by the source's own marks
 
     def runs(self, k: int) -> Runs:
         """The characters of `text` that are characters of `lines[k]`, in order: (from, to, where the first of
@@ -161,10 +162,11 @@ def table_rule(width: int) -> str:
     return "|" + " --- |" * width
 
 
-def table_paragraph(rows: list[tuple[Any, tuple[str, ...]]]) -> Paragraph:
+def table_paragraph(rows: list[tuple[Any, tuple[str, ...]]], header: int = 0) -> Paragraph:
     """The rows of one table, each its line and its cells by column, as one paragraph: a Markdown table, one line per
-    row, with the rule line under the first."""
-    out = Paragraph("", rows=[])
+    row, with the rule line under the first. `header`: how many of the first rows are the table's header (0 as well when
+    no row follows them)."""
+    out = Paragraph("", rows=[], header=header if header < len(rows) else 0)
     printed: list[str] = []
     size = 0
     for ln, cells in rows:
@@ -181,7 +183,8 @@ def table_paragraph(rows: list[tuple[Any, tuple[str, ...]]]) -> Paragraph:
 def reflow_paragraphs(lines: list[Any], hyphens: bool = True,
                       forms: tuple[dict[str, int], dict[str, int]] | None = None,
                       rows: Mapping[int, tuple[int, tuple[str, ...]]] | None = None,
-                      uncounted: set[int] | frozenset[int] = frozenset()) -> list[Paragraph]:
+                      uncounted: set[int] | frozenset[int] = frozenset(),
+                      heads: Mapping[int, int] | None = None) -> list[Paragraph]:
     """`reflow`, keeping each paragraph's lines. `hyphens` False: a line-end hyphen is never undone (the lines of a
     Docling document without pages are whole items or table rows, never a word broken at a line's end). `forms`: the
     document's word counts (`word_forms`), which tell a broken word from a compound (`line_end_hyphen`).
@@ -189,7 +192,8 @@ def reflow_paragraphs(lines: list[Any], hyphens: bool = True,
     `rows`: lines that are rows of a table (`docling_input.DoclingHints.rows`: line index -> (table, cells)). The rows
     of one table that follow one another are one paragraph of their own, printed as a Markdown table: one line per
     row, cells between bars, and the rule line "| --- |" under the paragraph's first row. `uncounted`: rows that do not
-    count for the usual line width, by which a short last line of a paragraph is known (`structure.table_rows_kept`)."""
+    count for the usual line width, by which a short last line of a paragraph is known (`structure.table_rows_kept`).
+    `heads`: the first line of a table that has a header -> how many of its rows are header rows (`Paragraph.header`)."""
     if not lines:
         return []
     widths = [ln.x1 - ln.x0 for ln in lines if ln.text.strip() and ln.i not in uncounted]
@@ -201,7 +205,8 @@ def reflow_paragraphs(lines: list[Any], hyphens: bool = True,
         if table is None:
             paras += _reflow(list(group), full, hyphens, forms)
         else:
-            paras.append(table_paragraph([(ln, rows[ln.i][1]) for ln in group]))
+            table_lines = list(group)
+            paras.append(table_paragraph([(ln, rows[ln.i][1]) for ln in table_lines], (heads or {}).get(table_lines[0].i, 0)))
     return paras
 
 
@@ -281,7 +286,7 @@ def section_parts(ext: Any, sections: list[dict], furniture: set[int] | None = N
     if hints is not None and hints.rows:  # a Docling document's tables, printed as Markdown tables
         from section_anything.structure import table_rows_kept
 
-        on |= {"rows": hints.rows, "uncounted": table_rows_kept(ext)}
+        on |= {"rows": hints.rows, "uncounted": table_rows_kept(ext), "heads": hints.table_heads}
     for k, sec in enumerate(sections):
         end = starts[k + 1] if k + 1 < len(starts) else len(lines)
         seg = [ln for ln in lines[sec["first_line"]:end] if ln.i not in furniture]

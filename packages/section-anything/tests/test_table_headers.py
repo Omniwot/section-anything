@@ -1,0 +1,316 @@
+"""A table that is cut into several chunks: the later pieces start with the table's header (`chunks(repeat_table_header=True)`,
+the default). Only rows that Docling marks as column headers are a header. The repeated header is no text of that place: a chunk's
+span, pages, notes and lead-in are those of its own text.
+Docling JSON built by hand; no Docling run."""
+
+from __future__ import annotations
+
+import random
+import re
+from types import SimpleNamespace
+
+import pytest
+
+import section_anything
+from section_anything import chunk_sections
+from section_anything.chunking import _pack
+from section_anything.export import reflow_paragraphs
+
+from test_docling_no_pages import Builder
+from test_docling_tables import Paged, cells_of
+from test_table_chunks import LONG, NOON, markdown, tokens
+
+BEDS = [["Bed", "Plant", "Water"]] + [[f"Bed {k}", f"Plant {k}", f"{k} cans"] for k in range(1, 40)]
+HEAD = "| Bed | Plant | Water |\n| --- | --- | --- |"
+
+
+def add(b: Builder, rows: list[list[str]], marked: int | set[int] = 1, cells: set[tuple[int, int]] | None = None) -> None:
+    """A table whose first `marked` rows (or the rows of a set) are column headers to Docling; `cells`: single cells instead."""
+    where = set(range(marked)) if isinstance(marked, int) else marked
+    for c in cells_of(b, b.table(rows)):
+        at = (c["start_row_offset_idx"], c["start_col_offset_idx"])
+        c["column_header"] = at in cells if cells is not None else at[0] in where
+
+
+def tree_of(*parts: str | list[list[str]], **kw) -> section_anything.SectionTree:
+    b = Builder()
+    b.heading("Garden", 1)
+    for part in parts:
+        b.para(part) if isinstance(part, str) else add(b, part, **kw)
+    return section_anything.section(b.d)
+
+
+def fields(chunks) -> list[dict]:
+    return [vars(c) for c in chunks]
+
+
+def later(tree, **options) -> list:
+    """The chunks whose own text starts in the table, after its first row."""
+    return [c for c in tree.chunks(min_chars=0, **options) if tree.text[c.start:].startswith(("Bed ", "No ")) and not tree.text[c.start:].startswith("Bed Plant")]
+
+
+# -- What is repeated -----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("paged", [False, True], ids=["without pages", "with pages"])
+def test_every_later_piece_starts_with_the_header_and_its_rule_line(paged):
+    b = Paged() if paged else Builder()
+    if isinstance(b, Paged):
+        b.on(1, 0.10, 0.13)
+    b.heading("Garden", 1)
+    if isinstance(b, Paged):
+        b.on(1, 0.20, 0.80)
+    add(b, BEDS)
+    chunks = section_anything.section(b.d).chunks(max_chars=300, min_chars=0)
+    rows = markdown(BEDS)[2:]
+    assert len(chunks) > 3 and all(len(c.text) <= 300 for c in chunks)
+    assert all(c.text.startswith(f"{HEAD}\n| Bed ") and c.text.count(HEAD) == 1 for c in chunks)
+    assert [line for c in chunks for line in c.text.split("\n")[2:]] == rows  # every row once, whole
+
+
+def test_it_can_be_turned_off_and_then_no_chunk_repeats_text():
+    tree = tree_of(NOON, BEDS, NOON * 3)
+    chunks = tree.chunks(max_chars=300, min_chars=0, repeat_table_header=False)
+    assert "\n".join(c.text for c in chunks if "|" in c.text).count(HEAD) == 1
+    assert fields(chunks) == fields(tree_of(NOON, BEDS, NOON * 3, marked=0).chunks(max_chars=300, min_chars=0))
+
+
+@pytest.mark.parametrize("marked", [0, {3}, {1, 2}, 40], ids=["no row", "a row further down", "not the first row", "every row"])
+def test_a_first_row_that_is_no_header_is_not_repeated(marked):
+    tree = tree_of(NOON, BEDS, marked=marked)
+    chunks = tree.chunks(max_chars=300, min_chars=0)
+    assert len(chunks) > 3 and sum("| Bed | Plant |" in c.text for c in chunks) == 1
+    assert fields(chunks) == fields(tree.chunks(max_chars=300, min_chars=0, repeat_table_header=False))
+
+
+def test_one_marked_cell_makes_a_header_row():
+    """Docling often leaves the first cell of a header row without the mark."""
+    assert all(c.text.startswith(HEAD) for c in tree_of(BEDS, cells={(0, 2)}).chunks(max_chars=300, min_chars=0))
+
+
+def test_several_header_rows_are_repeated_together_with_the_rule_line_under_the_first():
+    rows = [["", "Morning", ""], ["Bed", "Cans", "Who"], *([f"No {k}", str(k % 4), "Ann"] for k in range(40))]
+    head = "|  | Morning |  |\n| --- | --- | --- |\n| Bed | Cans | Who |"
+    tree = tree_of(NOON * 3, rows, marked=2)
+    for cap in range(200, 330):
+        chunks = tree.chunks(max_chars=cap, min_chars=0)
+        inside = [c for c in chunks if "| No " in c.text]
+        assert len(inside) > 3 and all(f"{head}\n| No " in c.text and c.text.count("Morning") == 1 for c in inside)
+        assert len(inside) == sum("Morning" in c.text for c in chunks)  # no chunk holds the header, or a part of it, alone
+        assert all(len(c.text) <= cap for c in chunks)
+
+
+def test_a_third_of_the_room_of_a_chunk_is_the_most_a_header_may_take():
+    assert len(HEAD) == 43
+    for cap, overlap, repeated in ((129, 0, True), (128, 0, False), (159, 30, True), (158, 30, False)):
+        tree = tree_of(BEDS)
+        options = dict(max_chars=cap, min_chars=0, overlap_chars=overlap)
+        chunks = tree.chunks(**options)
+        assert all(c.text.startswith(HEAD) for c in chunks[1:]) == repeated
+        assert (fields(chunks) == fields(tree.chunks(**options, repeat_table_header=False))) != repeated
+
+
+def test_a_table_that_fits_and_text_beside_a_table_are_as_without_it():
+    small = tree_of(NOON, BEDS[:5], NOON * 9)
+    assert fields(small.chunks(max_chars=300)) == fields(small.chunks(max_chars=300, repeat_table_header=False))
+    chunks = tree_of(NOON * 9, BEDS, NOON * 9).chunks(max_chars=300, min_chars=0)
+    assert not any(HEAD in c.text for c in chunks if "| Bed " not in c.text)
+
+
+def test_two_tables_have_their_own_headers():
+    tools = [["Tool", "Shelf"]] + [[f"Tool {k}", f"Shelf {k}"] for k in range(30)]
+    for c in tree_of(BEDS, tools).chunks(max_chars=250, min_chars=0):
+        for block in c.text.split("\n\n"):
+            assert block.startswith(HEAD if "Plant" in block else "| Tool | Shelf |\n| --- | --- |")
+
+
+def test_only_a_table_printed_from_its_first_row_with_a_row_under_the_header_has_one():
+    """A section can start or end inside a table: each part is printed as a table of its own."""
+    lines = [SimpleNamespace(i=i, text=t, x0=0.0, x1=9.0) for i, t in enumerate(("a b", "c d", "1 2", "3 4"), start=5)]
+    rows = {ln.i: (7, tuple(ln.text.split())) for ln in lines}
+    for first, last, header in ((0, 4, 2), (0, 3, 2), (0, 2, 0), (0, 1, 0), (1, 4, 0), (2, 4, 0)):
+        (para,) = reflow_paragraphs(lines[first:last], rows=rows, heads={5: 2})
+        assert para.header == header and para.text.count("---") == 2
+    assert reflow_paragraphs(lines, rows=rows)[0].header == 0  # a source that marks no header
+
+
+def test_a_header_under_a_heading_without_a_letter_and_in_merged_sections():
+    b = Builder()
+    b.heading("* * *", 1)
+    add(b, BEDS)
+    b.heading("Next", 1)
+    b.para(NOON)
+    chunks = section_anything.section(b.d).chunks(max_chars=300, min_chars=0)
+    assert chunks[0].text.startswith(f"* * *\n{HEAD}") and all(c.text.startswith(HEAD) for c in chunks[1:] if "| Bed " in c.text)
+    b = Builder()
+    b.heading("Garden", 1)
+    b.heading("Tools", 2)
+    b.para("Two spades.")
+    b.heading("Beds", 2)
+    add(b, BEDS)
+    chunks = [c for c in section_anything.section(b.d).chunks(max_chars=300, min_chars=100) if "| Bed " in c.text]
+    assert chunks[0].text.startswith("Tools\n\nTwo spades.\n\nBeds\n\n| Bed") and all(c.text.startswith(HEAD) for c in chunks[1:])
+
+
+def test_chunk_sections_repeats_nothing_as_plain_text_marks_no_header():
+    text = "\n".join(markdown(BEDS))
+    chunks = chunk_sections([{"title": "Garden", "level": 1, "text": f"Garden\n{text}"}], max_chars=300, min_chars=0)
+    assert len(chunks) > 3 and "\n".join(c.text for c in chunks) == text
+
+
+# -- Rows too long to stand beside the header ---------------------------------------------------------------
+
+
+def test_a_row_that_fits_a_chunk_only_without_the_header_is_cut_and_each_part_stands_under_it():
+    remark = " ".join(f"Bed {k} is dug by hand." for k in range(12))  # with the bars more than 300 less the header, less than 300
+    for place in (1, 5):  # the first row and a later one
+        rows = [list(r) for r in BEDS[:10]]
+        rows[place][2] = remark
+        assert 300 - 44 < len(f"| Bed {place} | Plant {place} | {remark} |") <= 300
+        tree = tree_of(rows)
+        chunks = tree.chunks(max_chars=300, min_chars=0)
+        assert all(c.text.startswith(f"{HEAD}\n") and len(c.text) <= 300 for c in chunks)
+        assert not any(c.text == HEAD for c in chunks)
+        ends = [c.text for c in chunks if c.text.endswith(".")]
+        assert len(ends) == 1  # cut once, at the end of a sentence
+        assert " ".join(tree.text[c.start:c.end] for c in chunks).split() == tree.text.split("\n", 1)[1].split()
+
+
+def test_a_first_row_of_empty_cells_does_not_leave_the_header_alone():
+    rows = [["A", "B", "C"], ["", "", " ".join(f"word{k}" for k in range(60))], ["1", "2", "3"]]
+    for cap in range(110, 160):
+        chunks = tree_of(rows).chunks(max_chars=cap, min_chars=0)
+        assert all(c.text.startswith("| A | B | C |") and re.search(r"\w", c.text.split("\n")[2]) and len(c.text) <= cap for c in chunks)
+
+
+# -- With a repeated tail --------------------------------------------------------------------------------
+
+
+def test_the_header_stands_before_the_repeated_tail_and_only_once():
+    tree = tree_of(NOON, BEDS, NOON * 4)
+    kinds = set()
+    for cap in range(200, 420, 7):
+        for overlap in (30, 60, 66):
+            chunks = tree.chunks(max_chars=cap, min_chars=0, overlap_chars=overlap)
+            assert all(len(c.text) <= cap for c in chunks)
+            for c in chunks:
+                own = tree.text[c.start:c.end]
+                assert c.text.count("| Bed | Plant |") <= 1
+                if own.startswith("Bed ") and not own.startswith("Bed Plant"):
+                    assert c.text.startswith(f"{HEAD}\n| Bed ")
+                    kinds.add(c.text.split("\n")[2].startswith(f"| {own[:6].strip()} |"))
+                elif "|" in c.text and "Bed Plant" not in own:
+                    assert c.text.startswith("| Bed ") and HEAD not in c.text  # rows repeated before the text after the table
+                    kinds.add("after")
+    assert kinds == {True, False, "after"}
+
+
+def test_a_tail_that_reaches_back_to_the_header_is_not_given_it_again():
+    rows = [["A", "B"], ["1", "2"], *([str(k), " ".join(["word"] * 20)] for k in range(5))]
+    head = "| A | B |\n| --- | --- |"
+    starts = set()
+    for size, overlap in ((size, overlap) for size in range(60, 150) for overlap in (36, 60)):
+        tree = tree_of((NOON * 5)[:size].strip(), rows)
+        chunks = tree.chunks(max_chars=200, min_chars=0, overlap_chars=overlap)
+        second = next(c for c in chunks if tree.text[c.start:].startswith("0 word"))
+        assert all(c.text.count(head) == 1 for c in chunks if "| " in c.text) and all(len(c.text) <= 200 for c in chunks)
+        if second.text.count("| 1 | 2 |"):
+            starts.add("table" if second.text.startswith(f"{head}\n| 1 | 2 |\n| 0 |") else "words above" if f"\n\n{head}\n| 1 | 2 |\n| 0 |" in second.text else "?")
+    assert starts == {"table", "words above"}
+
+
+# -- What does not count the repeated header -----------------------------------------------------------------
+
+
+def test_the_span_the_pages_and_the_notes_are_those_of_the_chunks_own_text():
+    b = Paged(3)
+    b.on(1, 0.10, 0.13).heading("Garden", 1)
+    b.on(1, 0.20, 0.80)
+    add(b, [["Bed1", "Plant", "Water"], *BEDS[1:]])
+    b.on(1, 0.82, 0.84).text("footnote", "1 Counted from the gate.")
+    b.on(2, 0.20, 0.80)
+    add(b, [["Tool", "Shelf"], *([f"Tool {k}", f"Shelf {k}"] for k in range(40))])
+    tree = section_anything.section(b.d, separate_footnotes=True)
+    chunks = tree.chunks(max_chars=300, min_chars=0)
+    at = 0
+    for c in chunks:
+        own = tree.text[c.start:c.end]
+        assert own.startswith(("Bed1 Plant Water\n", "Tool Shelf\n", "Bed ", "Tool ")) and c.start >= at
+        assert c.text_page_start == (1 if own.startswith("Bed") else 2) and (c.page_start, c.page_end) == (1, 2)
+        at = c.end
+    assert [bool(c.footnotes) for c in chunks] == [True] + [False] * (len(chunks) - 1)  # on the header's own chunk
+
+
+def test_the_heading_path_stands_above_the_header():
+    tree = tree_of(BEDS)
+    plain, prefixed = tree.chunks(max_chars=300), tree.chunks(max_chars=300, prefix=True)
+    assert [c.text for c in prefixed] == [f"Garden\n\n{c.text}" for c in plain] and plain[1].text.startswith(HEAD)
+
+
+@pytest.mark.parametrize("header", [["Job", "Where", "see Section 2"], ["Job", "see Section", "2"]], ids=["in one cell", "in two cells"])
+def test_a_reference_in_the_header_is_listed_with_every_chunk_that_shows_it(header):
+    """As one in a repeated tail is: `referenced` goes by the chunk's text."""
+    b = Builder()
+    b.heading("1 Jobs", 1)
+    b.para(NOON * 4)
+    add(b, [header, *([f"Job {k}", "ask Ann", "-"] for k in range(30))])
+    b.para(NOON * 4)
+    b.heading("2 Watering", 1)
+    b.para("Water in the evening, two cans for each bed, and more in a dry week. Fill the cans before you leave.")
+    tree = section_anything.section(b.d)
+    for overlap in (0, 50):
+        chunks = tree.chunks(max_chars=260, min_chars=0, expand_references=3, overlap_chars=overlap)
+        shown = [c for c in chunks if "see Section" in c.text]
+        assert len(shown) > 3 and all([r["heading_path"] for r in c.referenced] == [["2 Watering"]] for c in shown)
+        assert not any(c.referenced for c in chunks if c not in shown)
+
+
+def test_a_header_with_the_same_words_does_not_take_a_lead_in_away():
+    rows = [["No", "Do this in order:"], ["7", f"Do this in order: (a) {LONG} (b) {LONG}"], ["8", "none"]]
+    chunks = tree_of(rows).chunks(max_chars=150, min_chars=0, lead_in=True)
+    second = next(c for c in chunks if "\n(b)" in c.text)
+    assert second.text.startswith("| No | Do this in order: |\n| --- | --- |\n(b)") and second.lead_in == "| 7 | Do this in order:"
+    assert second.prefixed_text.startswith("Garden\n\n| 7 | Do this in order:\n| No |")
+
+
+# -- By token count, and by the thousand ------------------------------------------------------------------------
+
+
+def test_the_limit_holds_in_the_units_of_the_counter():
+    for cap in range(60, 100):
+        chunks = tree_of(BEDS).chunks(max_chars=cap, min_chars=0, length=tokens)
+        assert tokens(HEAD) * 3 == 60 and all(c.text.startswith(HEAD) and tokens(c.text) <= cap for c in chunks)
+
+
+def test_a_piece_knows_its_header_and_how_much_it_repeats():
+    text = "\n".join(markdown(BEDS))
+    pieces = _pack(text, 300, 40, len, {0: len(HEAD)})
+    assert pieces[0].header is None and pieces[0].shown == 0
+    for before, p in zip(pieces, pieces[1:], strict=False):
+        assert p.header == (0, len(HEAD)) and p.text.startswith(f"{HEAD}\n")
+        assert text[p.at:p.stop] == p.text[p.shown:] and text[:before.stop].endswith(p.text[len(HEAD) + 1:p.shown].rstrip("\n"))
+
+
+@pytest.mark.parametrize("seed", range(80))
+def test_random_tables_own_text_covers_the_table_once_and_the_header_is_the_only_addition(seed):
+    rnd = random.Random(seed)
+    width, marked = rnd.randint(2, 6), rnd.randint(0, 3)
+    rows = [[f"h{r}c{c}" * rnd.randint(1, 4) for c in range(width)] for r in range(marked)]
+    rows += [[rnd.choice(["", "x", " ".join(f"r{r}w{k}" for k in range(rnd.choice([1, 2, 5, 40])))]) for _ in range(width - 1)] + [f"r{r}"] for r in range(rnd.randint(3, 25))]
+    tree = tree_of(NOON, rows, NOON * 2, marked=marked)
+    lines = markdown(rows)
+    head = "\n".join(lines[:marked + 1])
+    for cap, overlap in ((rnd.randint(60, 200), 0), (rnd.randint(200, 900), 0), (rnd.randint(200, 900), 50)):
+        repeated = bool(marked) and 3 * len(head) <= cap - overlap
+        got = ""
+        table = tree.text.index("\n" + "".join(" ".join(filter(None, rows[0]))[:9])) + 1
+        for c in tree.chunks(max_chars=cap, min_chars=0, overlap_chars=overlap):
+            own = "".join(tree.text[c.start:c.end].split())
+            got += own
+            body = c.text
+            if repeated and table + len(" ".join(filter(None, rows[0]))) < c.start <= tree.text.rindex(f"r{len(rows) - marked - 1}"):
+                assert body.startswith(f"{head}\n")
+                body = body[len(head) + 1:] if c.text.count(head) == 1 and not overlap else body
+            shown = re.sub(r"\s|\|", "", "".join(x for x in body.split("\n") if x != lines[1]))
+            assert len(c.text) <= cap and (shown.endswith(own) if overlap else shown == own)
+        assert got == "".join(tree.text.split("\n", 1)[1].split())

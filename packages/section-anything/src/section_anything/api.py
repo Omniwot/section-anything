@@ -521,12 +521,13 @@ class SectionTree:
 
     def chunks(self, max_chars: int = 2000, min_chars: int = 200, *, overlap_chars: int = 0,
                length: Callable[[str], int] = len, prefix: bool = False, expand_references: int = 0,
-               reference_chars: int = 500, lead_in: bool = False) -> list[Chunk]:
+               reference_chars: int = 500, lead_in: bool = False,
+               repeat_table_header: bool = True) -> list[Chunk]:
         """Section-aware chunks with a size cap (`section_anything.chunk_sections`), in reading
         order. Each section's text is its body as `to_markdown(body=True)` prints it (reflowed
         into paragraphs, heading lines and running headers and footers removed); a section over
         `max_chars` is split on paragraph breaks, then sentence ends (a Markdown table between its
-        rows; its header row is not repeated), then cut; sibling sections
+        rows), then cut; sibling sections
         under `min_chars` are merged; a heading with no body is one chunk of its own. Every
         `Chunk` has `text`, `heading_path`, `section_index`, `chunk_index`, `page_start` and
         `page_end` (the pages of the chunk's sections), `text_page_start` and `text_page_end` (the
@@ -538,6 +539,12 @@ class SectionTree:
         `reference_chars` characters. With `lead_in=True` (off by default), a chunk that starts
         inside a list carries the line that introduces the list in `lead_in` (also in
         `prefixed_text`); by default `lead_in` is "" and `prefixed_text` is path and text alone.
+        On by default: with `repeat_table_header`, a chunk that starts further down in a table starts with the
+        table's header, so that its rows stand under their column names: the rows at the top of the table that
+        Docling marks as column headers (all of them), with the rule line. A table without such rows gets
+        nothing, and so does one whose header is longer than a third of `max_chars` less `overlap_chars`.
+        Chunks stay within `max_chars`, the header included. It is no text of that place, like the repeated
+        overlap that can follow it: `start`, `end`, the pages, `lead_in` and `footnotes` leave it out.
         With `separate_footnotes`, the notes are not in the text, and each chunk lists in
         `footnotes` the notes whose referring text it holds: every note of every section is on
         one chunk, the one that holds the place where its marker is (or where Docling put it)."""
@@ -552,7 +559,7 @@ class SectionTree:
                 head = "" if "front_matter" in sec["flags"] else heading_text(sec)
                 body = "\n\n".join(para.text for para in paras)  # as `section_bodies` gives them
                 secs.append({**sec, "text": "\n".join(p for p in (head, body) if p)})
-                sources.append(_text_source(head, head_lines, paras))
+                sources.append(_text_source(head, head_lines, paras, headers=repeat_table_header))
                 bodies.append(body)
             if self.separate_footnotes:
                 apart = self._notes()

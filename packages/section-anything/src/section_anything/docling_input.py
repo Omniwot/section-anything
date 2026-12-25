@@ -64,7 +64,7 @@ import unicodedata
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from section_anything.errors import ConfigError
 from section_anything.export import table_row, table_rule
@@ -83,6 +83,14 @@ MIN_AGREEMENT = 0.4
 
 
 Row = tuple[int, tuple[str, ...]]  # a row of a table printed as a Markdown table: the table's number, its cells by column
+
+
+class GridRow(NamedTuple):
+    """A row of a table printed as a Markdown table: its cells by column and, in the table's first row, how many of its rows
+    are header rows (`_header_rows`)."""
+
+    cells: tuple[str, ...]
+    header: int = 0
 
 
 @dataclass
@@ -110,12 +118,21 @@ class DoclingHints:
     # Lines that are rows of a table the text exports print as a Markdown table (`_cells_by_row`). The cells with
     # text, joined by a space, are the line's text. The rows of a table printed as words are not here.
     rows: dict[int, Row] = field(default_factory=dict)
+    # The first line of such a table -> how many of its rows, from that line on, are its header (`_header_rows`). A table
+    # without a header is not here: its first row is printed over the rule line, but is a row like the others.
+    table_heads: dict[int, int] = field(default_factory=dict)
     odd_tables: int = 0  # tables printed as words because a cell has no usable row or column number (`_odd`)
     tables_over_cap: int = 0  # tables printed as words to keep the text within the character cap (`cap_tables`)
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         """An object pickled by an older release gets the fields it lacks: its tables stay words."""
         self.__dict__.update({**vars(DoclingHints()), **state})
+
+    def add_row(self, i: int, table: int, row: GridRow) -> None:
+        """Line `i` is this row of the table with this number."""
+        self.rows[i] = (table, row.cells)
+        if row.header:
+            self.table_heads[i] = row.header
 
     def same_item(self, a: int, b: int) -> bool:
         """Lines `a` and `b` belong to one Docling heading, or Docling does not say otherwise."""
@@ -252,16 +269,25 @@ def _grid(rows: list[list[tuple[dict, str]]]) -> list[tuple[str, ...]] | None:
     return [tuple(cells) for cells in grid]
 
 
-def _cells_by_row(d: dict, item: dict, rows: list[list[tuple[dict, str]]]) -> list[tuple[str, ...]] | list[None]:
+def _header_rows(rows: list[list[tuple[dict, str]]]) -> int:
+    """How many rows at the top of a table are its header: those before the first row in which Docling marks no cell as
+    ``column_header``. One marked cell is enough (Docling often marks the first cell of a header row as a row header
+    only). 0 when every row is marked: no row stands under such a header."""
+    return next((n for n, row in enumerate(rows) if not any(c.get("column_header") is True for c, _text in row)), 0)
+
+
+def _cells_by_row(d: dict, item: dict, rows: list[list[tuple[dict, str]]]) -> list[GridRow] | list[None]:
     """For each of a table's rows with text (`rows`, as `_grid` takes them): its cells by column, to print the table as a
     Markdown table, or None in every row to print it as words: a table that is no grid of at least two rows and two
     columns (`_grid`), whose cells have no usable place (`_odd`), or with a cell whose text stands in blocks of its own
     (`_holds_blocks`)."""
     grid = None if _odd(item) else _grid(rows)
-    return [None] * len(rows) if grid is None or _holds_blocks(d, item) else grid
+    if grid is None or _holds_blocks(d, item):
+        return [None] * len(rows)
+    return [GridRow(cells, 0 if n else _header_rows(rows)) for n, cells in enumerate(grid)]
 
 
-def _table_rows(d: dict, item: dict) -> list[tuple[str, tuple[str, ...] | None]]:
+def _table_rows(d: dict, item: dict) -> list[tuple[str, GridRow | None]]:
     """A table's rows with text, for a document with pages: each row's words, and its cells (`_cells_by_row`)."""
     cells: dict[int, list[tuple[int, str, dict]]] = {}
     for c in (item.get("data") or {}).get("table_cells", []):
@@ -275,7 +301,7 @@ def _table_rows(d: dict, item: dict) -> list[tuple[str, tuple[str, ...] | None]]
     return list(zip(lines, _cells_by_row(d, item, rows), strict=True))
 
 
-def _pieces(d: dict) -> Iterator[tuple[dict, int, str, tuple[float, float, float, float], Row | None]]:
+def _pieces(d: dict) -> Iterator[tuple[dict, int, str, tuple[float, float, float, float], tuple[int, GridRow] | None]]:
     """(item, page, text, box, row) for each text item and table row, one per page an item is on; `row` only for a row
     of a table printed as a Markdown table."""
     tables = 0
@@ -300,7 +326,7 @@ def _pieces(d: dict) -> Iterator[tuple[dict, int, str, tuple[float, float, float
                 yield item, p["page_no"], piece, _box(p, heights[p["page_no"]]), None
 
 
-def _read(d: dict) -> list[tuple[dict, int, str, tuple[float, float, float, float], Row | None]]:
+def _read(d: dict) -> list[tuple[dict, int, str, tuple[float, float, float, float], tuple[int, GridRow] | None]]:
     try:
         return list(_pieces(d))
     except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:  # a hand-edited or truncated JSON
@@ -468,7 +494,7 @@ def _holds_blocks(d: dict, item: dict) -> bool:
         return True
 
 
-def _rows_and_groups(d: dict, item: dict, kids: set[str]) -> tuple[list[tuple[str, list[str], tuple[str, ...] | None]], set[str]]:
+def _rows_and_groups(d: dict, item: dict, kids: set[str]) -> tuple[list[tuple[str, list[str], GridRow | None]], set[str]]:
     """A table's rows for a document without pages: [(row text, the cell groups read after the row, the row's cells by
     column when the table is printed as a Markdown table, `_cells_by_row`)] in row order, and the refs of the cell groups
     whose text is the cell's own (not read again).
@@ -510,7 +536,7 @@ class Block:
     label: str
     body: bool  # in Docling's body layer: in the body tree, its own content layer body
     root: str = "body"  # the tree it hangs in: Docling's body tree or its furniture tree
-    cells: tuple[str, ...] | None = None  # a row of a table printed as a Markdown table: its cells by column
+    cells: GridRow | None = None  # a row of a table printed as a Markdown table
 
 
 # Letters that render blank: braille blank, Hangul fillers
@@ -799,7 +825,7 @@ def _contents_heads(pieces: list[tuple[dict, int, str]], heads: set[int]) -> set
 
 
 def _extraction_without_pages(d: dict, pieces: list[tuple[dict, int, str]], levels: str,
-                              cells: list[tuple[str, ...] | None] | None = None) -> Extraction:
+                              cells: list[GridRow | None] | None = None) -> Extraction:
     """`extraction_from_docling` for a document whose items have no page (`DoclingHints.no_pages`).
 
     The lines are the blocks of the body layer (`_blocks`) in Docling's reading order, on one page that is never
@@ -870,8 +896,8 @@ def _extraction_without_pages(d: dict, pieces: list[tuple[dict, int, str]], leve
         lines.append(Line(i=i, page=1, text=text, x0=0.0, y0=round(y1 - tall, 2), x1=PLACE_WIDTH, y1=y1,
                           size=size, bold=heading(item), start=cursor, end=cursor + len(text)))
         cursor += len(text) + 1
-        if cells is not None and cells[n] is not None:
-            hints.rows[i] = (k, cells[n])
+        if cells is not None and (row := cells[n]) is not None:
+            hints.add_row(i, k, row)
         if not _in_body(item):
             hints.furniture.add(i)
         else:
@@ -1071,7 +1097,7 @@ def extraction_from_docling(doc: Any, levels: str = "outline") -> Extraction:
             size, bold = biggest + 2, True
         i = len(lines)
         if row is not None:
-            hints.rows[i] = row
+            hints.add_row(i, *row)
         lines.append(Line(i=i, page=page, text=text, x0=round(x0, 2), y0=round(y0, 2), x1=round(x1, 2), y1=round(y1, 2),
                           size=size, bold=bold, start=cursor, end=cursor + len(text)))
         cursor += len(text) + 1
