@@ -543,8 +543,9 @@ def test_a_page_number_beside_the_word_page_and_a_number_that_stays_are_a_page_h
     assert "|" not in text
 
 
-def test_a_row_of_numbers_says_nothing_against_a_page_head():
-    text = with_a_head_on_every_page(lambda page: [["Bakery handbook", "Kitchen"], ["", str(page * page)]], 5)
+@pytest.mark.parametrize("numbers", [["1", "4", "9", "16", "25"], ["i", "ii", "iii", "iv", "v"], ["1", "- 2 -", "3.4", "4 5 6", "7 - 8"]], ids=" ".join)
+def test_a_row_of_numbers_says_nothing_against_a_page_head(numbers):
+    text = with_a_head_on_every_page(lambda page: [["Bakery handbook", "Kitchen"], ["", numbers[page - 1]]], 5)
     assert "|" not in text
 
 
