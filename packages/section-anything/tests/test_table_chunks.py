@@ -329,14 +329,14 @@ LONG = "wash the bowl and dry it with a clean cloth before the next loaf goes in
 
 
 def test_the_rows_of_a_table_are_no_list_items_and_a_list_inside_a_cell_is_one():
-    """The second table is a known limit: nothing in its last cell introduces the list there, so the line of another row is taken."""
+    """In the last table nothing in the last row introduces the list there: the line of another row is not taken."""
     def lead_ins(rows, starts):
         chunks = section_of("Do the jobs as follows:", rows).chunks(max_chars=130, min_chars=0, lead_in=True)
         return [c.lead_in for c in chunks if c.text.startswith(starts)]
 
     assert lead_ins([["Step", "Remark"], ["(a)", LONG], ["(b)", LONG], ["(c)", LONG]], "| (b) |") == [""]
     assert lead_ins([["No", "Remark"], ["7", f"Do this in order: (a) {LONG} (b) {LONG}"]], "(b)") == ["| 7 | Do this in order:"]
-    assert lead_ins([["Room", "Remark"], ["Oven", f"Do this at night: (a) {LONG}"], ["Yard", f"In the morning (a) {LONG} (b) {LONG}"]], "(b)") == ["| Oven | Do this at night:"]
+    assert lead_ins([["Room", "Remark"], ["Oven", f"Do this at night: (a) {LONG}"], ["Yard", f"In the morning (a) {LONG} (b) {LONG}"]], "(b)") == [""]
 
 
 def test_a_table_that_is_the_content_of_a_list_item_keeps_the_line_that_introduces_the_list():

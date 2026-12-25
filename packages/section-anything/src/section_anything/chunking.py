@@ -201,7 +201,7 @@ def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min
     not change (with `prefix`, `text` is `prefixed_text`, lead-in included). With `overlap_chars`,
     the chunk's own first paragraph decides, after the repeated tail, so the lead-in can stand above
     a repeated piece of the previous item. The rows of a Markdown table are not read as list items; a
-    list inside a cell is. With the default `lead_in=False`, `lead_in` is "" on every chunk and `prefixed_text`
+    list inside a cell is, and a chunk that starts at one of its items gets a line of the same row only. With the default `lead_in=False`, `lead_in` is "" on every chunk and `prefixed_text`
     is the heading path and the text alone.
 
     The sections' `text` carries no positions, so `text_page_start`, `text_page_end`, `start` and
@@ -451,7 +451,7 @@ def _chunk(secs: list[dict[str, Any]], bodies: list[str], *, max_chars: int, min
         bounds = _merged_bounds(secs, bodies, group) if len(group) > 1 else [0]
         mine = [r for r in links if r["source"] in group] if expand else []
         group_at = len(out)  # the group's first chunk
-        for n, (piece, at, shown, stop, header) in enumerate(pieces):
+        for n, (piece, at, shown, stop, header, in_row) in enumerate(pieces):
             tail = piece[_header_size(header):shown]  # the repeated end of the chunk before
             chunk = Chunk(piece, path, k, n, page_start, page_end)
             if placed is not None:
@@ -460,7 +460,10 @@ def _chunk(secs: list[dict[str, Any]], bodies: list[str], *, max_chars: int, min
                     first, last = page_start, page_end
                 chunk.text_page_start, chunk.text_page_end = first, last
             if lead_in and n:
-                chunk.lead_in = _lead_in(text, at, max(b for b in bounds if b <= at), tail)
+                lo = max(b for b in bounds if b <= at)
+                if in_row and ITEM_START.match(text, at):  # a list inside a cell: its own row alone can introduce it
+                    lo = max(lo, text.rfind("\n", 0, at) + 1)
+                chunk.lead_in = _lead_in(text, at, lo, tail)
             if mine:
                 words = None
                 if len(pieces) > 1:  # a reference can stand in two cells of a table ("see Section" | "3")
@@ -608,13 +611,14 @@ class _Piece(NamedTuple):
     """A chunk's text as `_pack` makes it. Its own first unit starts at `at` in the packed text and its last ends at `stop`
     (every unit is a verbatim part of that text, found in order). The first `shown` characters repeat earlier text: the
     header of the table its own text starts in (`header`: where that stands in the packed text), on lines of its own, then
-    the tail of the piece before."""
+    the tail of the piece before. `in_row`: its own text starts with a part of a table row that is cut."""
 
     text: str
     at: int
     shown: int
     stop: int
     header: tuple[int, int] | None = None
+    in_row: bool = False
 
 
 def _header_size(header: tuple[int, int] | None) -> int:
@@ -633,6 +637,7 @@ def _pack(text: str, max_chars: int, overlap: int, length: Length, headers: Mapp
     pieces: list[_Piece] = []
     cur, first, shown, stop = "", 0, 0, 0
     header: tuple[int, int] | None = None
+    in_row = False
     held: list[tuple[int, _Unit]] = []  # the units in `cur`, each with where it starts there
     for u in _units(text, max_chars - overlap, length, headers or {}):
         unit, sep, at = u.text, u.sep, u.at
@@ -641,10 +646,11 @@ def _pack(text: str, max_chars: int, overlap: int, length: Length, headers: Mapp
         elif length(f"{cur}{sep}{unit}") <= max_chars:
             cur = f"{cur}{sep}{unit}"
         else:
-            pieces.append(_Piece(cur, first, shown, stop, header))
+            pieces.append(_Piece(cur, first, shown, stop, header, in_row))
             tail, held = _tail(cur, overlap - length(sep), length, held) if overlap else ("", [])
             cur, first, shown = (f"{tail}{sep}{unit}", at, len(tail) + len(sep)) if tail else (unit, at, 0)
             header = u.header if u.header is not None and (held[0][1].at if tail else at) > u.header[0] else None
+            in_row = u.table and u.starts is None
             if header is not None:
                 size = _header_size(header)
                 cur, shown = f"{text[slice(*header)]}\n{cur}", shown + size
@@ -652,7 +658,7 @@ def _pack(text: str, max_chars: int, overlap: int, length: Length, headers: Mapp
         held.append((len(cur) - len(unit), u))
         stop = at + len(unit)  # the end of the last unit in `cur`
     if cur:
-        pieces.append(_Piece(cur, first, shown, stop, header))
+        pieces.append(_Piece(cur, first, shown, stop, header, in_row))
     return pieces
 
 
