@@ -540,9 +540,9 @@ class SectionTree:
         inside a list carries the line that introduces the list in `lead_in` (also in
         `prefixed_text`); by default `lead_in` is "" and `prefixed_text` is path and text alone.
         On by default: with `repeat_table_header`, a chunk that starts further down in a table starts with the
-        table's header, so that its rows stand under their column names: the rows at the top of the table that
-        Docling marks as column headers (all of them), with the rule line. A table without such rows gets
-        nothing, and so does one whose header is longer than a third of `max_chars` less `overlap_chars`.
+        rows at the top of the table that Docling marks as column headers (all of them) and the rule line.
+        Nothing is repeated for a table without such rows, for one whose marked rows hold only a title in one
+        cell over several columns, or for a header longer than a third of `max_chars` less `overlap_chars`.
         Chunks stay within `max_chars`, the header included. It is no text of that place, like the repeated
         overlap that can follow it: `start`, `end`, the pages, `lead_in` and `footnotes` leave it out.
         With `separate_footnotes`, the notes are not in the text, and each chunk lists in

@@ -168,12 +168,16 @@ These grow with the square of a count. At the default page limit (500) each stay
     that limit is cut at the end of a sentence, and a sentence over it at the end of a cell or at a space (anywhere, as
     a last resort). When the header row and the rule line do not fit in one chunk, the rule line is left out.
   - The later chunks of such a table start with its header (`repeat_table_header`, on by default) only when Docling marks
-    the table's first row as a header; the rows it marks from there on without a gap are repeated together. When it marks a
-    row of data, that row is repeated; when it marks none, or every row, nothing is. Nor is it for a header longer than a
-    third of that limit, for the part of a table on a later page that Docling stores as a table of its own without a
-    marked row, or for the rest of a table in which a section starts. A row that fits only without the header is cut. The
-    rest of a row that is cut starts where the cut is, so its cells do not stand under their own column names. A repeated
-    tail of rows (`overlap_chars`) before the text after the table has no header.
+    the table's first row as a header; the rows it marks from there on without a gap are repeated together. Docling
+    sometimes marks a first row that names no column: the first line of a contents list or an index set as a table, a
+    form's top rows, a row of data. Such a row is repeated all the same. A title is not repeated when it is the only text
+    of its row and stands in one cell over two or more columns, unless another marked row holds more than such a title. A
+    single column name that stands over several columns is taken for a title.
+  - Nothing is repeated when Docling marks no row or every row, for a header longer than a third of that limit, for the
+    part of a table on a later page that Docling stores as a table of its own without a marked row, or for the rest of a
+    table in which a section starts. A row that fits only without the header is cut. The rest of a row that is cut starts
+    where the cut is, so its cells do not stand under their own column names. A repeated tail of rows (`overlap_chars`)
+    before the text after the table has no header.
   - With `lead_in=True`, rows are not read as list items: a chunk that starts at a row "(b)" does not get the line that
     introduces the rows, and the last cell of a table introduces no list after it. A list inside a cell is read as one: a
     chunk that starts at its "(b)" gets the words that introduce it in the same row, "Do this in order:". When nothing

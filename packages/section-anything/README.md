@@ -536,24 +536,26 @@ for chunk in tree.chunks(max_chars=1500):
   `overlap_chars`, is split between its rows. The header row, the rule line and the first row stay
   together when the three fit in that limit. A row over the limit is split on sentence ends, a sentence
   over it at the end of a cell or at a space (or anywhere, as a last resort).
-- `repeat_table_header=True` (the default): a chunk that starts further down in such a table starts with the
-  table's header and the rule line, so its rows stand under their column names. The header is the rows at the
-  top of the table that Docling marks as column headers, one or several; a table without them gets nothing, as
-  its first row can be a row of data. It counts in `max_chars`, and is not repeated when it is longer than
-  a third of `max_chars` less `overlap_chars`. `start`, `end`, the pages, `lead_in` and `footnotes` leave it out, as
-  they do the repeated overlap, which follows it. With `False`, only `overlap_chars` repeats text.
+- `repeat_table_header=True` (the default): a chunk that starts further down in such a table starts with
+  the table's header and the rule line. The header is the rows at the top of the table that Docling marks
+  as column headers, one or several. Nothing is repeated for a table without them, as its first row can
+  be a row of data, or for one whose marked rows hold only a title in one cell over several columns. The
+  header counts in `max_chars`: a row that fits `max_chars` alone is cut when it does not fit beside the
+  header. It is not repeated when it is longer than a third of `max_chars` less `overlap_chars`. `start`,
+  `end`, the pages, `lead_in` and `footnotes` leave it out, as they do the repeated overlap, which
+  follows it. With `False`, only `overlap_chars` repeats text.
 - Consecutive sections under `min_chars` merge with the following sections under the same parent
   until `min_chars` is reached, never across a different parent; a last short sibling joins the
   previous chunk when that stays within `max_chars`. A merged chunk's `heading_path` is the
   parent's, and the sections' own headings are in its text.
 - A heading with no body of its own is one chunk whose text is the heading, so a PDF of headings
   gives chunks rather than nothing.
-- `page_start` and `page_end` are the pages of the chunk's sections, so every piece of a long
-  section gets the whole section's pages. `text_page_start` and `text_page_end` are the pages its own
-  text is printed on (not the heading path, a repeated table header, the repeated overlap or the
-  lead-in): a piece in the middle of a 40-page chapter gets its one or two pages. `start` and `end` give the same text's span in
-  `tree.text`. A merged section's heading counts as printed on its heading lines; a heading whose
-  section has no line of its own takes its section's pages, with no span. Both are None for
+- `page_start` and `page_end` are the pages of the chunk's sections, so every piece of a long section
+  gets the whole section's pages. `text_page_start` and `text_page_end` are the pages its own text is
+  printed on (not the heading path, a repeated table header, the repeated overlap or the lead-in): a
+  piece in the middle of a 40-page chapter gets its one or two pages. `start` and `end` give the same
+  text's span in `tree.text`. A merged section's heading counts as printed on its heading lines; a
+  heading whose section has no line of its own takes its section's pages, with no span. Both are None for
   `chunk_sections` on plain section dicts, whose text carries no positions.
 - `overlap_chars` > 0 repeats that much of the previous chunk's tail (from a word boundary; in a
   Markdown table, from the start of a row, unless the row itself is cut) at the start of the next
