@@ -8,6 +8,8 @@ tells how many leading lines of a section print its heading, so a body export do
 
 from __future__ import annotations
 
+import bisect
+import math
 import re
 import statistics
 from collections import defaultdict
@@ -64,83 +66,277 @@ class Paragraph:
     offsets: list[int] = field(default_factory=list)
 
 
+# A long command option's name as far as it goes ("keep-going", "max_wait_ms", "log.level").
+_NAME = r"[^\W_]\w*(?:[-.]\w+)*"
+# The rest of a name that a line's end broke. Not one that goes on with a hyphen and is broken again ("wait-" / "ms").
+_NAME_REST = re.compile(rf"{_NAME}(?![\w-]|\.\w)")
+# The name where it is the whole of its token. What follows shows when it is not: the name goes on ("--no-" stands for a
+# group of options, "--keep-" is broken at the line's end), or it is part of a path, an address ("file/a", "host:80",
+# "user@host") or a line of code ("--count;", "count(x)").
+_WHOLE_NAME = rf"{_NAME}(?![\w;(@-]|[.:]\w|/(?!-))"
+_OPTION_NAME = re.compile(_WHOLE_NAME)
+# An option printed within a line, and a "--" set apart by a space with the word after it ("-- then"), as `word_forms`
+# counts them, in the case printed: "--Output" is not "--output". "<!--name" opens a comment, "+--name" draws a tree. A
+# name with a hyphen in it is an option's, whatever mark but a further hyphen follows it ("--keep-going; or").
+_LONG_OPTION = re.compile(rf"(?<![\w!+-])--({_WHOLE_NAME}|(?=[\w.]+-\w){_NAME}(?![\w-]))")
+_DASHES_APART = re.compile(rf"(?<![\w-])-- (?=\S)({_WHOLE_NAME})?")
+# The end of a line that breaks a long option: inside its name ("--keep-") or right after its dashes ("--").
+_BROKEN_NAME = re.compile(r"(?<![\w!+-])(--(?:[^\W_][\w.]*-)+)$")
+_DASHES_END = re.compile(r"(?<![\w!+-])--$")
+# A "--" at a line's end is read as a broken option only when the document prints that option whole at least this many
+# times as often as it can be expected to print the name after a "--" that stands for itself (a dash between words, the
+# end of a command's options). A space too many is a smaller error than dashes stuck to a word.
+_OPTION_ODDS = 20
+# Dashes that a text may hold beside those it sets apart within its lines, one for every 200 words and up to this many: at a
+# line's end, or typed without the space after them ("it rained --and then"), which reads as an option.
+_STRAY_DASHES = 5
+# A gap before the "--" is a table's, and the dashes a cell of their own, when it is wider than this many font sizes, or wider
+# than one font size and than this many times the line's usual gap.
+_CELL_GAP = 1.5
+# The text's right margin: this share of the lines ends at or before it (a few lines of code can run past it).
+_RIGHT_MARGIN_SHARE = 0.95
+# A line narrower than this share of the document's usual line is taken for a short one, ended on purpose and not for want
+# of room.
+_SHORT_LINE = 0.5
+_LETTERS = re.compile(r"[^\W\d_]+")
+_COMPOUND = re.compile(rf"{_LETTERS.pattern}-{_LETTERS.pattern}")
+# A word with the codes "(cid:N)" of glyphs the PDF gives no character for (ligatures, mostly)
+_GLYPH_WORD = re.compile(r"(?:[^\W\d_]|\(cid:\d+\))+")
+_GLYPH_PIECES = re.compile(rf"{_GLYPH_WORD.pattern}|.")
+
+
 def word_forms(ext: Any) -> tuple[dict[str, int], dict[str, int]]:
     """How often each word (lower case) and each hyphenated compound printed within a line ("self-contained") occurs in the
-    document's text."""
+    document's text. A word or compound with a "(cid:N)" in it (a glyph the PDF gives no character for) also counts
+    whole ("o(cid:11)-peak"). The compounds have two more kinds of key, both in the case printed, as an option's name is
+    case-sensitive: each long command option printed within a line ("--keep-going"), and each word after a "--" set
+    apart ("-- then"), with the number of all such dashes under "-- "."""
 
     def make(ext: Any) -> tuple[dict[str, int], dict[str, int]]:
         words: dict[str, int] = defaultdict(int)
         compounds: dict[str, int] = defaultdict(int)
         for ln in ext.lines:
-            for w in re.findall(r"[^\W\d_]+", ln.text):
+            for w in _LETTERS.findall(ln.text):
                 words[w.lower()] += 1
-            for c in re.findall(r"[^\W\d_]+-[^\W\d_]+", ln.text):
+            for c in _COMPOUND.findall(ln.text):
                 compounds[c.lower()] += 1
+            if "--" in ln.text:
+                for c in _LONG_OPTION.findall(ln.text):
+                    compounds[f"--{c}"] += 1
+                for c in _DASHES_APART.findall(ln.text):
+                    compounds["-- "] += 1
+                    if c:
+                        compounds[f"-- {c}"] += 1
+            if "(cid:" in ln.text:
+                _count_glyph_words(ln.text.lower(), words, compounds)
         return dict(words), dict(compounds)
 
     return ext.derived("word_forms", make)
 
 
-def line_end_hyphen(before: str, after: str, forms: tuple[dict[str, int], dict[str, int]] | None = None) -> str | None:
+def _count_glyph_words(text: str, words: dict[str, int], compounds: dict[str, int]) -> None:
+    """Add the words of a line that have a "(cid:N)" in them, and the compounds with such a word on either side."""
+    for token in text.split():
+        if "(cid:" not in token:
+            continue
+        pieces = _GLYPH_PIECES.findall(token)  # words, and every other character on its own
+        for k, piece in enumerate(pieces):
+            if "(cid:" in piece:
+                words[piece] += 1
+            if piece == "-" and 0 < k < len(pieces) - 1:
+                left, right = pieces[k - 1], pieces[k + 1]
+                if "(cid:" in left + right and _GLYPH_WORD.match(left) and _GLYPH_WORD.match(right):
+                    compounds[f"{left}-{right}"] += 1
+
+
+def line_end_hyphen(before: str, after: str, forms: tuple[dict[str, int], dict[str, int]] | None = None,
+                    wrapped: bool = False) -> str | None:
     """How a line that ends in a hyphen (`before`) joins the next one (`after`): "drop" (a word broken at the line's
     end, "infor-" / "mation": the hyphen goes), "keep" (a hyphen of the text, "self-" / "contained": it stays) or None
     (joined with a space, as any other line). Only a hyphen after a letter can break a word, and only before a lower-case
     letter. Which one it is, the document says (`forms`, from `word_forms`): a compound it prints within its lines at
     least as often as the joined word keeps its hyphen, before a capital too ("non-" / "English"). A hyphen after a digit
     before a lower-case letter is a compound ("32-" / "bit"); after any other character it is a dash or a symbol and
-    stays, with a space."""
+    stays, with a space.
+
+    Two kinds of line end have rules of their own.
+
+    A glyph the PDF gives no character for (a ligature, mostly) comes out as "(cid:N)". One that stands after a letter
+    and right before the hyphen counts as a letter: the hyphen goes ("e(cid:3)-" / "cient"), or stays when the document
+    prints the compound whole ("o(cid:4)-" / "peak"). One that stands alone before the hyphen is a symbol: the hyphen
+    stays, and the space goes only when the document prints that compound whole. Not handled, so hyphen and space stay:
+    a word broken right before such a glyph ("of-" / "(cid:3)cer"), and one whose first letters are the glyph
+    ("(cid:3)-" / "nally").
+
+    A long command option broken inside its name ("--keep-" / "going") is joined whole ("--keep-going") or without the
+    hyphen ("--keepgoing"), whichever the document prints more often within its lines, and as any other word when it
+    prints neither or both alike; what follows the name on the next line ("going; or") does not matter, but for a further
+    hyphen: a name broken twice ("--max-" / "wait-" / "ms") is not looked up at its first break. One broken right
+    after its dashes ("--" / "keep-going") is joined only when the line was ended there because the name did not fit
+    (`wrapped`: the lines' places on the page show it, `_did_not_fit`), the next line starts with a whole name (not
+    "file.txt" or "going;") and the document prints that option whole, far more often than chance would put its name
+    after a dash (`_is_option`). In every other case the "--" may be a dash, an empty table cell, a comment mark or the
+    end of a command's options, and keeps its space."""
+    if forms is not None and "--" in before:
+        if wrapped and _DASHES_END.search(before) and (name := _OPTION_NAME.match(after)) and _is_option(name.group(0), forms):
+            return "keep"
+        if (o := _BROKEN_NAME.search(before)) and (rest := _NAME_REST.match(after)):
+            whole = forms[1].get(o.group(1) + rest.group(0), 0)
+            other = forms[1].get(o.group(1)[:-1] + rest.group(0), 0)
+            if whole != other:
+                return "keep" if whole > other else "drop"
+    glyph = re.search(r"\(cid:\d+\)-$", before) is not None
     a = re.search(r"([^\W\d_]+)-$", before)
-    if a is None:
+    if a is None and not glyph:
         return "keep" if before[-2:-1].isdigit() and after[:1].islower() else None
-    b = re.match(r"[^\W\d_]+", after)
+    left = _GLYPH_WORD.findall(before)[-1] if a is None else a.group(1)
+    b = (_GLYPH_WORD if glyph else _LETTERS).match(after)
     if forms is not None and b is not None:
         words, compounds = forms
-        compound = compounds.get(f"{a.group(1)}-{b.group(0)}".lower(), 0)
-        if compound and compound >= words.get((a.group(1) + b.group(0)).lower(), 0):
+        compound = compounds.get(f"{left}-{b.group(0)}".lower(), 0)
+        if compound and compound >= words.get((left + b.group(0)).lower(), 0):
             return "keep"
+    if glyph and not re.search(r"[^\W\d_](?:\(cid:\d+\))+$", left):
+        return None  # a symbol
     return "drop" if after[:1].islower() else None
 
 
+def _is_option(name: str, forms: tuple[dict[str, int], dict[str, int]]) -> bool:
+    """The word `name` after a "--" at a line's end is that option's name, not a word after a dash: the document prints
+    "--name" within its lines, at least `_OPTION_ODDS` times as often as it can be expected to print the name after a
+    "--" that stands for itself. That is how often it does so ("-- name"), plus how often chance alone would: the number of
+    its dashes (those it sets apart, and a few that do not show, `_STRAY_DASHES`) times the name's share of its words
+    (that of the name's rarest word, or pair of words with a hyphen). So one print is not enough for a word that the text
+    uses often, as "and": it can be a dash typed without the space after it. With no dash set apart, often is more than
+    about ten times in a text of up to 1,000 words, and more than about once in a hundred words in a longer one."""
+    words, compounds = forms
+    whole, parts = compounds.get(f"--{name}", 0), _LETTERS.findall(name.lower())
+    if not whole or not parts:
+        return False
+    uses = min([words.get(w, 0) for w in parts] + [compounds.get(c, 0) for c in _COMPOUND.findall(name.lower())])
+    total = max(sum(words.values()), 1)
+    dashes = compounds.get("-- ", 0) + min(total / 200, _STRAY_DASHES)
+    return whole >= _OPTION_ODDS * (compounds.get(f"-- {name}", 0) + dashes * uses / total)
+
+
+def _did_not_fit(ext: Any, ln: Any, nx: Any) -> bool:
+    """The printed line `ln`, which ends in "--", was ended there because the first word of the next line `nx` did not
+    fit after it, as in a long option broken after its dashes. The places of the words on the page show it:
+
+    - `nx` is printed under `ln`: on the same page, lower, and across some of its width (not in another cell of a
+      table's row, not at the top of the next column);
+    - the dashes follow a word of the line, by a word's space: they are not all that the line holds (a comment mark, a
+      mark before a list's item, an empty cell) and are no cell of the same row, which stands apart from the text
+      (`_CELL_GAP`) or in a column (two or more other lines of the page start right where the dashes stand);
+    - `ln` is no short line (`_SHORT_LINE`: a row of settings, a line of a slide);
+    - from the end of `ln` to the right edge of the text there is less room than the first piece of `nx` needs, up to
+      its first hyphen. A table's row or a line of code mostly ends with room to spare. The right edge is the furthest
+      that a line above or below on the page reaches, up to the margin. A line that is the longest of its page says
+      nothing about that edge: `ln` must end at the margin, or two or more other lines of the page about as far to the
+      right (not counting those that end in "--" too, as the rows of a table can one after another). Nor does the margin
+      of a document of one page, or of the only page of its width, when `ln` itself sets it: two or more other lines of the
+      pages of that width must end about there too, counted the same way.
+
+    A line across both columns of a page is taken for the edge of the left one, so no option is joined there. False when
+    the lines do not have the places of their words: a Docling item or table row, which has the box of the whole item or
+    table."""
+    if len(ln.words) < 8 or len(nx.words) < 4 or not re.search(r"[^\W_]", ln.text.strip()[:-2]):
+        return False
+    size, left, right = max(ln.size, 1.0), ln.words[2], ln.words[-1]
+    if ln.page != nx.page or ln.y0 - nx.y0 <= 0.5 * size or nx.words[2] >= right or nx.words[-1] <= left:
+        return False
+    *others, gap = [b - a for a, b in zip(ln.words[3::4], ln.words[6::4], strict=False)]  # between the words of `ln`
+    if gap > _CELL_GAP * size or gap > max(size, _CELL_GAP * statistics.median(others or [0])):
+        return False
+    spans, margin, usual, ends = _text_edges(ext)[ln.page]
+    if right - left < _SHORT_LINE * usual or sum(abs(start - ln.words[-2]) <= 1 for start, _end, _dashes in spans) > 1:
+        return False
+    first, last, x0, x1 = nx.words[:4]
+    need = len(re.match(r"[^\s-]*-?", nx.text.strip()).group(0)) * (x1 - x0) / (last - first)
+    across = [(end, dashes) for start, end, dashes in spans
+              if start < right and end > left and (end <= margin + 1 or right > margin + 1)]
+    at_margin = bisect.bisect_right(ends, margin + 1) - bisect.bisect_right(ends, right - need)  # other lines that end about there
+    shown = (margin - need < right <= margin + 1 and at_margin > 1
+             or sum(end > right - need and not dashes for end, dashes in across) > 1)
+    return shown and all(end - right < need for end, _dashes in across)
+
+
+def _text_edges(ext: Any) -> dict[int, tuple[list[tuple[float, float, bool]], float, float, list[float]]]:
+    """Per page: for each line, where its first word starts, where its last word ends and whether it ends in "--"; the right
+    margin, which `_RIGHT_MARGIN_SHARE` of the lines on the document's pages of that width end at or before; the usual
+    width of those lines: their median, but no less than half of the text's width from margin to margin, as a document
+    can hold mostly short lines, and no less than the median of all the document's lines, as one page of its own width can
+    hold only short ones; and where those of them that do not end in "--" end, in order."""
+
+    def make(ext: Any) -> dict[int, tuple[list[tuple[float, float, bool]], float, float, list[float]]]:
+        width = {p.n: round(p.width) for p in ext.pages}
+        spans: dict[int, list[tuple[float, float, bool]]] = defaultdict(list)
+        for ln in ext.lines:
+            if ln.words:
+                spans[ln.page].append((ln.words[2], ln.words[-1], ln.text.rstrip().endswith("--")))
+        alike: dict[int, list[tuple[float, float, bool]]] = defaultdict(list)  # the lines of all pages of one width
+        for n, on in spans.items():
+            alike[width.get(n, 0)] += on
+        edges = {}
+        whole = statistics.median([end - start for on in spans.values() for start, end, _d in on])
+        for w, on in alike.items():
+            k = math.ceil(_RIGHT_MARGIN_SHARE * (len(on) - 1))
+            left, margin = sorted(start for start, _e, _d in on)[-1 - k], sorted(end for _s, end, _d in on)[k]
+            usual = max(statistics.median(end - start for start, end, _d in on), (margin - left) / 2, whole)
+            edges[w] = margin, usual, sorted(end for _s, end, dashes in on if not dashes)
+        return {n: (on, *edges[width.get(n, 0)]) for n, on in spans.items()}
+
+    return ext.derived("text_edges", make)
+
+
 def reflow_paragraphs(lines: list[Any], hyphens: bool = True,
-                      forms: tuple[dict[str, int], dict[str, int]] | None = None) -> list[Paragraph]:
+                      forms: tuple[dict[str, int], dict[str, int]] | None = None, ext: Any = None) -> list[Paragraph]:
     """`reflow`, keeping each paragraph's lines. `hyphens` False: a line-end hyphen is never undone (the lines of a
     Docling document without pages are whole items or table rows, never a word broken at a line's end). `forms`: the
-    document's word counts (`word_forms`), which tell a broken word from a compound (`line_end_hyphen`)."""
+    document's word counts (`word_forms`), which tell a broken word from a compound (`line_end_hyphen`). `ext`: the
+    extraction the lines are from; the places of its lines on the page show whether a line that ends in "--" was broken
+    inside an option (`_did_not_fit`). Without it, no such line is joined to the next one."""
     if not lines:
         return []
     widths = [ln.x1 - ln.x0 for ln in lines if ln.text.strip()]
     full = statistics.median(widths) if widths else 0.0
     paras: list[Paragraph] = []
-    cur: Paragraph | None = None
-    prev = None
+    pieces: list[list[str]] = []  # each paragraph's text, put together once at the end: a long one is not copied for every line
+    size, last, prev = 0, "", None  # of the paragraph so far: the length of its text, its last word, its last line
     for ln in lines:
         text = ln.text.strip()
         if not text:
             continue
-        if cur is not None and prev is not None:
+        new_par, how = True, None
+        if prev is not None:
             gap = prev.y0 - ln.y1  # PDF space: y grows upwards
+            ended = SENTENCE_END.search(last[-1:])
             new_par = (
-                ln.page != prev.page and SENTENCE_END.search(cur.text or "")
+                ln.page != prev.page and ended
                 or (ln.page == prev.page and gap > 0.9 * max(prev.size, 1.0))
-                or (SENTENCE_END.search(cur.text) and (prev.x1 - prev.x0) < 0.8 * full)
+                or (ended and (prev.x1 - prev.x0) < 0.8 * full)
             )
-            if new_par:
-                paras.append(cur)
-                cur = Paragraph(text, [ln], [0])
-            elif hyphens and cur.text.endswith("-") and (how := line_end_hyphen(cur.text, text, forms)) is not None:
-                drop = how == "drop"
-                cur.lines.append(ln)
-                cur.offsets.append(len(cur.text) - drop)
-                cur.text = cur.text[:len(cur.text) - drop] + text
-            else:
-                cur.lines.append(ln)
-                cur.offsets.append(len(cur.text) + 1)
-                cur.text = f"{cur.text} {text}"
-        else:
-            cur = Paragraph(text, [ln], [0])
+            if not new_par and hyphens and last.endswith("-"):  # the last word decides
+                wrapped = ext is not None and last.endswith("--") and _did_not_fit(ext, prev, ln)
+                how = line_end_hyphen(last, text, forms, wrapped)
+        if new_par:
+            paras.append(Paragraph(""))
+            pieces.append([])
+            size, last = 0, ""
+        elif how == "drop":
+            pieces[-1][-1] = pieces[-1][-1][:-1]
+            size, last = size - 1, last[:-1]
+        elif how is None:
+            pieces[-1].append(" ")
+            size, last = size + 1, ""
+        paras[-1].lines.append(ln)
+        paras[-1].offsets.append(size)
+        pieces[-1].append(text)
+        size += len(text)
+        last = text[text.rfind(" ") + 1:] if " " in text else last + text
         prev = ln
-    if cur is not None and cur.text:
-        paras.append(cur)
+    for para, parts in zip(paras, pieces, strict=True):
+        para.text = "".join(parts)
     return paras
 
 
@@ -178,7 +374,7 @@ def section_parts(ext: Any, sections: list[dict], furniture: set[int] | None = N
     starts = [s["first_line"] for s in sections]
     out: list[tuple[list[Any], list[Paragraph]]] = []
     # A Docling document without pages: no line-end hyphen is undone (each line is a whole item or table row).
-    on: dict[str, Any] = {"forms": word_forms(ext)} if has_pages(ext) else {"hyphens": False}
+    on: dict[str, Any] = {"forms": word_forms(ext), "ext": ext} if has_pages(ext) else {"hyphens": False}
     for k, sec in enumerate(sections):
         end = starts[k + 1] if k + 1 < len(starts) else len(lines)
         seg = [ln for ln in lines[sec["first_line"]:end] if ln.i not in furniture]

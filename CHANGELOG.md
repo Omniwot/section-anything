@@ -3,6 +3,78 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+Two kinds of line end in section text: a long command option broken at the end of a line, and a word broken after a
+glyph that the PDF gives no character for. The sections found for a document are the same as in 0.1.26.
+
+### Fixed
+
+- **A long command option broken at the end of a line is joined.** In section text, the Markdown body and the chunks:
+  - Broken inside its name ("--max-wait-" / "ms"), an option is joined as the document prints it within its lines:
+    whole ("--max-wait-ms", where 0.1.26 gave "--max-waitms"), or without that hyphen when the document prints that
+    form more often. When it prints neither, or both as often, the join is as in 0.1.26. A name broken more than once
+    ("--max-" / "wait-" / "ms") is looked up at its last break only; at the others the join is as in 0.1.26.
+  - Broken right after its dashes ("--" / "keep-going"), an option is joined ("--keep-going", where 0.1.26 gave
+    "-- keep-going") only when the page and the text both show that it is one:
+    - the next line is printed right under the line that ends in "--";
+    - that line is a full one: at least half as wide as the document's lines mostly are and a quarter as wide as its
+      text, and with no room left for the first part of the name before the right edge of the text. Two other lines must
+      show that edge: lines of the page that end about as far to the right or, for a line that reaches the margin, lines
+      that end there on any page of that width;
+    - the dashes follow a word on their line, and do not look like a cell of a table (a wide gap before them, or two
+      other lines that start right where they stand);
+    - the next line starts with a whole option name, and the document prints that option within its lines far more
+      often than chance would put the word after a dash. One print is enough for most names, but not for a word that the
+      text uses more than about ten times (in a text of more than 1,000 words: more than about once in a hundred words).
+      "and" is used that often in most texts of more than about 500 words, but not in much shorter ones.
+  - In every other case a "--" at the end of a line keeps the space after it, as in 0.1.26. Most dashes between words,
+    empty cells of a table, comment marks and ends of a command's options are such cases; the known gap below names
+    those that are not. Some broken options keep the space too:
+    - one that the document never prints whole, or prints too rarely for so common a word or beside many dashes set
+      apart, and one whose name has no letters;
+    - one broken in a narrow column or table cell, at the foot of a column, at the end of a page, in the left column of
+      a page where a line runs across both columns (a running head in the middle, a wide caption), or on a page or in a
+      document with so few full lines that no two others show the edge of the text;
+    - one whose name runs on to a third line or stands in brackets ("[no-]color"), and one followed right away by a
+      mark that a line of code, a path or an address can have there (";", "(", "/", "@", or ":" or "." before a letter
+      or a digit);
+    - every one in a Docling document, whose items and table rows are never joined to the next one this way.
+- **A word broken after a glyph without a character is joined.** Some PDFs give a ligature no character; it comes out
+  as a code such as "(cid:14)". Since 0.1.25 a word broken right after one kept its hyphen, with a space
+  ("e(cid:14)- ciently"). Now it is joined as any other broken word ("e(cid:14)ciently"), and as with any other word
+  the hyphen stays when the document prints the compound whole within its lines ("o(cid:11)-peak"). A word broken
+  right before such a glyph ("of-" / "(cid:12)cer"), and one whose first letters are the glyph ("(cid:12)-" / "nally"),
+  still keep the hyphen and the space.
+- On 150 development PDFs (45,766 pages) the sections are the same in all 150, and 123 line ends are joined in another
+  way than in 0.1.26: 94 after the dashes of an option (in 8 of the documents, 35 of them in one), 22 inside an option's
+  name and 7 after a glyph's code. Each was read by hand, and all are right now.
+- Known gap: a "--" that is no broken option still loses the space after it when the next word happens to be the name of
+  an option that the document prints often enough, and the line looks like a full one:
+  - a dash between words at the end of a full line, unless the document sets many other dashes apart, and the "--" that
+    ends a command's options there. A rare word typed once right after a dash ("--then") passes for an option, and in a
+    short text a common one does ("--and");
+  - an empty cell in a listing whose columns stand one space apart, or two spaces apart when its cells are one word
+    each;
+  - one of several lines of about the same length, which seem to show the edge of the text: rows of settings
+    ("name = --"), commands, a comment banner in a listing ("-- the list of the beds --");
+  - a line set flush right, which ends at the margin whatever its length, and one of three or more commands that run
+    about as far past the margin.
+- **Very long paragraphs are put together faster.** The time to join the lines of one paragraph grew with the square of
+  their number, which shows when thousands of lines follow one another without a break (a long table from Docling). It
+  now grows with their number, with two exceptions: thousands of lines of one word that each end in a hyphen, and
+  thousands of lines on one page that end in "--". On a laptop, a made-up paragraph of 64,000 lines of about 100
+  characters took 0.03 to 0.06 s in several runs, and 0.08 to 0.15 s with a hyphen at the end of every line; with
+  0.1.26, 2,000 of these lines took 0.5 to 1.1 s, and 7 to 13 s. The text is the same.
+
+### Loader packages
+
+- `lightrag-section-anything` builds its blocks with the library's line joining, but without the document's word counts
+  and the places of its lines. So its blocks get the faster join and the change for a word broken after a "(cid:N)"
+  code, with the hyphen always dropped before a lower-case letter, as in any other word there ("o(cid:11)-" / "peak"
+  gives "o(cid:11)peak"), and they do not get the change for command options. The other loader packages take the
+  library's section text and get all of it.
+
 ## 0.1.26 (2026-12-22)
 
 Two small public names for the loader packages. Every output is as in 0.1.25.
