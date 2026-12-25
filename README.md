@@ -16,7 +16,7 @@ every model call.
 Real output of section-anything 0.1.11, Quick mode (gpt-6-luna), on *Visual Instruction Tuning*, Liu et al.,
 [arXiv:2304.08485](https://arxiv.org/abs/2304.08485), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/);
 the wait for the run is shortened ([capture](docs/assets/demo-capture.txt), [script](docs/assets/make_demo.py)).
-Quick mode's output can vary slightly between runs. Try it on that paper in the [Colab notebook](https://colab.research.google.com/github/Omniwot/section-anything/blob/main/notebooks/quickstart.ipynb)
+Quick mode's output can vary between runs. Try it on that paper in the [Colab notebook](https://colab.research.google.com/github/Omniwot/section-anything/blob/main/notebooks/quickstart.ipynb)
 (Free mode, no key needed), or in the browser on the [Hugging Face Space](https://huggingface.co/spaces/Omniwot/section-anything) (Free mode
 on any PDF, plus saved Quick check and Standard runs on three example papers; don't upload confidential documents).
 
@@ -95,7 +95,7 @@ Heading-tree similarity (TEDS, 0–100, higher is better) on [READoc](https://gi
 with READoc's own scoring code. Docling and MinerU convert whole documents (layout, tables, figures,
 formulas, OCR); these numbers compare only the heading tree. Papers not used while developing the
 method, run end to end from the PDFs with release 0.1.11 on 13 November 2026 (one run; `quick` and
-`standard` vary slightly between runs):
+`standard` vary between runs):
 
 | READoc arXiv papers (held out) | Docs | TEDS |
 |---|---|---|
@@ -350,7 +350,13 @@ plain-text file that Docling converted (no page numbers there; known gaps in the
   `SECTIONANY_DEMOTE_UNLISTED_HEADINGS='[]'`.
 - Every known limit, with the bookmark, level, parent, page-span, time, model-mode and Docling gaps that
   the releases' tests found, is listed in one place: [Known limits](docs/LIMITS.md).
-- `quick` and `standard` send text to the provider you configure.
+- `quick` and `standard` send text to the provider you configure. They, and `auto` when it calls
+  `quick`, can give different sections from run to run: the same request can get a different answer
+  from the model, and the library does not remove this. In a December 2026 test (Claude Haiku 5.5,
+  `quick`, one document, the same request sent 10 times) the answers held 16 to 37 sections.
+  Compare several runs before concluding that a release changed a document's sections, and use `free`
+  when a repeatable result is needed: it calls no model and gives the same sections every time for the
+  same file and version ([Known limits](docs/LIMITS.md#the-model-modes-quick-standard-auto-and-local)).
 
 ## Repository
 

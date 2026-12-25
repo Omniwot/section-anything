@@ -1089,7 +1089,7 @@ heading tree. The full tables, methods and per-document results are in the repos
 `site/data/results.js` (rendered by the project site in `site/`) and `corpus/results/`.
 
 The table is release 0.1.11, run end to end from the PDFs on 13 November 2026 (one run; `quick` and
-`standard` vary slightly between runs).
+`standard` vary between runs).
 
 | READoc arXiv papers not used during development | Docs | Score |
 |---|---|---|
@@ -1196,8 +1196,14 @@ pip install lightrag-section-anything             # LightRAG parser engines
 - Every known limit, with the bookmark, level, parent, page-span, time, model-mode and Docling gaps that
   the releases' tests found, is listed in one place:
   [Known limits](https://github.com/Omniwot/section-anything/blob/main/docs/LIMITS.md).
-- `quick` and `standard` send text to the provider you configure; results vary slightly between
-  runs.
+- `quick` and `standard` send text to the provider you configure.
+- `quick`, `standard`, and `auto` when it calls `quick`, can give different sections from run to run:
+  the same request can get a different answer from the model, and the library does not remove this.
+  In a December 2026 test (Claude Haiku 5.5, `quick`, one document, the same request sent 10
+  times) the answers held 16 to 37 sections. Compare several runs before concluding that a release
+  changed a document's sections, and use `free` when a repeatable result is needed: it calls no model
+  and gives the same sections every time for the same file and version. More in
+  [Known limits](https://github.com/Omniwot/section-anything/blob/main/docs/LIMITS.md#the-model-modes-quick-standard-auto-and-local).
 - `local` uses Ollama's OpenAI-compatible endpoint, whose default context is small (4k tokens on
   most laptops) and truncates silently. Candidate batches are kept small, but give the model a
   larger context (for example a Modelfile with `num_ctx 8192`) for long documents. Quality with

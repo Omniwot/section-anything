@@ -22,7 +22,10 @@ and values. Code that reads the output should ignore keys and values it does not
 
 - **The sections found for a given document.** The rules improve from release to release, so the sections, levels,
   titles, page spans and character spans found for the same document can change in any release, as can the text
-  extracted from it. The changelog says which outputs changed and on what documents that was measured.
+  extracted from it. The changelog says which outputs changed and on what documents that was measured. In `quick`,
+  `standard` and `auto` they can also differ between two runs of the same release, because the model's answer can
+  differ ([known limits](LIMITS.md#the-model-modes-quick-standard-auto-and-local)); `free` gives the same sections every
+  time for the same file and release.
 - The wording of error messages, warnings (`tree.warnings`, logged warnings), `Lookup.note`, `AutoInfo.reason` and
   `PossibleMiss.evidence`. The exception types and their bases are stable; so is the rule that a message never
   quotes document text.

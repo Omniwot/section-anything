@@ -75,6 +75,14 @@ glyph that the PDF gives no character for. The sections found for a document are
   gives "o(cid:11)peak"), and they do not get the change for command options. The other loader packages take the
   library's section text and get all of it.
 
+### Docs
+
+- Known limits, both READMEs and the Stability page now say that `quick`, `standard`, and `auto` when it calls
+  `quick`, can give different sections from run to run for the same request, which the library does not remove,
+  and that `free` gives the same sections every time for the same file and version. Measured in December 2026 on
+  Claude Haiku 5.5 only: one document, the same `quick` request sent 10 times, gave 16 to 37 sections. The
+  READMEs no longer say such results vary "slightly".
+
 ## 0.1.26 (2026-12-22)
 
 Two small public names for the loader packages. Every output is as in 0.1.25.
