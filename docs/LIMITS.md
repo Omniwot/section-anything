@@ -167,10 +167,11 @@ These grow with the square of a count. At the default page limit (500) each stay
   - Chunks: a table longer than the `max_chars` of `chunks()`, less `overlap_chars`, is cut between its rows, and the
     later chunks do not repeat the header row. A row over that limit is cut at the end of a sentence, and a sentence
     over it at the end of a cell or at a space (anywhere, as a last resort). When the header row and the rule line do
-    not fit in one chunk, the rule line is left out. With `lead_in=True`, neither rows nor a list
-    inside a cell are read as list items: a chunk that starts at a row "(b)" does not get the line that introduces the
-    rows, nor one that starts at a "(b)" in a cell the words that introduce that list. The last cell of a table
-    introduces no list after it.
+    not fit in one chunk, the rule line is left out. With `lead_in=True`, rows are not read as
+    list items: a chunk that starts at a row "(b)" does not get the line that introduces the rows, and the last cell of
+    a table introduces no list after it. A list inside a cell is read as one: a chunk that starts at its "(b)" gets the
+    words that introduce it, "Do this in order:". When nothing in the cell introduces it, the chunk can get the line that
+    introduces another list, in a row before it or before the table.
   - Without pages, a cell whose block in the JSON holds a picture, a heading or another table is read from that block:
     words that stand only in the cell's own text are lost.
   - `tree.text`, `to_dict(text=True)` and a saved extraction hold the words of a table, a line for each row, so
