@@ -101,7 +101,7 @@ TEDS on that one paper, with READoc's own scorer):
 | 2305.06327v1 | Quick check | 62 | 76.5 | $0.0022 | 24.5 s |
 | 2305.06327v1 | Standard | 70 | 84.0 | $0.0074 | 22.1 s |
 
-Single runs; Quick check and Standard can vary slightly between runs.
+Single runs; Quick check and Standard can give different sections from run to run.
 
 ## Run locally
 
