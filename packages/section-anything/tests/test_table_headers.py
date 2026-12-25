@@ -101,6 +101,59 @@ def test_several_header_rows_are_repeated_together_with_the_rule_line_under_the_
         assert all(len(c.text) <= cap for c in chunks)
 
 
+def spanned(rows: list[list[str]], marked: int, spans: dict[tuple[int, int], int]) -> section_anything.SectionTree:
+    """A table whose cells at `spans` (row, column) reach over that many columns; the empty cells they cover are none."""
+    b = Builder()
+    b.heading("Garden", 1)
+    ref = b.table(rows)
+    cells = cells_of(b, ref)
+    for c in list(cells):
+        r, k = c["start_row_offset_idx"], c["start_col_offset_idx"]
+        c["column_header"] = r < marked
+        if (r, k) in spans:
+            c["end_col_offset_idx"] = k + spans[r, k]
+        elif any(r == i and j < k < j + n for (i, j), n in spans.items()):
+            cells.remove(c)
+    return section_anything.section(b.d)
+
+
+@pytest.mark.parametrize(("titles", "over"), [([["Beds of the north garden", "", ""]], 3), ([["Beds of the north garden", "", ""]], 2), ([["", "Beds", ""]], 2),
+                                              ([["Beds of the north garden", "", ""], ["Second count", "", ""]], 3)],
+                         ids=["over all columns", "over two of three", "not from the first column", "two titles"])
+def test_a_title_in_one_cell_over_several_columns_is_no_header(titles, over):
+    first = titles[0].index(next(filter(None, titles[0])))
+    tree = spanned([*titles, *BEDS[1:]], len(titles), {(n, first): over for n in range(len(titles))})
+    chunks = tree.chunks(max_chars=300, min_chars=0)
+    assert len(chunks) > 3 and sum(titles[0][first] in c.text for c in chunks) == 1
+    assert fields(chunks) == fields(tree.chunks(max_chars=300, min_chars=0, repeat_table_header=False))
+
+
+@pytest.mark.parametrize("title_first", [True, False], ids=["above the names", "under the names"])
+def test_a_title_beside_a_row_of_names_is_repeated_with_them(title_first):
+    head = [["Beds of the north garden", "", ""], BEDS[0]] if title_first else [BEDS[0], ["Beds of the north garden", "", ""]]
+    tree = spanned([*head, *BEDS[1:]], 2, {(0 if title_first else 1, 0): 3})
+    lines = markdown(head)
+    assert len(lines) == 3 and all(c.text.startswith("\n".join([*lines, "| Bed "])) for c in tree.chunks(max_chars=350, min_chars=0))
+
+
+@pytest.mark.parametrize("row", [["Bed", "", ""], ["", "", "Water"]], ids=["the first column", "the last column"])
+def test_a_single_name_over_its_own_column_is_a_header(row):
+    chunks = tree_of([row, *BEDS[1:]]).chunks(max_chars=300, min_chars=0)
+    assert len(chunks) > 3 and all(c.text.startswith("\n".join([*markdown([row]), "| Bed "])) for c in chunks)
+
+
+def test_two_names_over_several_columns_are_a_header_and_so_is_one_whose_width_is_not_given():
+    tree = spanned([["Bed", "Morning", ""], *BEDS[1:]], 1, {(0, 1): 2})
+    assert all(c.text.startswith("| Bed | Morning |  |\n") for c in tree.chunks(max_chars=300, min_chars=0))
+    b = Builder()
+    b.heading("Garden", 1)
+    ref = b.table([["Bed", "", ""], *BEDS[1:]])
+    for c in cells_of(b, ref):
+        c["column_header"] = c["start_row_offset_idx"] == 0
+    del cells_of(b, ref)[0]["end_col_offset_idx"]  # JSON edited by hand
+    assert all(c.text.startswith("| Bed |  |  |\n") for c in section_anything.section(b.d).chunks(max_chars=300, min_chars=0))
+
+
 def test_a_third_of_the_room_of_a_chunk_is_the_most_a_header_may_take():
     assert len(HEAD) == 43
     for cap, overlap, repeated in ((129, 0, True), (128, 0, False), (159, 30, True), (158, 30, False)):

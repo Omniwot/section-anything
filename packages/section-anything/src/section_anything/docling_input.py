@@ -272,8 +272,19 @@ def _grid(rows: list[list[tuple[dict, str]]]) -> list[tuple[str, ...]] | None:
 def _header_rows(rows: list[list[tuple[dict, str]]]) -> int:
     """How many rows at the top of a table are its header: those before the first row in which Docling marks no cell as
     ``column_header``. One marked cell is enough (Docling often marks the first cell of a header row as a row header
-    only). 0 when every row is marked: no row stands under such a header."""
-    return next((n for n, row in enumerate(rows) if not any(c.get("column_header") is True for c, _text in row)), 0)
+    only). 0 when every row is marked, as no row stands under such a header, and when each of the marked rows is a title
+    (`_is_title`), which names no column."""
+    marked = next((n for n, row in enumerate(rows) if not any(c.get("column_header") is True for c, _text in row)), 0)
+    return 0 if all(_is_title(row) for row in rows[:marked]) else marked
+
+
+def _is_title(row: list[tuple[dict, str]]) -> bool:
+    """The row's only text stands in one cell over two or more columns: a title over the table or a part of it."""
+    cells = [c for c, text in row if _clean(text)]
+    if len(cells) != 1:
+        return False
+    end = cells[0].get("end_col_offset_idx")
+    return type(end) is int and end - cells[0]["start_col_offset_idx"] > 1
 
 
 def _cells_by_row(d: dict, item: dict, rows: list[list[tuple[dict, str]]]) -> list[GridRow] | list[None]:
