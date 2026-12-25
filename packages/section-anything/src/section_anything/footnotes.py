@@ -173,7 +173,7 @@ def separate(ext: Any, resolved: list[dict], furniture: set[int], text_furniture
 
     `furniture` is the set the sections were found without (`structure.furniture_of`): it says which
     notes the furniture rules drop, and a note's marker is looked for in the lines it keeps. In a table row that
-    it drops and the text keeps, only a marker set as one counts ("Loaf1", "(3)"): any other number is a value.
+    it drops and the text keeps, only a marker set as one counts ("*", "(3)", "Loaf1"): any other number is a value.
     `text_furniture` is the set the text leaves out (`structure.text_furniture_of`, a part of
     `furniture`; the same set when not given): the offsets are places in that text, the section
     bodies without `text_furniture` and without the note lines."""

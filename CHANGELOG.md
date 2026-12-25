@@ -45,8 +45,8 @@ sections found for any document, are as in 0.1.26.
   when it is a running head or foot itself, set as a table (the [known limits](docs/LIMITS.md#docling-input) say how one is
   known), or, as before, when it lies wholly in the top or bottom 6% of its page. Every table that stays words, for
   whatever reason, still loses its rows of numbers alone on a page. The sections are found as before. With
-  `separate_footnotes=True`, a note whose marker is set at a word of a row that came back ("Loaf1"), or in brackets
-  there, goes with that row.
+  `separate_footnotes=True`, a note whose marker stands in a row that came back ("*", "(3)", or a number set at a
+  word, "Loaf1") goes with that row.
 
 Checked on made-up Docling JSON (the new tests, and random tables by the thousand) and on 1,464 saved Docling
 conversions that were at hand while building, so not held out: 140 runs on 70 PDFs (two Docling settings), 612 README
