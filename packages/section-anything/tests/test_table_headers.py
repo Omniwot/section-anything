@@ -219,6 +219,49 @@ def test_a_tail_that_reaches_back_to_the_header_is_not_given_it_again():
     assert starts == {"table", "words above"}
 
 
+def test_nothing_changes_when_no_chunk_starts_further_down_in_the_table():
+    """The table is over the room of a chunk (`max_chars` less the overlap), but whole in one, so no header is repeated. The next
+    chunk, of text or of another table, gets the same tail of rows as without the setting."""
+    remark = " ".join(f"cup{k}" for k in range(20))
+    checked, tails = 0, set()
+    for rows, marked in (([["", "Morning"], ["Bed", "Cans"], ["1", "2"], ["3", remark]], 2), ([["Bed", "Cans"], ["1", remark], ["2", "5"]], 1), ([["Bed", "Cans"], ["2", "5"], ["1", remark]], 1)):
+        for after in (NOON * 9, [["Tool", "Shelf " * 90], ["rake", "left"], ["hoe", "right"]]):
+            tree = tree_of(rows, after, marked=marked)
+            size, end = len("\n".join(markdown(rows))), tree.text.index("Tool" if isinstance(after, list) else "The readings")
+            for cap in range(size, 330, 3):
+                for overlap in range(cap - size + 1, 2 * cap // 3, 5):
+                    options = dict(max_chars=cap, min_chars=0, overlap_chars=overlap)
+                    off = tree.chunks(**options, repeat_table_header=False)
+                    if off[1].start >= end:
+                        assert fields(tree.chunks(**options)) == fields(off)
+                        checked += 1
+                        tails.add(off[1].text.split("\n")[0])
+    assert checked > 500 and {"| Bed | Cans |", "| 2 | 5 |"} <= tails
+
+
+def test_chunks_before_the_first_table_that_is_cut_stay_as_they_are():
+    """Also a table over the room of a chunk that is whole in one: its rows are not cut for a header that no chunk repeats."""
+    remark = " ".join(f"cup{k}" for k in range(20))
+    tree = tree_of([["Bed", "Cans"], ["2", "5"], ["1", remark]], BEDS)
+    size = len("\n".join(markdown([["Bed", "Cans"], ["2", "5"], ["1", remark]])))
+    for overlap in range(1, 29):
+        options = dict(max_chars=size + 1, min_chars=0, overlap_chars=overlap)
+        on, off = tree.chunks(**options), tree.chunks(**options, repeat_table_header=False)
+        assert on[0].text.endswith("cup19 |") and fields(on[:1]) == fields(off[:1]) and any(HEAD in c.text for c in on[2:])
+
+
+def test_a_row_that_is_cut_goes_on_under_the_header_after_a_tail_of_its_words():
+    remark = " ".join(f"cup{k}" for k in range(40))
+    tree = tree_of([["Bed", "Cans"], *([str(k), "2"] for k in range(9)), ["9", remark], ["10", "5"]])
+    chunks = tree.chunks(max_chars=290, min_chars=0, overlap_chars=30)
+    head = "| Bed | Cans |\n| --- | --- |"
+    assert len(f"| 9 | {remark} |") <= 260 < len(f"{head}\n| 9 | {remark} |")
+    at = next(n for n, c in enumerate(chunks) if tree.text[c.start:].startswith("cup"))
+    first = tree.text[chunks[at].start:].split()[0]
+    tail = chunks[at].text[len(head) + 1:chunks[at].text.index(first)].split()
+    assert chunks[at].text.startswith(f"{head}\ncup") and len(tail) > 2 and chunks[at - 1].text.endswith(" ".join(tail))
+
+
 # -- What does not count the repeated header -----------------------------------------------------------------
 
 

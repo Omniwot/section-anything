@@ -629,17 +629,34 @@ def _header_size(header: tuple[int, int] | None) -> int:
 def _pack(text: str, max_chars: int, overlap: int, length: Length, headers: Mapping[int, int] | None = None) -> list[_Piece]:
     """Pack `text` into pieces of at most `max_chars`: paragraphs, then sentences (rows in a Markdown
     table), then cuts, in order, each piece taking as many units as fit. With `overlap`, each piece after
-    the first starts with the previous piece's tail. `headers`: where a table with a header starts in `text` -> where that
-    header ends. A piece whose own text starts further down in such a table starts with the header, unless the tail
-    holds it (or it is too long, `_table_units`)."""
+    the first starts with the previous piece's tail.
+
+    `headers`: where a table with a header starts in `text` -> where that header ends. A piece whose own text starts further
+    down in such a table starts with the header, unless the tail holds it. Not so when the header is longer than a third of
+    `max_chars` less `overlap`. When no piece starts further down in such a table, the pieces are those without `headers`,
+    and else those before the first table in which one does."""
     if length(text) <= max_chars:
         return [_Piece(text, 0, 0, len(text))]
+    budget = max_chars - overlap
+    pieces = _fill(text, _units(text, budget, length, {}), max_chars, overlap, length)
+    short = {a: b for a, b in (headers or {}).items() if 3 * length(text[a:b]) <= budget}
+    starts = [p.at for p in pieces]
+    for a, b in sorted(short.items()):
+        end = text.find("\n\n", b)
+        if bisect.bisect_right(starts, a) < bisect.bisect_left(starts, end if end >= 0 else len(text)):  # the first table that is cut
+            units = _units(text, budget, length, {start: to for start, to in short.items() if start >= a})
+            return _fill(text, units, max_chars, overlap, length)
+    return pieces
+
+
+def _fill(text: str, units: list[_Unit], max_chars: int, overlap: int, length: Length) -> list[_Piece]:
+    """The units of `text` packed, in order, as `_pack` says."""
     pieces: list[_Piece] = []
     cur, first, shown, stop = "", 0, 0, 0
     header: tuple[int, int] | None = None
     in_row = False
     held: list[tuple[int, _Unit]] = []  # the units in `cur`, each with where it starts there
-    for u in _units(text, max_chars - overlap, length, headers or {}):
+    for u in units:
         unit, sep, at = u.text, u.sep, u.at
         if not cur:
             cur, first, shown = unit, at, 0
@@ -934,14 +951,11 @@ def _table_units(table: str, at: int, budget: int, length: Length, header: int =
     row is a row like the others and the rule line, which holds no text, is left out: no piece has a rule line without its header
     row. No units when no row of a table that long has text.
 
-    `header`: how many characters of the table are its header, the rule line included (0: it has none). When that is at most a
-    third of the budget, the pieces after the first repeat it (`_Unit.header`), so a row is within the budget only together
-    with it; and the header, all its rows, takes the header row's place in the first unit. A longer one is not repeated."""
+    `header`: how many characters of the table are a header that later pieces repeat, the rule line included (0: none). A row
+    is then within the budget only together with it; and the header, all its rows, takes the header row's place in the first unit."""
     rows = [m.span() for m in re.finditer(r"[^\n]+", table)]
     if length(table) <= budget:
         return [_Unit(table, "\n\n", at, (0, *(a for a, _b in rows[2:])), True)]
-    if header and 3 * length(table[:header]) > budget:
-        header = 0
     head = header or rows[1][1]
     data = [row for row in rows[2:] if row[0] > head]
 
