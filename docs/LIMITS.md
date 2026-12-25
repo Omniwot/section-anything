@@ -164,14 +164,20 @@ These grow with the square of a count. At the default page limit (500) each stay
     text). The rows of another table are such lines when they are bare figures or the same on every page: that table
     can be printed while one of kind (2) right under it, or over it at the foot of the page, is left out.
   - A running head or a page number that Docling puts inside a larger table is printed with that table.
-  - Chunks: a table longer than the `max_chars` of `chunks()`, less `overlap_chars`, is cut between its rows, and the
-    later chunks do not repeat the header row. A row over that limit is cut at the end of a sentence, and a sentence
-    over it at the end of a cell or at a space (anywhere, as a last resort). When the header row and the rule line do
-    not fit in one chunk, the rule line is left out. With `lead_in=True`, rows are not read as
-    list items: a chunk that starts at a row "(b)" does not get the line that introduces the rows, and the last cell of
-    a table introduces no list after it. A list inside a cell is read as one: a chunk that starts at its "(b)" gets the
-    words that introduce it, "Do this in order:". When nothing in the cell introduces it, the chunk can get the line that
-    introduces another list, in a row before it or before the table.
+  - Chunks: a table longer than the `max_chars` of `chunks()`, less `overlap_chars`, is cut between its rows. A row over
+    that limit is cut at the end of a sentence, and a sentence over it at the end of a cell or at a space (anywhere, as
+    a last resort). When the header row and the rule line do not fit in one chunk, the rule line is left out.
+  - The later chunks of such a table start with its header (`repeat_table_header`, on by default) only when Docling marks
+    the table's first row as a header; the rows it marks from there on without a gap are repeated together. When it marks a
+    row of data, that row is repeated; when it marks none, or every row, nothing is. Nor is it for a header longer than a
+    third of that limit, for the part of a table on a later page that Docling stores as a table of its own without a
+    marked row, or for the rest of a table in which a section starts. A row that fits only without the header is cut. The
+    rest of a row that is cut starts where the cut is, so its cells do not stand under their own column names. A repeated
+    tail of rows (`overlap_chars`) before the text after the table has no header.
+  - With `lead_in=True`, rows are not read as list items: a chunk that starts at a row "(b)" does not get the line that
+    introduces the rows, and the last cell of a table introduces no list after it. A list inside a cell is read as one: a
+    chunk that starts at its "(b)" gets the words that introduce it in the same row, "Do this in order:". When nothing
+    there does, it gets none; the words of another cell of the row, which introduce another list, can still be taken.
   - Without pages, a cell whose block in the JSON holds a picture, a heading or another table is read from that block:
     words that stand only in the cell's own text are lost.
   - `tree.text`, `to_dict(text=True)` and a saved extraction hold the words of a table, a line for each row, so

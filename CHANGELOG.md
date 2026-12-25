@@ -30,14 +30,24 @@ sections found for any document, are as in 0.1.26.
   `overlap_chars`. A table within that limit stays in one chunk, as any paragraph does. In a longer one, the header row,
   the rule line and the first row stay together when the three are within it, and only a row that is itself over it is
   cut: at the end of a sentence, as running text is, and a sentence over the limit at the end of a cell or at a space
-  (anywhere, as a last resort), without the empty cells at the cut. The header row is not repeated in the later chunks.
-  With `overlap_chars`, the repeated tail starts at the start of a row, unless that row is itself cut. `Chunk.start` and
-  `Chunk.end` give the place of the chunk's cells in `tree.text`, which has no bars. With `lead_in=True`, a
+  (anywhere, as a last resort), without the empty cells at the cut. With `overlap_chars`, the repeated tail starts at the
+  start of a row, unless that row is itself cut. `Chunk.start` and `Chunk.end` give the place of the chunk's cells in `tree.text`, which has no bars. With `lead_in=True`, a
   table's rows are not read as list items: a chunk that starts at a row "(b)" no longer gets the line that introduces
-  the rows. A list inside a cell is, as before: a chunk that starts at its "(b)" gets the words that introduce it or,
-  when nothing in the cell does, sometimes a line that introduces another list.
+  the rows. A list inside a cell is, as before: a chunk that starts at its "(b)" gets the words that introduce it in the
+  same row; when nothing there does, it no longer gets a line of another row or from before the table.
   `chunk_sections` cuts a Markdown table in its input in the same way (a header row, a rule line, then rows, each between
   bars; a paragraph of its own, or under one line of text); before, such a paragraph was cut at sentence ends.
+- **A later chunk of a long table starts with the table's header.** A chunk of `chunks()` that starts further down in a
+  table starts with the header and the rule line, so its rows stand under their column names. The header is the rows at the
+  top of the table that Docling marks as column headers, all of them. A table without such rows gets nothing: its first row
+  stands over the rule line because Markdown asks for one, but is a row like the others. The header counts in `max_chars`,
+  so a long table can take more chunks than without it, and the text after it in the same section can be cut at other
+  places; a row that does not fit in a chunk together with the header is cut, and each part stands under it. A header that
+  is, with the rule line, longer than a third of `max_chars` less `overlap_chars` is not repeated. The header is repeated
+  text, like the overlap, and stands before it: `Chunk.start` and `end`, `text_page_start` and `text_page_end`,
+  `footnotes` and `lead_in` are those of the chunk's own text, while `referenced` goes by all that the chunk shows.
+  `chunks(repeat_table_header=False)` turns it off. `chunk_sections` repeats nothing, as plain text does not say whether a
+  table's first row is a header.
 
 ### Fixed
 
@@ -65,7 +75,9 @@ warnings, the possible misses and the references are the same as in 0.1.26 in al
 of the 1,289 that have no such table. In the others the Markdown with bodies is 1.01 to 1.06 times as long, by kind of
 document. The tables themselves are 1.3 times as long as their words at the median and at most 6.4 times, 86 of them more
 than twice: a cell adds two characters, an empty one three, a row two and the rule line six for each column, so tables of
-single digits, or with few cells filled, grow most. 110 development PDFs were read without Docling, each with the code of
+single digits, or with few cells filled, grow most. With the default settings, 563 chunks of these conversions start further
+down in a table: 380 of them start with its header, and 183 do not, 157 because Docling marks no header there and 26 because
+the header is too long (development figures). 110 development PDFs were read without Docling, each with the code of
 this entry: the sections, the warnings, `tree.text`, both Markdown exports, the section bodies and the default chunks are
 identical to 0.1.26 in all 110.
 
