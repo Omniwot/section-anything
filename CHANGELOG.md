@@ -25,12 +25,13 @@ sections found for any document, are as in 0.1.26.
   columns that have no text. A table with a cell that has no usable row or column number (JSON edited by hand) is
   given as words, with a line in `tree.warnings`; so are all tables when their bars would take the text over `max_chars`.
 - **Chunks cut such a table between its rows.** A table that fits `max_chars` (less `overlap_chars`) stays in one
-  chunk, as any paragraph does. In a longer one, the header row, the rule line and the first row stay together when they
-  fit in one chunk, and only a row that is longer than the limit itself is cut, like a long sentence, without the empty
-  cells at the cut. The header row is not repeated in the later chunks. With `overlap_chars`, the repeated tail starts at
-  the start of a row, unless that row is itself cut. `Chunk.start` and `Chunk.end` give the place of the chunk's cells in `tree.text`, which has no
-  bars. `chunk_sections` cuts any paragraph of its input that is a Markdown table in the same way (a header row, a rule
-  line, then rows, each between bars); before, such a paragraph was cut at sentence ends.
+  chunk, as any paragraph does. In a longer one, the header row, the rule line and the first row stay together when
+  they fit in one chunk, and only a row that is longer than the limit itself is cut, like a long sentence, without the
+  empty cells at the cut. The header row is not repeated in the later chunks. With `overlap_chars`, the repeated tail
+  starts at the start of a row, unless that row is itself cut. `Chunk.start` and `Chunk.end` give the place of the
+  chunk's cells in `tree.text`, which has no bars. `chunk_sections` cuts any paragraph of its input that is a Markdown
+  table in the same way (a header row, a rule line, then rows, each between bars); before, such a paragraph was cut at
+  sentence ends.
 
 ### Fixed
 
@@ -40,6 +41,19 @@ sections found for any document, are as in 0.1.26.
   when it is a running head or foot itself, set as a table, or, as before, when it lies wholly in the top or bottom 6% of
   its page. In a table of one row or one column, a row of numbers alone is still left out. The sections are found as
   before.
+
+Checked on made-up Docling JSON (the new tests, and random tables by the thousand) and on 1,464 saved Docling
+conversions that were at hand while building, so not held out: 140 runs on 70 PDFs (two Docling settings), 612 README
+files read as Markdown and as HTML, 61 web pages and 39 Word files. Of their 2,429 tables of two or more rows and
+columns, 2,324 are printed as Markdown tables, with every cell in its row and column. 83 stay words (63 have a cell
+with blocks of its own, 19 have text in fewer than two rows, one has 61 columns in use), 16 stand before the first
+section, in no section's text, as before, and 6 stay out: one document's running head, which Docling stored as a table
+on three pages. In the 140 paged runs, 800 table rows that 0.1.26 left out are printed. The sections, `tree.text`, the
+warnings, the possible misses and the references are the same as in 0.1.26 in all 1,464, and so is every text export
+of the 1,289 that have no such table. In the others the Markdown with bodies is 1.01 to 1.06 times as long, by kind of
+document; a table of small numbers alone can be nearly twice as long. On 110 development PDFs read without Docling,
+the sections, the warnings, `tree.text`, both Markdown exports, the section bodies and the default chunks are
+identical to 0.1.26.
 
 ## 0.1.26 (2026-12-22)
 

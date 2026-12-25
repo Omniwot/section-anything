@@ -126,17 +126,18 @@ These grow with the square of a count. At the default page limit (500) each stay
     first row after a section that starts inside a table.
   - A cell over several columns or rows is printed once, in the first column and row it covers; the others are empty.
     A row without text is left out.
-  - A table stays words, not a Markdown table, when it has one row or one column; when more than 50 of its columns have
-    text; and when a cell's text stands in blocks of its own (paragraphs, a heading, another table, text beside a
-    picture), as in a table used for layout: those blocks are read after the words of the cell's row, or with pages after
-    the table. A table wider than 50 columns is printed without its columns that have no text.
+  - A table stays words, not a Markdown table, when it has one column or only one row with text; when more than 50 of
+    its columns have text; and when a cell's text stands in blocks of its own (paragraphs, a heading, another table, text
+    beside a picture), as in a table used for layout: those blocks are read after the words of the cell's row, or with
+    pages after the table. A table wider than 50 columns is printed without its columns that have no text.
   - Also words, with a line in `tree.warnings`: a table with a cell that has no usable row or column number (JSON that
     was edited by hand), and every table when their bars would take the text over `max_chars`.
   - With pages, a running head or foot that Docling stores as a table is left out of the text, as other running heads
     are, but only when each of its rows repeats: the same words, numbers aside, in the page's margin (the outer 14% of its
     height, at the head or the foot) on three or more pages. One with a row whose words change from page to page stays in
     the text of every page. A small table in that margin of three or more pages, with the same words and other numbers on
-    each, can be taken for a running head.
+    each, can be taken for a running head. A running head or a page number that Docling puts inside a larger table is
+    printed with that table.
   - With pages, a row of numbers alone is still left out of a table of one row or one column, as a page number is.
   - A table longer than `max_chars` (less `overlap_chars`) is cut between its rows, and the later chunks do not repeat
     the header row. A row longer than that is cut like a long sentence. When the header row and the rule line do not fit
