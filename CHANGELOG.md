@@ -42,8 +42,8 @@ glyph that the PDF gives no character for. The sections found for a document are
   right before such a glyph ("of-" / "(cid:12)cer"), and one whose first letters are the glyph ("(cid:12)-" / "nally"),
   still keep the hyphen and the space.
 - On 150 development PDFs (45,766 pages) the sections are the same in all 150, and 123 line ends are joined in another
-  way than in 0.1.26: 94 after the dashes of an option, 22 inside an option's name and 7 after a glyph's code. Each was
-  read by hand, and all are right now.
+  way than in 0.1.26: 94 after the dashes of an option (in 8 of the documents, 35 of them in one), 22 inside an option's
+  name and 7 after a glyph's code. Each was read by hand, and all are right now.
 - Known gap: a dash at the end of a full line is still joined when the next word happens to be the name of an option the
   document prints, unless it sets many other dashes apart. The same goes for the "--" that ends a command's options
   there, and a rare word typed once right after a dash ("--then") passes for an option.
