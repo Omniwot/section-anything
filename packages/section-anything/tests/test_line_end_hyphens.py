@@ -80,6 +80,24 @@ def test_a_hyphen_after_a_digit_or_a_dash_is_never_a_broken_word():
     assert _text(["It rained all morning --", "then the sun came out."]) == "It rained all morning -- then the sun came out."
 
 
+def test_a_short_line_that_ends_a_sentence_ends_its_paragraph():
+    full = "The path runs along the river and past the old mill before it turns to the gate by the pond"
+    assert _paras([full, "and the shed.", full, "and the bridge"]) == [f"{full} and the shed.", f"{full} and the bridge"]
+    assert _paras([full, "and the shed (see the card).", full]) == [f"{full} and the shed (see the card).", full]
+    # The last character decides: a short line that goes on, a full line at a sentence's end, a word joined to the short line.
+    assert _paras([full, "and the shed. A", full]) == [f"{full} and the shed. A {full}"]
+    assert _paras([full, "and to gate no.7", full]) == [f"{full} and to gate no.7 {full}"]
+    assert _paras([f"{full}.", full]) == [f"{full}. {full}"]
+    assert _paras([full, "and to the infor-", "mation.", full]) == [f"{full} and to the information.", full]
+
+
+def test_a_page_break_after_a_sentence_ends_the_paragraph():
+    for end, count in (("the shed.", 2), ("the shed", 1), ("the shed. A", 1)):
+        ext = _ext([f"The path runs along the river and past the old mill to {end}", "The gate is by the pond."])
+        ext.lines[1].page = 2
+        assert len(reflow_paragraphs(ext.lines, forms=word_forms(ext), ext=ext)) == count
+
+
 def test_offsets_point_at_each_line_when_the_hyphen_stays():
     ext = _ext(["A well-known path runs along the river and the path is well-", "known to every walker in the valley."])
     para = reflow_paragraphs(ext.lines, forms=word_forms(ext))[0]
@@ -92,6 +110,20 @@ def test_offsets_point_at_each_line_when_the_hyphen_goes():
     para = reflow_paragraphs(ext.lines, forms=word_forms(ext))[0]
     assert [para.text[a:b] for a, b in zip(para.offsets, [*para.offsets[1:], None], strict=True)] == [
         "The gardener writes the infor", "mation on a card by the gate, and most e(cid:14)", "ciently at night."]
+
+
+def test_a_word_broken_over_three_lines_is_read_as_one():
+    """In a narrow column a line can hold a single word: the word that a hyphen breaks starts on the line before."""
+    assert _text(["An unself-conscious walk, and then another un-", "self-", "conscious walk."]).endswith("another unself-conscious walk.")
+    # But the word before it, or the last one of the paragraph above, is another word.
+    assert _text(["A self-contained unit and a second", "self-", "contained unit."]).endswith("and a second self-contained unit.")
+    rows = [("A self-contained unit stands by the gate", 72, 700), ("self-", 72, 660), ("contained units stand by the shed", 72, 648)]
+    assert _paras(rows) == ["A self-contained unit stands by the gate", "self-contained units stand by the shed"]
+
+
+def test_with_hyphens_off_no_line_end_is_undone():
+    lines = _ext(["The gardener writes the infor-", "mation on a 32-", "bit card."]).lines
+    assert reflow_paragraphs(lines, hyphens=False)[0].text == "The gardener writes the infor- mation on a 32- bit card."
 
 
 def test_without_word_counts_a_hyphen_before_a_lower_case_letter_after_a_letter_goes():

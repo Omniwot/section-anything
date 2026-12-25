@@ -261,42 +261,42 @@ def reflow_paragraphs(lines: list[Any], hyphens: bool = True,
     widths = [ln.x1 - ln.x0 for ln in lines if ln.text.strip()]
     full = statistics.median(widths) if widths else 0.0
     paras: list[Paragraph] = []
-    cur: Paragraph | None = None
-    prev = None
+    pieces: list[list[str]] = []  # each paragraph's text, put together once at the end: a long one is not copied for every line
+    size, last, prev = 0, "", None  # of the paragraph so far: the length of its text, its last word, its last line
     for ln in lines:
         text = ln.text.strip()
         if not text:
             continue
-        if cur is not None and prev is not None:
+        new_par, how = True, None
+        if prev is not None:
             gap = prev.y0 - ln.y1  # PDF space: y grows upwards
-            ended = SENTENCE_END.search(cur.text[-1:])
+            ended = SENTENCE_END.search(last[-1:])
             new_par = (
                 ln.page != prev.page and ended
                 or (ln.page == prev.page and gap > 0.9 * max(prev.size, 1.0))
                 or (ended and (prev.x1 - prev.x0) < 0.8 * full)
             )
-            how = None
-            if not new_par and hyphens and cur.text.endswith("-"):
-                last = cur.text[cur.text.rfind(" ") + 1:]  # the last word decides; a long paragraph is not read again
+            if not new_par and hyphens and last.endswith("-"):  # the last word decides
                 wrapped = ext is not None and last.endswith("--") and _did_not_fit(ext, prev, ln)
                 how = line_end_hyphen(last, text, forms, wrapped)
-            if new_par:
-                paras.append(cur)
-                cur = Paragraph(text, [ln], [0])
-            elif how is not None:
-                drop = how == "drop"
-                cur.lines.append(ln)
-                cur.offsets.append(len(cur.text) - drop)
-                cur.text = cur.text[:len(cur.text) - drop] + text
-            else:
-                cur.lines.append(ln)
-                cur.offsets.append(len(cur.text) + 1)
-                cur.text = f"{cur.text} {text}"
-        else:
-            cur = Paragraph(text, [ln], [0])
+        if new_par:
+            paras.append(Paragraph(""))
+            pieces.append([])
+            size, last = 0, ""
+        elif how == "drop":
+            pieces[-1][-1] = pieces[-1][-1][:-1]
+            size, last = size - 1, last[:-1]
+        elif how is None:
+            pieces[-1].append(" ")
+            size, last = size + 1, ""
+        paras[-1].lines.append(ln)
+        paras[-1].offsets.append(size)
+        pieces[-1].append(text)
+        size += len(text)
+        last = text[text.rfind(" ") + 1:] if " " in text else last + text
         prev = ln
-    if cur is not None and cur.text:
-        paras.append(cur)
+    for para, parts in zip(paras, pieces, strict=True):
+        para.text = "".join(parts)
     return paras
 
 
