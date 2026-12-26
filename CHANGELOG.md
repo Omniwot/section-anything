@@ -3,6 +3,30 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+`free` gives the same heading levels in every run. Before, a rare document could get one of two or more sets of levels.
+
+### Fixed
+
+- **`free` no longer lets Python's hash seed decide a heading's level.** Python orders a set of strings differently
+  from one process to the next (`PYTHONHASHSEED`), and two rules for documents with labelled headings ("Part 2",
+  "Chapter 3") went by that order when two kinds of label tied. Now the kind that the document prints first wins, as
+  in the tie that 0.1.9 settled:
+  - a last heading without a label, set in the type of as many headings of one kind as of another ("Notes" after two
+    Parts and two Chapters in the same type), takes the level of the first of the two kinds;
+  - of two kinds that both have a third under them which usually stands above them ("Division" and "Section", with a
+    "Part 1" under each), the one printed first goes on top. With 0.1.27, "Section 1" came out above "Division 1" in
+    some runs.
+- Only levels differed between runs, and what is made from them, such as `parent`, `heading_path`, the number of "#"
+  in Markdown, and the heading paths and merging of chunks. In the documents below, the headings found, their titles,
+  pages and places, and the text were the same in every run.
+- It is rare. Of 3,000 random made-up documents, one came out in two ways with 0.1.27; of 1,000 made to be full of
+  labelled headings, 25 did (32 seeds each). None of 110 development PDFs did (two seeds each). With the change, each
+  of these 4,110 documents gives one result under every seed tried, and it is one that 0.1.27 could give.
+- Known gap: which kind such a last heading belongs to often cannot be told from the page. The rule makes the answer
+  the same every time, not always right.
+
 ## 0.1.27 (2026-12-25)
 
 Two kinds of line end in section text: a long command option broken at the end of a line, and a word broken after a
