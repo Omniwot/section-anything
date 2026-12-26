@@ -441,6 +441,20 @@ def test_an_item_that_ends_in_dashes_is_not_joined_to_the_next_item():
     assert "omit -- port and go on" in section_anything.section(doc, "free").to_markdown(body=True)
 
 
+def test_an_option_broken_between_two_items_is_joined_beside_a_printed_table():
+    """The words around a table are joined as in any other text, by what the document prints."""
+    doc = docling_json([
+        at("section_header", "1 Running the server", 0.10, 0.12, level=1),
+        at("text", "Start it with server --max-wait-ms 30 when the network is slow.", 0.14, 0.155),
+        at("section_header", "2 Settings file", 0.22, 0.24, level=1),
+        at("text", "Every setting can be left out, and so can the option --max-wait-", 0.26, 0.275),
+        at("text", "ms when the network is fast", 0.28, 0.295),
+    ])
+    tree = section_anything.section(with_table(doc, SETTINGS, 0.32, 0.45), "free")
+    assert tree.section_bodies()[-1] == ["Every setting can be left out, and so can the option --max-wait-ms when the network is fast",
+                                         SETTINGS_TABLE]
+
+
 # -- Hints for a PDF's own lines -----------------------------------------------------------------
 
 
