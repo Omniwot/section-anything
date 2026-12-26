@@ -3,6 +3,41 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+Right heights for PDF pages whose box does not start at zero. For a PDF in which every page's box starts at zero, every
+output is as in 0.1.27.
+
+### Fixed
+
+- **Heights are right on a page whose box starts above or below zero.** Every PDF page has a box (`/MediaBox`), and its
+  lower edge need not be at height 0. When it was at 50, the page's `origin_y` was stored as -50, and the heights of
+  its lines (`y0`, `y1`) came out 100 points too low, twice the 50. Both are now right, in `tree.extraction` and in a
+  file that `Extraction.save` writes. Positions from left to right were right and are the same, and so are the
+  `heading_bbox` values, which are measured from the page's own corner. On a page turned by 90 or 270 degrees the same
+  error came from the box's left edge, and is gone too.
+- **A bookmark on such a page lands on its own line.** When a title is printed several times on a page and only the
+  bookmark says which one is meant, the section could start at the wrong one. On made-up pages with three equal titles,
+  with boxes at seven heights from -50 to 300, 234 of 756 bookmarks landed on the wrong one with 0.1.27, and none now.
+- **Lines that come back from page to page are compared by their height above the page's lower edge.** They were
+  compared by their stored height, so whether two lines counted as being at about the same height could turn on where
+  the box starts, and a line repeated at the same place of pages whose boxes differ could be missed. On pages whose box
+  does not start at zero, the section text can therefore gain or lose such lines, and one that was taken for a heading
+  can stop being a section.
+- A file saved by 0.1.27 loads as before, and the format's version number is still 9. The heights in the file stay as
+  they were saved, so for pages like these make the file again from the PDF. Read from the same file of such a page,
+  0.1.27 and this version can give different section text where lines come back from page to page.
+- Tried on made-up pages only: none of the 110 development PDFs (28,219 pages) has a page whose box does not start at
+  zero. Their saved files, sections, text, chunks and Markdown are byte for byte those of 0.1.27.
+- Known gaps, as in 0.1.27: on a page turned by `/Rotate`, a bookmark can still land on the wrong one of several equal
+  lines, wherever the box starts; and when a page's box is written from its upper right corner to its lower left one
+  (`[612 792 0 0]`), the stored positions are wrong and the section text can be missing.
+
+### Loader packages
+
+- `lightrag-section-anything` gives its blocks' places from the stored heights, so with this version of the library they
+  are right on these pages too.
+
 ## 0.1.27 (2026-12-25)
 
 Two kinds of line end in section text: a long command option broken at the end of a line, and a word broken after a
