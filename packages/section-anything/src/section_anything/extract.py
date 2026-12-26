@@ -91,8 +91,8 @@ class Page:
     n: int  # 1-based
     width: float
     height: float
-    # pdfminer reports coordinates relative to the mediabox origin; PDF viewers (pdf.js) want
-    # PDF user space, so keep the origin to shift boxes back.
+    # pdfminer reports coordinates relative to the mediabox's lower-left corner; PDF viewers (pdf.js) want
+    # PDF user space, so keep that corner to shift boxes back (see `_box_corner`).
     origin_x: float
     origin_y: float
     rotation: int
@@ -656,7 +656,7 @@ def extract(
         if max_pages is not None and total > max_pages:
             raise too_many_pages(total, max_pages)
         for n, page in enumerate(pdf.pages, 1):
-            mb = page.mediabox
+            mb = _box_corner(page)
             before = len(lines)
             for tl, text, words, chars in _page_text_lines(page, mb, tagged, laparams):
                 italic = bool(chars) and sum(_is_italic(c.fontname, italic_fonts) for c in chars) * 2 > len(chars)
@@ -674,6 +674,15 @@ def extract(
     outline, outline_cut = read_outline_cut(path, OUTLINE_MAX)
     return Extraction(pages, lines, "\n".join(ln.text for ln in lines), outline=outline, artifacts=artifacts,
                       outline_cut=outline_cut)
+
+
+def _box_corner(page) -> tuple[float, float]:
+    """The lower-left corner of a pdfplumber page's mediabox in PDF user space, what to add to pdfminer's coordinates.
+    On a page turned by 90 or 270 degrees those are the turned page's, so the corner is turned too. The height is read
+    from pdfminer: pdfplumber measures its `mediabox` from the top, so its second number is minus the corner's height."""
+    x0, y0, x1, y1 = page.page_obj.mediabox
+    height = min(x0, x1) if page.rotation in (90, 270) else min(y0, y1)
+    return page.mediabox[0], height + 0.0  # + 0.0: a height written as "-0.0" is stored as 0.0
 
 
 def _page_text_lines(page, mb, tagged: bool, laparams):
@@ -806,7 +815,7 @@ def extract_part(
             lines: list[dict[str, Any]] = data["lines"]
             for page in pdf.pages:
                 page_no = n = page.page_number
-                mb = page.mediabox
+                mb = _box_corner(page)
                 before = len(lines)
                 italic_fonts.page = set()
                 for tl, text, words, chars in _page_text_lines(page, mb, tagged, laparams):

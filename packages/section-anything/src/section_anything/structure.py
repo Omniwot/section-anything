@@ -522,8 +522,9 @@ def _furniture_parts(ext: Extraction, whole_boxes: bool = False) -> tuple[set[in
     seen: dict[tuple[str, int], set[int]] = {}
     exact: dict[tuple[str, int], set[int]] = {}
     keys: list[tuple[str, str, int]] = []  # per line: digits masked, stripped, height band (worked out once)
+    heights = {p.n: (p.origin_y, p.height) for p in ext.pages}
     for ln in ext.lines:
-        band = round(ln.y0 / 12)
+        band = round((ln.y0 - heights[ln.page][0]) / 12)  # from the page's own foot, wherever its box starts
         lower = ln.text.lower()
         key = (_DIGITS.sub("#", lower), ln.text.strip().lower(), band)
         keys.append(key)
@@ -533,7 +534,6 @@ def _furniture_parts(ext: Extraction, whole_boxes: bool = False) -> tuple[set[in
     repeated = {k for k, pages in seen.items() if len(pages) >= threshold}
     in_a_row = {k for k, pages in exact.items() if len(pages) >= 3 and any(p + 1 in pages and p + 2 in pages for p in pages)}
     body = ext.body_size()
-    heights = {p.n: (p.origin_y, p.height) for p in ext.pages}
     out = set()
     band_only = set()  # lines that only the band test puts here
     for ln, (masked, stripped, band) in zip(ext.lines, keys, strict=True):
