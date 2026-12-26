@@ -386,6 +386,16 @@ SETTINGS = [["Setting", "Meaning", "Default"], ["host", "name to answer to", "--
             ["verbose", "print each request", "no"]]
 SETTINGS_TEXT = ("Setting Meaning Default host name to answer to -- port number to listen on -- timeout seconds to wait 30 "
                  "logfile where the log goes -- verbose print each request no")
+SETTINGS_TABLE = ("| Setting | Meaning | Default |\n| --- | --- | --- |\n| host | name to answer to | -- |\n"
+                  "| port | number to listen on | -- |\n| timeout | seconds to wait | 30 |\n"
+                  "| logfile | where the log goes | -- |\n| verbose | print each request | no |")
+
+
+def settings_trees() -> list[tuple[Any, str]]:
+    """The guide of `settings_doc` with its table as it is printed: as a Markdown table, and as words when the bars
+    would take the text over the limit on characters."""
+    printed = section_anything.section(settings_doc(), "free")
+    return [(printed, SETTINGS_TABLE), (section_anything.section(settings_doc(), "free", max_chars=len(printed.text)), SETTINGS_TEXT)]
 
 
 def settings_doc() -> dict[str, Any]:
@@ -401,19 +411,19 @@ def settings_doc() -> dict[str, Any]:
 
 
 def test_a_table_row_that_ends_in_dashes_is_not_joined_to_the_next_row():
-    tree = section_anything.section(settings_doc(), "free")
-    assert headings(tree) == [(1, "1 Running the server"), (1, "2 Settings file")]
-    assert tree.section_bodies()[-1] == ["Each setting has a line of its own. Two dashes mean that there is no default.",
-                                         SETTINGS_TEXT]
-    assert SETTINGS_TEXT in tree.to_markdown(body=True)
-    assert SETTINGS_TEXT in chunk_text(tree)
-    assert SETTINGS_TEXT in [e["text"] for e in tree.to_unstructured_elements()]
+    for tree, table in settings_trees():
+        assert headings(tree) == [(1, "1 Running the server"), (1, "2 Settings file")]
+        assert tree.section_bodies()[-1] == ["Each setting has a line of its own. Two dashes mean that there is no default.",
+                                             table]
+        assert table in tree.to_markdown(body=True)
+        assert table in chunk_text(tree)
+        assert table in [e["text"] for e in tree.to_unstructured_elements()]
 
 
 def test_a_table_row_that_ends_in_dashes_is_not_joined_in_the_docling_export():
     pytest.importorskip("docling_core")
-    doc = section_anything.section(settings_doc(), "free").to_docling_document()
-    assert SETTINGS_TEXT in [t.text for t in doc.texts]
+    for tree, table in settings_trees():
+        assert table in [t.text for t in tree.to_docling_document().texts]
 
 
 def test_an_item_that_ends_in_dashes_is_not_joined_to_the_next_item():
