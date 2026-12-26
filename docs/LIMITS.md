@@ -7,7 +7,9 @@ more detail in that release's entry of the [changelog](../CHANGELOG.md). None of
 ## What is read
 
 - **The PDF's text layer only.** A scanned PDF needs OCR first, or Docling's output of it as the input.
-- **Tables, figures and equations are not structured.** Their text stays in the section text.
+- **Tables, figures and equations are not structured.** Their text stays in the section text. Only the tables of a
+  Docling document passed as the input come out as Markdown tables, with the limits given under
+  [Docling input](#docling-input).
 - **Lines at the top and bottom edge of a page are page furniture.** In a PDF, any line of body size or smaller
   whose box reaches into the top or bottom 6% of its page is left out when sections are found, bold or not, so
   `free` does not take it for a heading (a body-size heading there is lost). It is also left out of the section
@@ -135,6 +137,74 @@ These grow with the square of a count. At the default page limit (500) each stay
   in Markdown and are left out of the exports. One Docling version was checked, and the bar for joining sentences
   over page breaks was not met (57 of 61). On the command line, a folder is searched for PDFs only: name Docling
   JSON files one by one.
+- **Tables of a Docling document**, with pages or without, as the section bodies, the Markdown body, the chunks and
+  the exports give them:
+  - The first row with text is printed as the header row, also when Docling marks none. So is the first row of each
+    part of a table that goes on over pages, when Docling stores the part on each page as a table of its own, and the
+    first row after a section that starts inside a table.
+  - A cell over several columns or rows is printed once, in the first column and row it covers; the others are empty.
+    A row without text is left out.
+  - A table stays words, not a Markdown table, when it has one column or only one row with text; when more than 50 of
+    its columns have text; and when a cell's text stands in blocks of its own (paragraphs, a heading, another table, text
+    beside a picture), as in a table used for layout: those blocks are read after the words of the cell's row, or with
+    pages after the table. A table wider than 50 columns is printed without its columns that have no text.
+  - Also words, with a line in `tree.warnings`: a table with a cell that has no usable row or column number (JSON that
+    was edited by hand), and every table when their bars would take the document over its limit on characters of
+    text (`section(max_chars=...)`, 5,000,000 unless set).
+  - With pages, every table that stays words, for any of these reasons, loses its rows of numbers alone (digits, full
+    stops and dashes; "1,200" stays), as page numbers are left out, and a header row that repeats at the same height
+    from page to page. `tree.text` has them.
+  - With pages, a running head or foot that Docling stores as a table is left out of the text, as other running heads
+    are, when the rules for page furniture leave out each of its rows, read as a line, and three or more pages show
+    that it is one, in one of two ways. (1) The middle of the table lies in the margin (the outer 14% of the page's
+    height, at the head or the foot), and each row, bare figures and page numbers aside, stands in that margin on
+    three or more pages with the same words, whatever its numbers. (2) The table is the first or the last text on its
+    page, other page furniture aside, in that margin, and each row stands there on three or more pages with the same
+    numbers or with one that goes up with the pages, or holds just the words of a heading, such as the current
+    chapter's name. When the only number that goes up is the page's own, counted from the first page of the file, such
+    a table can stand further in, its middle up to a sixth of the page's longer side from the edge. A table of bare
+    figures is one only when a figure goes up like that. A table that lies wholly in the top or bottom 6% of its page
+    is left out in any case.
+  - Any other running head or foot set as a table stays in the text of every page, as a table: one further in without
+    the page's own number, or one with a row whose words change in another way (a page number in Roman numerals beside
+    a word, the name of a chapter of one page, a chapter's name with the page number beside it in chapters of one or
+    two pages).
+  - So two kinds of small tables of data are left out as running heads or feet, on three or more pages. (1) One in that
+    margin with the same words on each page, whatever its numbers. (2) One that is the first or the last text on its page
+    and the same on each page but for one number that goes up with the pages, such as a record on each page with its
+    running number. In that margin it can be any such number. When it is the page's own, its place in the file, the table is
+    left out further in too, with nothing else at the page's edge: its middle can lie up to a sixth of the page's longer side
+    from the edge. That is 17% of the page's height on an upright page, 22% on a 4:3 slide, 24% on an A4 landscape page,
+    30% on a 16:9 slide and 50% on a page three times as wide as it is high. As only the middle counts, a tall table of
+    this kind can reach past the middle of a wide slide.
+  - A table of kind (2) is the first or the last text on its page also when lines stand before or after it that the rules
+    for page furniture know by their words or numbers (a line that only its place in the outer 6% leaves out counts as
+    text). The rows of another table are such lines when they are bare figures or the same on every page: that table
+    can be printed while one of kind (2) right under it, or over it at the foot of the page, is left out.
+  - A running head or a page number that Docling puts inside a larger table is printed with that table.
+  - Chunks: a table longer than the `max_chars` of `chunks()`, less `overlap_chars`, is cut between its rows. A row over
+    that limit is cut at the end of a sentence, and a sentence over it at the end of a cell or at a space (anywhere, as
+    a last resort). When the header row and the rule line do not fit in one chunk, the rule line is left out.
+  - The later chunks of such a table start with its header (`repeat_table_header`, on by default) only when Docling marks
+    the table's first row as a header; the rows it marks from there on without a gap are repeated together. Docling
+    sometimes marks a first row that names no column: the first line of a contents list or an index set as a table, a
+    form's top rows, a row of data. Such a row is repeated all the same. A title is not repeated when it is the only text
+    of its row and stands in one cell over two or more columns, unless another marked row holds more than such a title. A
+    single column name that stands over several columns is taken for a title.
+  - Nothing is repeated when Docling marks no row or every row, for a header longer than a third of that limit, for the
+    part of a table on a later page that Docling stores as a table of its own without a marked row, or for the rest of a
+    table in which a section starts. A row that fits only without the header is cut. The rest of a row that is cut starts
+    where the cut is, so its cells do not stand under their own column names. A repeated tail of rows (`overlap_chars`)
+    before the text after the table has no header.
+  - With `lead_in=True`, rows are not read as list items: a chunk that starts at a row "(b)" does not get the line that
+    introduces the rows, and the last cell of a table introduces no list after it. A list inside a cell is read as one: a
+    chunk that starts at its "(b)" gets the words that introduce it in the same row, "Do this in order:". When nothing
+    there does, it gets none; the words of another cell of the row, which introduce another list, can still be taken.
+  - Without pages, a cell whose block in the JSON holds a picture, a heading or another table is read from that block:
+    words that stand only in the cell's own text are lost.
+  - `tree.text`, `to_dict(text=True)` and a saved extraction hold the words of a table, a line for each row, so
+    `chunk_sections` on a tree loaded back from JSON gives words. In the exports to Unstructured and Docling a table is a
+    paragraph of text that holds a Markdown table; read back as a Docling document it is one line.
 - **A Docling document without pages** (from a Word, HTML, Markdown, AsciiDoc or plain-text file) was tested with
   Docling 2.158 in `free` mode only. Its limits:
   - A heading named Contents (or a similar title) is left out only when at least half the lines under it equal
@@ -154,9 +224,9 @@ These grow with the square of a count. At the default page limit (500) each stay
   - Levels: with one title and one heading level, the headings sit at level 2; a heading that starts with a number
     can be read one level higher; a heading that starts with "Chapter" and a word is split into a number and a
     title.
-  - Tables and code blocks are one paragraph each in the section bodies, Markdown and chunks; numbered list items
-    lose their numbers; captions go where Docling's own text export puts them; permalink signs (¶, §, #) stay in
-    titles; repeated text is not taken for a running header or footer.
+  - A code block is one paragraph; numbered list items lose their numbers; captions go where Docling's own text
+    export puts them; permalink signs (¶, §, #) stay in titles; repeated text is not taken for a running header or
+    footer.
   - A `.txt` file is read by Docling's Markdown reader, so a line that starts with "#" becomes a heading.
   - A document in which only some items have a page reads as one with pages: the items without a page are left out,
     without a warning.

@@ -31,6 +31,9 @@ Docling's reading order (`DoclingHints.no_pages`):
   sits in such runs keeps its label. A table is read once, row by row; a cell whose own text is
   blank, or whose group holds a table, a picture or a heading, is read from its group, whose blocks
   follow the cell's row.
+- In both kinds, a table of two or more rows and two or more columns keeps its cells by column in
+  `DoclingHints.rows` (`_cells_by_row` says which tables do not), and the text exports print it as a Markdown
+  table (`export.table_paragraph`); the lines, and so `tree.text`, keep one line of words per row.
 - The sections are the headings Docling labels in the body layer, a contents list's own heading
   aside: in the free mode no rule adds, drops or joins one, and a printed contents list is text.
 - Headings take their size and level from Docling's levels, the lowest level used as 1. When a
@@ -58,12 +61,13 @@ import math
 import os
 import re
 import unicodedata
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from section_anything.errors import ConfigError
+from section_anything.export import table_row, table_rule
 from section_anything.extract import CONTROL, Extraction, Line, OutlineItem, Page
 from section_anything.markers import canon
 
@@ -76,6 +80,17 @@ BODY_SIZE = 10.0  # Docling gives no font sizes: body lines get this one, headin
 # 1.00 on 26 matching pairs (slides lowest) and 0.00 to 0.24 with each document's JSON swapped for
 # another's (F041's documents, 2 Nov 2026).
 MIN_AGREEMENT = 0.4
+
+
+Row = tuple[int, tuple[str, ...]]  # a row of a table printed as a Markdown table: the table's number, its cells by column
+
+
+class GridRow(NamedTuple):
+    """A row of a table printed as a Markdown table: its cells by column and, in the table's first row, how many of its rows
+    are header rows (`_header_rows`)."""
+
+    cells: tuple[str, ...]
+    header: int = 0
 
 
 @dataclass
@@ -100,6 +115,24 @@ class DoclingHints:
     intro_left_out: int = 0  # words a web page holds outside the body layer before its first heading: not read
     # Heading lines of such a document that are a contents list's own heading (`_contents_heads`): no section
     contents_heads: set[int] = field(default_factory=set)
+    # Lines that are rows of a table the text exports print as a Markdown table (`_cells_by_row`). The cells with
+    # text, joined by a space, are the line's text. The rows of a table printed as words are not here.
+    rows: dict[int, Row] = field(default_factory=dict)
+    # The first line of such a table -> how many of its rows, from that line on, are its header (`_header_rows`). A table
+    # without a header is not here: its first row is printed over the rule line, but is a row like the others.
+    table_heads: dict[int, int] = field(default_factory=dict)
+    odd_tables: int = 0  # tables printed as words because a cell has no usable row or column number (`_odd`)
+    tables_over_cap: int = 0  # tables printed as words to keep the text within the character cap (`cap_tables`)
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        """An object pickled by an older release gets the fields it lacks: its tables stay words."""
+        self.__dict__.update({**vars(DoclingHints()), **state})
+
+    def add_row(self, i: int, table: int, row: GridRow) -> None:
+        """Line `i` is this row of the table with this number."""
+        self.rows[i] = (table, row.cells)
+        if row.header:
+            self.table_heads[i] = row.header
 
     def same_item(self, a: int, b: int) -> bool:
         """Lines `a` and `b` belong to one Docling heading, or Docling does not say otherwise."""
@@ -198,15 +231,91 @@ def _box(prov: dict, page_height: float) -> tuple[float, float, float, float]:
     return b["l"], b["b"], b["r"], b["t"]
 
 
-def _table_rows(item: dict) -> list[str]:
-    cells: dict[int, list[tuple[int, str]]] = {}
+MAX_COLUMNS = 50  # a table with text in more columns than this is printed as words (`_grid`)
+
+
+def _odd(item: dict) -> bool:
+    """The item is a table with a cell that does not start in a whole row and column number from 0 up: the number is
+    missing, null, text, a fraction or negative. Docling always writes both; a hand-edited JSON may not."""
+    data = item.get("data")
+    cells = data.get("table_cells") if isinstance(data, Mapping) else None
+    return isinstance(cells, list | tuple) and any(
+        not (type(n) is int and n >= 0) for c in cells if isinstance(c, Mapping)
+        for n in (c.get("start_row_offset_idx"), c.get("start_col_offset_idx")))
+
+
+def _grid(rows: list[list[tuple[dict, str]]]) -> list[tuple[str, ...]] | None:
+    """The cells by column of each row of a table, or None when it has fewer than two rows with text or two columns, or
+    text in more than `MAX_COLUMNS` columns. `rows`: the rows with text, each its cells as (cell, the text it has in the
+    row's line), in the line's order.
+
+    A cell stands in the first of the columns it covers and leaves the others empty; two cells that start in one column
+    are joined by a space. Every column is kept up to `MAX_COLUMNS`; in a wider table (a sheet whose title is merged
+    over all its columns) only those with text are. The table's own ``num_cols`` is not read: a table is as wide as its
+    cells reach."""
+    ends = [(c["start_col_offset_idx"], c.get("end_col_offset_idx")) for row in rows for c, _text in row]
+    width = max((max(col + 1, end if type(end) is int else 0) for col, end in ends), default=0)
+    if len(rows) < 2 or width < 2:
+        return None
+    texts = [[(c["start_col_offset_idx"], piece) for c, text in row if (piece := _clean(text))] for row in rows]
+    columns = range(width) if width <= MAX_COLUMNS else sorted({col for row in texts for col, _piece in row})
+    if not 2 <= len(columns) <= MAX_COLUMNS:
+        return None
+    at = {col: n for n, col in enumerate(columns)}
+    grid = [[""] * len(columns) for _row in rows]
+    for cells, row in zip(grid, texts, strict=True):
+        for col, piece in row:
+            cells[at[col]] = f"{cells[at[col]]} {piece}".strip()
+    return [tuple(cells) for cells in grid]
+
+
+def _header_rows(rows: list[list[tuple[dict, str]]]) -> int:
+    """How many rows at the top of a table are its header: those before the first row in which Docling marks no cell as
+    ``column_header``. One marked cell is enough (Docling often marks the first cell of a header row as a row header
+    only). 0 when every row is marked, as no row stands under such a header, and when each of the marked rows is a title
+    (`_is_title`), which names no column."""
+    marked = next((n for n, row in enumerate(rows) if not any(c.get("column_header") is True for c, _text in row)), 0)
+    return 0 if all(_is_title(row) for row in rows[:marked]) else marked
+
+
+def _is_title(row: list[tuple[dict, str]]) -> bool:
+    """The row's only text stands in one cell over two or more columns: a title over the table or a part of it."""
+    cells = [c for c, text in row if _clean(text)]
+    if len(cells) != 1:
+        return False
+    end = cells[0].get("end_col_offset_idx")
+    return type(end) is int and end - cells[0]["start_col_offset_idx"] > 1
+
+
+def _cells_by_row(d: dict, item: dict, rows: list[list[tuple[dict, str]]]) -> list[GridRow] | list[None]:
+    """For each of a table's rows with text (`rows`, as `_grid` takes them): its cells by column, to print the table as a
+    Markdown table, or None in every row to print it as words: a table that is no grid of at least two rows and two
+    columns (`_grid`), whose cells have no usable place (`_odd`), or with a cell whose text stands in blocks of its own
+    (`_holds_blocks`)."""
+    grid = None if _odd(item) else _grid(rows)
+    if grid is None or _holds_blocks(d, item):
+        return [None] * len(rows)
+    return [GridRow(cells, 0 if n else _header_rows(rows)) for n, cells in enumerate(grid)]
+
+
+def _table_rows(d: dict, item: dict) -> list[tuple[str, GridRow | None]]:
+    """A table's rows with text, for a document with pages: each row's words, and its cells (`_cells_by_row`)."""
+    cells: dict[int, list[tuple[int, str, dict]]] = {}
     for c in (item.get("data") or {}).get("table_cells", []):
-        cells.setdefault(c.get("start_row_offset_idx", 0), []).append((c.get("start_col_offset_idx", 0), c.get("text", "")))
-    return [_clean(" ".join(t for _, t in sorted(row))) for _, row in sorted(cells.items())]
+        cells.setdefault(c.get("start_row_offset_idx", 0), []).append((c.get("start_col_offset_idx", 0), c.get("text", ""), c))
+    lines, rows = [], []
+    for _n, row in sorted(cells.items(), key=lambda kv: kv[0]):
+        row.sort(key=lambda c: c[:2])
+        if text := _clean(" ".join(t for _col, t, _c in row)):
+            lines.append(text)
+            rows.append([(c, t) for _col, t, c in row])
+    return list(zip(lines, _cells_by_row(d, item, rows), strict=True))
 
 
-def _pieces(d: dict) -> Iterator[tuple[dict, int, str, tuple[float, float, float, float]]]:
-    """(item, page, text, box) for each text item and table row, one per page an item is on."""
+def _pieces(d: dict) -> Iterator[tuple[dict, int, str, tuple[float, float, float, float], tuple[int, GridRow] | None]]:
+    """(item, page, text, box, row) for each text item and table row, one per page an item is on; `row` only for a row
+    of a table printed as a Markdown table."""
+    tables = 0
     heights = {int(n): p["size"]["height"] for n, p in d.get("pages", {}).items()}
     for item in _items(d):
         provs = [p for p in item.get("prov") or [] if p.get("page_no") in heights]
@@ -214,9 +323,9 @@ def _pieces(d: dict) -> Iterator[tuple[dict, int, str, tuple[float, float, float
             continue
         if "data" in item and "table_cells" in (item.get("data") or {}):
             box = _box(provs[0], heights[provs[0]["page_no"]])
-            for row in _table_rows(item):
-                if row:
-                    yield item, provs[0]["page_no"], row, box
+            tables += 1
+            for text, cells in _table_rows(d, item):
+                yield item, provs[0]["page_no"], text, box, None if cells is None else (tables, cells)
             continue
         text = item.get("text")
         if not isinstance(text, str):
@@ -225,10 +334,10 @@ def _pieces(d: dict) -> Iterator[tuple[dict, int, str, tuple[float, float, float
             span = p.get("charspan") or [0, len(text)]
             piece = _clean(text[span[0]:span[1]] if len(provs) > 1 else text)
             if piece:
-                yield item, p["page_no"], piece, _box(p, heights[p["page_no"]])
+                yield item, p["page_no"], piece, _box(p, heights[p["page_no"]]), None
 
 
-def _read(d: dict) -> list[tuple[dict, int, str, tuple[float, float, float, float]]]:
+def _read(d: dict) -> list[tuple[dict, int, str, tuple[float, float, float, float], tuple[int, GridRow] | None]]:
     try:
         return list(_pieces(d))
     except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:  # a hand-edited or truncated JSON
@@ -320,7 +429,7 @@ def _inline_text(d: dict, group: dict, seen: set[str], read: bool = True,
                 # again; any other group under the table is read as the table's children).
                 rows, from_text = _rows_and_groups(d, child, {c["$ref"] for c in child.get("children") or []})
                 seen.update(from_text)
-                own = _set_apart_parts([row for row, _groups in rows])
+                own = _set_apart_parts([row for row, _groups, _cells in rows])
             keep = read and _in_body(child)
             if own.strip():
                 labels[0 if keep else 1].add(child.get("label") or "text")
@@ -357,33 +466,73 @@ def _holds_table_picture_or_heading(d: dict, ref: str) -> bool:
     return False
 
 
-def _rows_and_groups(d: dict, item: dict, kids: set[str]) -> tuple[list[tuple[str, list[str]]], set[str]]:
-    """A table's rows for a document without pages: [(row text, the cell groups read after the row)] in row order,
-    and the refs of the cell groups whose text is the cell's own (not read again).
+def _cell_group(d: dict, cell: Mapping[str, Any], kids: set[str]) -> str | None:
+    """The group under the table (`kids`: the table's children) that a cell is read from, or None: the cell is read from
+    its own text. A cell is read from its group when its own text is blank, or when the group holds a table, a picture
+    or a heading."""
+    ref = (cell.get("ref") or {}).get("$ref")
+    if ref in kids and (not (cell.get("text") or "").strip() or _holds_table_picture_or_heading(d, ref)):
+        return ref
+    return None
+
+
+def _gives_text(d: dict, ref: str) -> bool:
+    """The item at `ref`, or an item under it, has text: its own, a cell's or a caption's. A picture without a caption
+    and an empty group have none."""
+    stack, seen = [ref], set()
+    while stack:
+        r = stack.pop()
+        if r in seen:
+            continue
+        seen.add(r)
+        it = _resolve(d, r)
+        cells = (it.get("data") or {}).get("table_cells") or []
+        if any(_clean(t) for t in [it.get("text"), *(c.get("text") for c in cells)] if isinstance(t, str)):
+            return True
+        stack.extend(c["$ref"] for c in [*(it.get("children") or []), *(it.get("captions") or [])])
+    return False
+
+
+def _holds_blocks(d: dict, item: dict) -> bool:
+    """A cell of the table is read from a group of its own that gives text (`_cell_group`, `_gives_text`): paragraphs, a
+    heading, another table, or text beside a picture. Those blocks are read after the cell's row, so the table is
+    printed as words (a table used for layout is one such). True as well when the JSON of such a cell cannot be read."""
+    try:
+        kids = {c["$ref"] for c in item.get("children") or []}
+        groups = {_cell_group(d, c, kids) for c in (item.get("data") or {}).get("table_cells", [])}
+        return any(_gives_text(d, g) for g in groups if g is not None)
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+        return True
+
+
+def _rows_and_groups(d: dict, item: dict, kids: set[str]) -> tuple[list[tuple[str, list[str], GridRow | None]], set[str]]:
+    """A table's rows for a document without pages: [(row text, the cell groups read after the row, the row's cells by
+    column when the table is printed as a Markdown table, `_cells_by_row`)] in row order, and the refs of the cell groups
+    whose text is the cell's own (not read again).
 
     A cell that refers to a group under the table (a cell with bold, a link or code) is read from its text, as the
     row prints it; when the cell's own text is blank, or its group holds a table, a picture or a heading, the row
     prints the cell empty and the group's blocks follow the row (cells of a row in
     column order; a cell that spans rows or columns is one cell, in its first row)."""
-    cells: dict[int, list[tuple[int, str, str | None]]] = {}
+    cells: dict[int, list[tuple[int, str, str | None, dict]]] = {}
     from_text: set[str] = set()
     for c in (item.get("data") or {}).get("table_cells", []):
         ref = (c.get("ref") or {}).get("$ref")
-        text = c.get("text") or ""
-        group = ref if ref in kids and (not text.strip() or _holds_table_picture_or_heading(d, ref)) else None
+        group = _cell_group(d, c, kids)
         if ref in kids and group is None:
             from_text.add(ref)
         cells.setdefault(c.get("start_row_offset_idx", 0) or 0, []).append(
-            (c.get("start_col_offset_idx", 0) or 0, "" if group else text, group))
-    out = []
+            (c.get("start_col_offset_idx", 0) or 0, "" if group else c.get("text") or "", group, c))
+    rows = []
     for _n, row in sorted(cells.items(), key=lambda kv: kv[0]):
         row.sort(key=lambda x: x[0])
         groups: list[str] = []
-        for _col, _text, group in row:
+        for _col, _text, group, _c in row:
             if group and group not in groups:
                 groups.append(group)
-        out.append((_clean(" ".join(t for _col, t, _g in row)), groups))
-    return out, from_text
+        rows.append((_clean(" ".join(t for _col, t, _g, _c in row)), groups, [(c, t) for _col, t, _g, c in row]))
+    by_row = iter(_cells_by_row(d, item, [row for text, _groups, row in rows if text]))
+    return [(text, groups, next(by_row) if text else None) for text, groups, _row in rows], from_text
 
 
 @dataclass
@@ -398,6 +547,7 @@ class Block:
     label: str
     body: bool  # in Docling's body layer: in the body tree, its own content layer body
     root: str = "body"  # the tree it hangs in: Docling's body tree or its furniture tree
+    cells: GridRow | None = None  # a row of a table printed as a Markdown table
 
 
 # Letters that render blank: braille blank, Hangul fillers
@@ -466,11 +616,11 @@ def _blocks(d: dict) -> Iterator[Block]:
                 break
             task = stack.pop()
             if task[0] == "row":
-                _kind, table, text, body = task
+                _kind, table, text, body, cells = task
                 if rows_of is None or rows_of[0] != id(table):
                     rows_of = (id(table), k)
                     k += 1
-                yield Block(table, rows_of[1], text, table.get("label") or "table", body, root)
+                yield Block(table, rows_of[1], text, table.get("label") or "table", body, root, cells)
                 continue
             if task[0] == "own":
                 _kind, item, found = task
@@ -504,11 +654,11 @@ def _blocks(d: dict) -> Iterator[Block]:
                 rows, from_text = _rows_and_groups(d, item, set(kids))
                 seen.update(from_text)  # their text is the cell's, already in its row
                 later: list[tuple] = list(caps)
-                for row, groups in rows:
+                for row, groups, cells in rows:
                     if row:
-                        later.append(("row", item, row, body))
+                        later.append(("row", item, row, body, cells))
                     later.extend(("ref", g) for g in groups)
-                read = {g for _row, groups in rows for g in groups}
+                read = {g for _row, groups, _cells in rows for g in groups}
                 later.extend(("ref", c) for c in kids if c not in read and c not in from_text)
                 stack.extend(reversed(later))
                 continue
@@ -685,7 +835,8 @@ def _contents_heads(pieces: list[tuple[dict, int, str]], heads: set[int]) -> set
     return out
 
 
-def _extraction_without_pages(d: dict, pieces: list[tuple[dict, int, str]], levels: str) -> Extraction:
+def _extraction_without_pages(d: dict, pieces: list[tuple[dict, int, str]], levels: str,
+                              cells: list[GridRow | None] | None = None) -> Extraction:
     """`extraction_from_docling` for a document whose items have no page (`DoclingHints.no_pages`).
 
     The lines are the blocks of the body layer (`_blocks`) in Docling's reading order, on one page that is never
@@ -701,7 +852,8 @@ def _extraction_without_pages(d: dict, pieces: list[tuple[dict, int, str]], leve
     other headings are one level under it; in a Word file the outline keeps the headings at Docling's levels (with
     one heading level the sizes still put them under the titles); a single title before every other heading stays
     the document's title. Two headings are two Docling items: never one wrapped heading. A contents list's own
-    heading is found here (`_contents_heads`)."""
+    heading is found here (`_contents_heads`). `cells`: per piece, the cells of a table row printed as a Markdown
+    table (`Block.cells`), else None; `DoclingHints.rows` gets them by line, the table's number its block number."""
     def heading(item: dict) -> bool:
         return item.get("label") in HEADING and _in_body(item)
 
@@ -747,7 +899,7 @@ def _extraction_without_pages(d: dict, pieces: list[tuple[dict, int, str]], leve
     note_items: dict[int, int] = {}
     outline: list[OutlineItem] = []
     cursor = 0
-    for (item, k, text), size in zip(pieces, sizes, strict=True):
+    for n, ((item, k, text), size) in enumerate(zip(pieces, sizes, strict=True)):
         label = item.get("label")
         below, tall = boxes[k]
         y1 = round(height - below, 2)
@@ -755,6 +907,8 @@ def _extraction_without_pages(d: dict, pieces: list[tuple[dict, int, str]], leve
         lines.append(Line(i=i, page=1, text=text, x0=0.0, y0=round(y1 - tall, 2), x1=PLACE_WIDTH, y1=y1,
                           size=size, bold=heading(item), start=cursor, end=cursor + len(text)))
         cursor += len(text) + 1
+        if cells is not None and (row := cells[n]) is not None:
+            hints.add_row(i, k, row)
         if not _in_body(item):
             hints.furniture.add(i)
         else:
@@ -808,7 +962,7 @@ def attach_hints(ext: Extraction, doc: Any, *, veto: bool = True) -> DoclingHint
     gives no hints."""
     d = as_dict(doc)
     by_page: dict[int, list[tuple[float, str, str, tuple[float, float, float, float], int]]] = {}
-    for k, (item, page, text, (x0, y0, x1, y1)) in enumerate(_read(d)):
+    for k, (item, page, text, (x0, y0, x1, y1), _row) in enumerate(_read(d)):
         area = max(x1 - x0, 0.0) * max(y1 - y0, 0.0)
         by_page.setdefault(page, []).append((area, item.get("label", ""), canon(text), (x0 - 2, y0 - 2, x1 + 2, y1 + 2), k))
     offset = _offsets(ext, by_page)
@@ -866,6 +1020,26 @@ def _height_sizes(heights: list[float]) -> dict[float, float]:
     return out
 
 
+def _odd_tables(items: Iterable[dict]) -> int:
+    """How many of the items, each counted once, are tables with cells that have no usable place (`_odd`)."""
+    return sum(_odd(it) for it in {id(it): it for it in items}.values())
+
+
+def cap_tables(ext: Extraction, max_chars: int) -> None:
+    """Print every table of the document as words when, as Markdown tables, they would take the text over `max_chars`
+    characters: a printed row adds bars and empty cells to the row's words, which alone are what the cap has counted."""
+    hints = hints_of(ext)
+    if hints is None or not hints.rows:
+        return
+    size = len(ext.text)
+    tables = {}
+    for i, (table, cells) in hints.rows.items():
+        size += len(table_row(cells)[0]) - len(ext.lines[i].text)
+        tables[table] = len(cells)
+    if size + sum(len(table_rule(width)) + 1 for width in tables.values()) > max_chars:
+        hints.rows, hints.tables_over_cap = {}, len(tables)
+
+
 def _estimate(box: tuple[float, float, float, float]) -> float:
     return round(max(box[3] - box[1], 0.0) / 1.2 * 2) / 2  # a line box is about 1.2 x the font size
 
@@ -897,14 +1071,15 @@ def extraction_from_docling(doc: Any, levels: str = "outline") -> Extraction:
         blocks = _read_unpaged(d)
         unpaged = list(_unpaged_pieces(blocks))
         if unpaged:
-            ext = _extraction_without_pages(d, unpaged, levels)
+            ext = _extraction_without_pages(d, unpaged, levels, [b.cells for b in blocks if b.body])
             hints = ext._derived["docling"]
             hints.notes_left_out, hints.intro_left_out = _set_apart(blocks, hints.mimetype)
+            hints.odd_tables = _odd_tables(b.item for b in blocks if b.body)
             return ext
     found = {it.get("level") for it, *_ in pieces if it.get("label") == "section_header"}
     leveled = len(found - {None}) > 1
     top = max((lv for lv in found if lv), default=1)
-    sizes = _height_sizes([_estimate(box) for it, _p, _t, box in pieces if it.get("label") == "section_header"])
+    sizes = _height_sizes([_estimate(box) for it, _p, _t, box, _r in pieces if it.get("label") == "section_header"])
 
     def style(item: dict, box: tuple[float, float, float, float]) -> tuple[float, bool]:
         if item.get("label") == "section_header":
@@ -913,8 +1088,8 @@ def extraction_from_docling(doc: Any, levels: str = "outline") -> Extraction:
             return sizes[_estimate(box)], True
         return BODY_SIZE, False
 
-    sized = [(it, page, text, box, *style(it, box)) for it, page, text, box in pieces]
-    biggest = max((s for it, *_, s, _b in sized if it.get("label") == "section_header"), default=BODY_SIZE)
+    sized = [(it, page, text, box, *style(it, box), row) for it, page, text, box, row in pieces]
+    biggest = max((s for it, *_, s, _b, _r in sized if it.get("label") == "section_header"), default=BODY_SIZE)
     order = {"page_header": 0, "page_footer": 2}
     sized.sort(key=lambda r: (r[1], order.get(r[0].get("label"), 1)))  # stable: reading order within a page
 
@@ -925,12 +1100,15 @@ def extraction_from_docling(doc: Any, levels: str = "outline") -> Extraction:
     for it, *_ in pieces:
         if it.get("label") == NOTE and id(it) not in note_items:
             note_items[id(it)] = len(note_items)
+    hints.odd_tables = _odd_tables(it for it, *_ in pieces)
     cursor = 0
-    for item, page, text, (x0, y0, x1, y1), size, bold in sized:
+    for item, page, text, (x0, y0, x1, y1), size, bold, row in sized:
         label = item.get("label")
         if label == "title":
             size, bold = biggest + 2, True
         i = len(lines)
+        if row is not None:
+            hints.add_row(i, *row)
         lines.append(Line(i=i, page=page, text=text, x0=round(x0, 2), y0=round(y0, 2), x1=round(x1, 2), y1=round(y1, 2),
                           size=size, bold=bold, start=cursor, end=cursor + len(text)))
         cursor += len(text) + 1
@@ -947,7 +1125,7 @@ def extraction_from_docling(doc: Any, levels: str = "outline") -> Extraction:
         # The title is level 0 to Docling; at level 1 it stays a heading, and `mark_doc_title` sets it apart.
         outline = [OutlineItem(level=int(it.get("level") or top) if it.get("label") == "section_header" else 1,
                                title=text, page=page, y=box[3])
-                   for it, page, text, box, _s, _b in sized if it.get("label") in HEADING]
+                   for it, page, text, box, _s, _b, _r in sized if it.get("label") in HEADING]
     ext = Extraction(pages, lines, "\n".join(ln.text for ln in lines), outline=outline)
     hints.lines_from_docling = True
     ext._derived["docling"] = hints

@@ -27,12 +27,17 @@ object itself, so they are freed with it and are safe across threads.
 from __future__ import annotations
 
 import bisect
+import math
 import re
 import statistics
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from section_anything.extract import Extraction, Line, OutlineItem
 from section_anything.markers import canon
+
+if TYPE_CHECKING:
+    from section_anything.docling_input import DoclingHints
 
 TOC_TITLE = re.compile(
     r"^(table of contents|contents|contents at a glance|brief contents|chapter outline|outline|in this chapter"
@@ -1200,12 +1205,137 @@ def text_furniture_of(ext: Extraction) -> set[int]:
     When only the band test drops such a line it stays out, whole box in the band or not, because near the page's
     edge it is most often a scrap read out of a logo or a decoration that repeats on many pages. Text inside a
     picture elsewhere on the page is in the text as before. A picture's caption is not text inside the picture,
-    also when Docling stores it under the picture: it comes back like any paragraph."""
+    also when Docling stores it under the picture: it comes back like any paragraph.
+
+    A table that the exports print as a Markdown table (`DoclingHints.rows`) is left out as a whole or not at all
+    (`_table_furniture`): a row of numbers alone ("2024 2025") or a header row repeated on the next pages is a row of
+    its table, not a page number or a running head."""
     hints = ext._derived.get("docling")
     if hints is None or not hints.lines_from_docling:
         return _cached("text_furniture", ext, lambda e: furniture_of(e) - _edge_body_lines(e))
-    # `furniture_of` minus the lines the whole-box test brings back, except those inside a picture.
-    return _cached("text_furniture", ext, lambda e: furniture_of(e) & (_furniture(e, whole_boxes=True) | hints.in_picture))
+    return _cached("docling_text", ext, lambda e: _docling_text(e, hints))[0]
+
+
+def table_rows_kept(ext: Extraction) -> set[int]:
+    """The rows of tables that the text keeps although the line rules leave them out (`_docling_text`): rows of numbers
+    alone, and header rows that repeat from page to page."""
+    hints = ext._derived.get("docling")
+    if hints is None or not hints.rows or hints.no_pages:
+        return set()
+    return _cached("docling_text", ext, lambda e: _docling_text(e, hints))[1]
+
+
+def _docling_text(ext: Extraction, hints: DoclingHints) -> tuple[set[int], set[int]]:
+    """For a Docling document's own lines: (`text_furniture_of`, `table_rows_kept`). The line rules leave out what
+    `furniture_of` holds minus the lines the whole-box test brings back, except those inside a picture; the rows of a
+    table printed as a Markdown table are left out only with their whole table."""
+    furniture, band_only = _furniture_parts(ext, whole_boxes=True)
+    out = furniture_of(ext) & (furniture | hints.in_picture)
+    if not hints.rows or hints.no_pages:
+        return out, set()
+    rows = {i for i in out if i in hints.rows}
+    kept = rows - _table_furniture(ext, hints, out, band_only)
+    return out - kept, kept
+
+
+# How far into its page a running head or foot set as a table can stand when it holds the page's own number (`_table_furniture`):
+# the middle of its box, as a share of the page's longer side. The rows of a head are as tall on a landscape page as on an upright
+# one, and take more of its height than `ZONE_TOP`.
+HEAD_DEPTH = 1 / 6
+
+
+def _table_furniture(ext: Extraction, hints: DoclingHints, out: set[int], band_only: set[int]) -> set[int]:
+    """The rows of the tables printed as Markdown tables that the text leaves out: all the rows of a table that is page
+    furniture, and none of any other. `out`: the lines that the line rules leave out of the text; `band_only`: those of them
+    that only their place near the page's edge leaves out. A table is page furniture when the line rules leave out every row
+    of it and one of these holds:
+
+    - Its box lies wholly inside the page's top or bottom band, or reaches into it inside a picture.
+    - It is a running head or foot by its words: the middle of its box lies in the page's margin (the outer `ZONE_TOP`), and the
+      words of each row, whatever their numbers, stand in that margin on `ZONE_MIN_PAGES` pages or more. A row of bare
+      figures says nothing either way.
+    - It is one by its numbers too: the first or the last text on its page, in the margin, and each row stands there on
+      `ZONE_MIN_PAGES` pages or more with the same numbers or with one that goes up with the pages, or holds the words of
+      a heading (the name of the current chapter, which can have fewer pages). Bare figures that stay the same are no head.
+    - It is such a head further in (`HEAD_DEPTH`), and it holds the page's own number, the only one that may go up there: a small
+      table with the same labels and other numbers on every page is data.
+
+    Every row of a table has the whole table's box. So the header row of a large table that starts high on page after page
+    stands in no margin, and does not make a running head of that table's last rows on the page where it ends."""
+    tables: dict[int, list[Line]] = {}
+    for i, (table, _cells) in hints.rows.items():
+        tables.setdefault(table, []).append(ext.lines[i])
+    dropped = [rows for rows in tables.values() if all(ln.i in out for ln in rows)]
+    if not dropped:
+        return set()
+    heights = {p.n: (p.origin_y, p.height) for p in ext.pages}
+    depths = {p.n: HEAD_DEPTH * max(p.width, p.height) / p.height if p.height > 0 else 0.0 for p in ext.pages}
+    headings = {canon(ext.lines[i].text) for i in hints.headers}
+
+    def margin(ln: Line, deep: bool = False) -> str:
+        oy, h = heights[ln.page]
+        up = ((ln.y0 + ln.y1) / 2 - oy) / h if h > 0 else 0.5  # the middle of the box, from the page's foot
+        share = depths[ln.page] if deep else ZONE_TOP
+        return "head" if up > 1 - share else "foot" if up < share else ""
+
+    def words(ln: Line) -> list[tuple]:
+        """What a line in the margin shares with its likes on other pages: its words, with the numbers masked by which a
+        running head names its section (`_zone_key`), or every run of digits, also one that touches a letter ("Page 3of12")."""
+        side = margin(ln)
+        return [(side, _zone_key(ln.text)), (side, _DIGITS.sub("#", ln.text.lower()))] if side else []
+
+    def numbered(ln: Line, deep: bool) -> list[tuple]:
+        """The same with its numbers, in the margin or as far in as `HEAD_DEPTH`: (deep, side, words, None, its numbers), and for
+        each number, taken as one that goes up with the pages, (deep, side, words, how far it is ahead of the page's own, the
+        other numbers). One that stands there twice goes up in one place ("Copy 4, page 4" on page 4) or in both."""
+        side = margin(ln, deep)
+        if not side:
+            return []
+        key, numbers = (deep, side, _DIGITS.sub("#", ln.text.lower())), _DIGITS.findall(ln.text)
+        out = [(*key, None, *numbers)]
+        for k, number in enumerate(numbers if len(numbers) <= 20 else ()):  # a running head has few
+            if len(number) < 10:
+                ahead = int(number) - ln.page
+                out += [(*key, ahead, *numbers[:k], *numbers[k + 1:]), (*key, ahead, *(n for n in numbers if n != number))]
+        return out
+
+    def keys(ln: Line) -> list[tuple]:
+        return words(ln) + numbered(ln, False) + numbered(ln, True)
+
+    pages: dict[tuple, set[int]] = {key: set() for rows in dropped for ln in rows for key in keys(ln)}
+    standing: dict[int, tuple[float, float]] = {}  # per page, how low and how high its lines of text stand
+    for ln in ext.lines:
+        for key in keys(ln):
+            if key in pages:
+                pages[key].add(ln.page)
+        if ln.i not in out or ln.i in band_only:
+            middle = (ln.y0 + ln.y1) / 2
+            low, high = standing.get(ln.page, (middle, middle))
+            standing[ln.page] = min(low, middle), max(high, middle)
+
+    def back(keys: list[tuple]) -> list[tuple]:
+        return [key for key in keys if len(pages[key]) >= ZONE_MIN_PAGES]
+
+    def left_out(rows: list[Line]) -> bool:
+        first = rows[0]
+        if _in_edge_band(first, *heights[first.page], whole=first.i not in hints.in_picture):
+            return True
+        figures = [bool(_PAGE_NUMBER_ONLY.fullmatch(_DIGITS.sub("#", ln.text.lower())) or ROMAN_FOLIO.fullmatch(ln.text)) for ln in rows]
+        worded = [not f or "page" in ln.text.lower() for f, ln in zip(figures, rows, strict=True)]
+        known = [bool(back(words(ln))) for ln in rows]
+        if all(k or f for k, f in zip(known, figures, strict=True)) and any(k and w for k, w in zip(known, worded, strict=True)):
+            return True
+        low, high = standing.get(first.page, (math.inf, -math.inf))
+        if (high >= first.y1) if margin(first, deep=True) == "head" else (low <= first.y0):
+            return False
+        chapter = [canon(ln.text) in headings for ln in rows]
+        ahead = [{key[3] for key in back(numbered(ln, False))} for ln in rows]
+        if all(a or c for a, c in zip(ahead, chapter, strict=True)) and any(a and (w or a != {None}) for a, w in zip(ahead, worded, strict=True)):
+            return True
+        ahead = [{key[3] for key in back(numbered(ln, True))} & {None, 0} for ln in rows]
+        return all(a or c for a, c in zip(ahead, chapter, strict=True)) and any(0 in a for a in ahead)
+
+    return {ln.i for rows in dropped if left_out(rows) for ln in rows}
 
 
 def detect_toc(ext: Extraction) -> Toc:

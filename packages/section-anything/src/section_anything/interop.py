@@ -3,7 +3,8 @@
 
 Both exports hold, in reading order, one heading item per section ("number title", its level, page
 and box) followed by the section's body paragraphs as `to_markdown(body=True)` prints them (running
-headers and footers removed, lines reflowed), each paragraph with the page and box of its lines.
+headers and footers removed, lines reflowed; a Docling document's table is one such paragraph, a Markdown
+table), each paragraph with the page and box of its lines.
 Front matter (text before the first heading) gets no heading item. A tree with no extraction (built
 by hand) exports its headings only. A tree made with ``separate_footnotes=True`` exports its text
 without the notes, and the notes are left out: neither export has a place that ties a note to the
@@ -172,11 +173,7 @@ def docling_document(tree: SectionTree, filename: PathLike | None = None) -> Doc
         out = []
         for _page, run in groupby(range(len(para.lines)), key=lambda i: para.lines[i].page):
             idx = list(run)
-            a, b = idx[0], idx[-1]
-            end = para.offsets[b] + len(para.lines[b].text.strip())
-            if b + 1 < len(para.lines):
-                end = min(end, para.offsets[b + 1])  # a hyphen removed at the line end
-            p = prov([para.lines[i] for i in idx], (para.offsets[a], min(end, len(para.text))))
+            p = prov([para.lines[i] for i in idx], (para.span(idx[0])[0], para.span(idx[-1])[1]))
             if p is not None:
                 out.append(p)
         return out

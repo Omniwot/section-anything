@@ -3,6 +3,87 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+A Docling document's tables keep their rows and columns in the text exports. PDFs read on their own, and the
+sections found for any document, are as in 0.1.26.
+
+### Changed
+
+- **A table in a Docling document is printed as a Markdown table**, with pages and without: in the section bodies
+  (`section_bodies()`), the Markdown body (`to_markdown(body=True)`), the chunks, the exports
+  (`to_unstructured_elements()` and `to_docling_document()`, where it is a paragraph of text that holds the Markdown
+  table), and the LangChain, LlamaIndex and Haystack loaders, which read them. One line per row, the cells between
+  bars ("| Day | Opens |"), a rule line under the first row, a bar inside a cell written `\|`. Before, a table was one
+  paragraph of its cells' words ("Day Opens Monday 9"), so a reader could not tell which value sat in which column.
+  Docling's own cells are used; nothing is guessed from the layout. `tree.text`, the sections and their character spans
+  do not change. Neither does the output of the LightRAG loader, which builds its own blocks, or of a PDF read with
+  Docling's labels as hints (`docling=`), whose lines are the PDF's own.
+- **Some tables stay words, as before:** a table of one row or one column, one with text in more than 50 columns, and
+  one with a cell whose text stands in blocks of its own (a table used for layout). A cell that holds only a picture
+  is an empty cell and does not turn its table into words. A table wider than 50 columns is printed without its
+  columns that have no text. A table with a cell that has no usable row or column number (JSON edited by hand) is
+  given as words, with a line in `tree.warnings`; so are all tables when their bars would take the document over its
+  limit on characters of text (`section(max_chars=...)`). A tree pickled by 0.1.26 still loads, and its tables stay
+  words.
+- **Chunks cut such a table between its rows.** A chunk has room for the `max_chars` of `chunks()`, less
+  `overlap_chars`. A table within that limit stays in one chunk, as any paragraph does. In a longer one, the header
+  row, the rule line and the first row stay together when the three are within it, and only a row that is itself over
+  it is cut: at the end of a sentence, as running text is, and a sentence over the limit at the end of a cell or at a
+  space (anywhere, as a last resort), without the empty cells at the cut. With `overlap_chars`, the repeated tail
+  starts at the start of a row, unless that row is itself cut. `Chunk.start` and `Chunk.end` give the place of the
+  chunk's cells in `tree.text`, which has no bars. With `lead_in=True`, a table's rows are not read as list items: a
+  chunk that starts at a row "(b)" no longer gets the line that introduces the rows. A list inside a cell is, as
+  before: a chunk that starts at its "(b)" gets the words that introduce it in the same row; when nothing there does,
+  it no longer gets a line of another row or from before the table. `chunk_sections` cuts a Markdown table in its input
+  in the same way (a header row, a rule line, then rows, each between bars; a paragraph of its own, or under one line
+  of text); before, such a paragraph was cut at sentence ends.
+- **A later chunk of a long table starts with the table's header.** A chunk of `chunks()` that starts further down in a
+  table starts with the rows at the top of the table that Docling marks as column headers, all of them, and the rule
+  line. A table without such rows gets nothing: its first row stands over the rule line because Markdown asks for one,
+  but is a row like the others. A table whose marked rows hold only titles gets nothing either: such a row has one
+  text, in a cell over several columns. Docling sometimes marks a first row that names no column (the
+  [known limits](docs/LIMITS.md#docling-input) say more); such a row is repeated too. The header counts in `max_chars`,
+  so a long table can take more chunks than without it, and the text after it in the same section can be cut at other
+  places; a row that does not fit in a chunk together with the header is cut, and each part stands under it. A header
+  that is, with the rule line, longer than a third of `max_chars` less `overlap_chars` is not repeated. The header is
+  repeated text, like the overlap, and stands before it: `Chunk.start` and `end`, `text_page_start` and
+  `text_page_end`, `footnotes` and `lead_in` are those of the chunk's own text, while `referenced` goes by all that the
+  chunk shows. `chunks(repeat_table_header=False)` turns it off. `chunk_sections` repeats nothing, as plain text does
+  not say whether a table's first row is a header.
+
+### Fixed
+
+- **A table's rows are no longer taken for page numbers or running heads** in a Docling document with pages. A row of
+  numbers alone ("2024 2025"), and a header row that repeats from page to page, were left out of the text exports while
+  the rest of the table stayed. A table that is printed as a Markdown table is now left out as a whole or not at all:
+  when it is a running head or foot itself, set as a table (the [known limits](docs/LIMITS.md#docling-input) say how one is
+  known), or, as before, when it lies wholly in the top or bottom 6% of its page. Two kinds of small tables of data are
+  still left out with the running heads, on three pages or more: one in the outer 14% of the page with the same words on
+  each page, whatever its numbers, and one that is the first or last text on its page and the same on each but for the
+  page's own number (one record on each page, say). The middle of the second kind can lie up to a sixth of the page's
+  longer side from the edge: 17% of the height on an upright page, 24% on an A4 landscape page, 30% on a 16:9 slide.
+  Every table that stays words, for whatever reason, still loses its rows of numbers alone on a page. The sections are
+  found as before. With `separate_footnotes=True`, a note whose marker stands in a row that came back ("*", "(3)", or a
+  number set at a word, "Loaf1") goes with that row when no other line of the page has the marker.
+
+Checked on made-up Docling JSON (the new tests, and random tables by the thousand) and on 1,464 saved Docling
+conversions that were at hand while building, so not held out: 140 runs on 70 PDFs (two Docling settings), 612 README
+files read as Markdown and as HTML, 61 web pages and 39 Word files. Of their 2,429 tables of two or more rows and
+columns, 2,324 are printed as Markdown tables, with every cell in its row and column. 83 stay words (63 have a cell
+with blocks of its own, 19 have text in fewer than two rows, one has 61 columns in use), 16 stand before the first
+section, in no section's text, as before, and 6 stay out: one document's running head, which Docling stored as a table
+on three pages. In the 140 paged runs, 800 table rows that 0.1.26 left out are printed. The sections, `tree.text`, the
+warnings, the possible misses and the references are the same as in 0.1.26 in all 1,464, and so is every text export of
+the 1,289 that have no such table. In the others the Markdown with bodies is 1.01 to 1.06 times as long, by kind of
+document. The tables themselves are 1.3 times as long as their words at the median and at most 6.4 times, 86 of them
+more than twice: a cell adds two characters, an empty one three, a row two and the rule line six for each column, so
+tables of single digits, or with few cells filled, grow most. With the default settings, 556 chunks of these
+conversions start further down in a table: 301 of them start with its header, and 255 do not, 157 because Docling marks
+no header there, 72 because the marked rows hold only a title, and 26 because the header is too long (development
+figures). 110 development PDFs were read without Docling, each with the code of this entry: the sections, the warnings,
+`tree.text`, both Markdown exports, the section bodies and the default chunks are identical to 0.1.26 in all 110.
+
 ## 0.1.27 (2026-12-25)
 
 Two kinds of line end in section text: a long command option broken at the end of a line, and a word broken after a

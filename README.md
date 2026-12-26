@@ -305,9 +305,10 @@ for sec in section("rfc8747.pdf").to_dict(text=True)["sections"]:
 **Chunks with a size cap** come from the tree itself: `tree.chunks()` splits a long section on
 paragraph breaks (then sentence ends, then cuts) up to `max_chars`, merges short sibling sections
 up to `min_chars`, keeps a heading with no body as a chunk of its own, and gives every chunk its
-heading path and pages. With `lead_in=True` (off by default), a chunk that starts inside a list also
-carries the line that introduces the list (`lead_in`, for example "Apply the following changes to
-Method 2:", shown above the text in `prefixed_text`)
+heading path and pages. A long table of a Docling document is split between its rows, and each
+later piece starts with the table's header when Docling marks one. With `lead_in=True` (off by default),
+a chunk that starts inside a list also carries the line that introduces the list (`lead_in`, for example
+"Apply the following changes to Method 2:", shown above the text in `prefixed_text`)
 ([`examples/section_chunks.py`](examples/section_chunks.py)):
 
 ```python
@@ -343,7 +344,8 @@ plain-text file that Docling converted (no page numbers there; known gaps in the
 
 - Reads the PDF's text layer; scanned PDFs need OCR first, or Docling's output of them
   ([Use with Docling](packages/section-anything/README.md#use-with-docling), opt-in).
-- Tables, figures and equations are not structured; their text stays in the section text.
+- Tables, figures and equations are not structured; their text stays in the section text. Only the
+  tables of a Docling document passed as the input come out as Markdown tables.
 - `free` is best when the PDF has bookmarks or a printed table of contents. When the bookmarks look
   complete, it drops headings they do not list; if the bookmarks stop at the top levels, real deeper
   headings are lost (about 6% of READMEs lose more than 5 points). Turn this off with

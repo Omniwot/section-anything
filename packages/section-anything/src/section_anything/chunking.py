@@ -1,13 +1,15 @@
 """Section-aware chunks with a size cap.
 
 `chunk_sections` turns sections into chunks for retrieval: a section longer than `max_chars` is
-split on paragraph breaks, then on sentence ends, then cut, packing greedily up to the cap; short
+split on paragraph breaks, then on sentence ends (a Markdown table between its rows), then cut,
+packing greedily up to the cap; short
 sibling sections are merged up to `min_chars`; a heading with no body still gives one chunk (its
 heading), so a headings-only document yields chunks rather than nothing. Every chunk knows its
 heading path, its section and its pages, and a chunk that starts inside a list also knows the line
 that introduces the list (`Chunk.lead_in`, opt-in). Chunks from `SectionTree.chunks` also know the
 pages and the character span of their own text (`Chunk.text_page_start`, `text_page_end`, `start`,
-`end`). Pure Python, deterministic, no model.
+`end`), and those further down in a long table whose header the document marks start with that header.
+Pure Python, deterministic, no model.
 
     >>> for chunk in tree.chunks(max_chars=1500):
     ...     print(chunk.heading_path, len(chunk.text))
@@ -19,7 +21,7 @@ from __future__ import annotations
 
 import bisect
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -33,6 +35,13 @@ if TYPE_CHECKING:
     from section_anything.references import Reference
 
 PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n+")
+# A paragraph that is a Markdown table (as the text exports print a Docling document's tables): rows between bars,
+# one per line, the second a rule line ("| --- | --- |"). Over the size cap, it is cut between rows (`_table_units`).
+MARKDOWN_TABLE = re.compile(r"\A\|[^\n]*\|\n\|(?: ?:?-{3,}:? ?\|)+(?:\n\|[^\n]*\|)*\Z")
+# In a table row, a character of a cell's text: no space and no bar, or a bar with the backslash that says it is text
+CELL_TEXT = re.compile(r"\\\||[^\s|]")
+# In a table row, the end of a sentence (as `SENTENCE_BREAK` finds it), with the bar after it when it ends its cell
+ROW_SENTENCE_END = re.compile(r"[.!?](?:\s*\||(?=\s))")
 SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+(?=\S)")
 Length = Callable[[str], int]
 
@@ -83,7 +92,8 @@ class ReferencedSection(TypedDict):
 class Chunk:
     """One chunk of a section (or of a few short sibling sections merged).
 
-    `text` is the chunk's own text, without the heading path; `heading_path` lists the headings
+    `text` is the chunk's own text, without the heading path, after what it repeats from before it (the
+    header of a table cut into several chunks, the overlap); `heading_path` lists the headings
     from the outermost enclosing section down to the chunk's section (for merged sections, down
     to their shared parent; the sections' own headings are then in `text`). `section_index` is the
     chunk's section in the input list (the first one when merged) and `chunk_index` its position
@@ -91,7 +101,7 @@ class Chunk:
     cover, or None when the sections carry no pages. `referenced` is empty unless the chunks were
     made with `expand_references`: then it holds the sections the chunk's text refers to.
     `lead_in` is empty unless the chunks were made with `lead_in=True` (off by default) and the
-    chunk's own text (after any repeated overlap) starts with an item
+    chunk's own text (after a repeated table header and overlap) starts with an item
     of a list, or inside one (a later sentence or paragraph of the item, or its words printed after
     a marker that stands alone on the line before), whose introducing line is in an earlier chunk
     of the same section (not of a merged neighbour): then it holds that line (its last sentence, at
@@ -99,10 +109,11 @@ class Chunk:
     starts at "(ii) Record the result ...", so that the chunk's items can be read on their own.
 
     `text_page_start` / `text_page_end` are the first and last page of the chunk's own text (its
-    `text` without the heading path that `prefix` adds, the repeated overlap and the lead-in), and
+    `text` without the heading path that `prefix` adds, the repeated table header, the repeated overlap and the
+    lead-in), and
     `start` / `end` its character span in `SectionTree.text`, from its first character to its last
     (the span also holds the line breaks and the running headers and footers that the chunk's text
-    leaves out). A heading the chunk's text holds (a merged section's, or the heading of a section
+    leaves out; the bars and the rule line of a Markdown table are in `text` only). A heading the chunk's text holds (a merged section's, or the heading of a section
     with no body) counts as printed on its heading lines. They come from `SectionTree.chunks`; they are
     None for chunks of sections passed to `chunk_sections` as plain dicts, whose text carries no
     positions. A chunk none of whose text is on a line of its own (the heading of a section that
@@ -156,12 +167,20 @@ def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min
 
     A section longer than `max_chars` is split on paragraph breaks (blank lines), a paragraph
     longer than that on sentence ends, and a sentence longer than that cut at a space (or
-    anywhere, as a last resort), packing greedily up to `max_chars`. Consecutive sections shorter
+    anywhere, as a last resort), packing greedily up to `max_chars`. A Markdown table (a header row, a
+    rule line and rows, each a line between bars, as a tree from a Docling document prints its tables; a
+    paragraph of its own, or under one line of text) is split between its rows instead: the header row, the
+    rule line and the first row stay together when they fit in one chunk, a row that does not fit in one is
+    split on sentence ends, a sentence that does not at the end of a cell or at a space (or anywhere). The
+    header row is not repeated in the later chunks: the text does not say whether a table's first row is a header
+    (`SectionTree.chunks` knows it for a Docling document, and repeats it). Consecutive sections shorter
     than `min_chars` are merged with the following sections under the same parent until the merged
     text reaches `min_chars` (never across a different parent; the document title and front
     matter stay on their own). A section with no text of its own gives one chunk whose text is its
     heading. `overlap_chars` > 0 repeats that much of the previous chunk's tail (from a word
-    boundary) at the start of the next chunk of the same section; chunks stay within `max_chars`.
+    boundary; in a Markdown table, from the start of a row, unless the row itself is cut) at the
+    start of the next chunk of the same section; chunks stay within `max_chars`, so what fits in one chunk
+    is then `max_chars` less `overlap_chars`: a paragraph, a table or a row longer than that is split.
 
     `max_chars`, `min_chars` and `overlap_chars` are in units of `length`, `len` by default. Pass a
     token counter to cap by tokens, for example tiktoken's:
@@ -181,8 +200,9 @@ def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min
     see `Chunk.lead_in`. The lead-in is not counted in `max_chars`, and the chunk's own `text` does
     not change (with `prefix`, `text` is `prefixed_text`, lead-in included). With `overlap_chars`,
     the chunk's own first paragraph decides, after the repeated tail, so the lead-in can stand above
-    a repeated piece of the previous item. With the default `lead_in=False`, `lead_in` is "" on every
-    chunk and `prefixed_text` is the heading path and the text alone.
+    a repeated piece of the previous item. The rows of a Markdown table are not read as list items; a
+    list inside a cell is, and a chunk that starts at one of its items gets a line of the same row only. With the default `lead_in=False`, `lead_in` is "" on every chunk and `prefixed_text`
+    is the heading path and the text alone.
 
     The sections' `text` carries no positions, so `text_page_start`, `text_page_end`, `start` and
     `end` are None on these chunks; `SectionTree.chunks` sets them from the PDF's lines.
@@ -263,7 +283,7 @@ def _strip_span(text: str, a: int, b: int) -> tuple[int, int]:
 class _Run(NamedTuple):
     """Characters `lo` to `hi` of a text, printed on `page`: from `start` in the document text, one
     character for one, never past `stop`; or, when `whole`, standing for all of `start` to `stop` (a
-    heading written from its lines)."""
+    heading written from its lines). `cell`: text of a cell of a table."""
 
     lo: int
     hi: int
@@ -271,24 +291,28 @@ class _Run(NamedTuple):
     start: int
     stop: int
     whole: bool = False
+    cell: bool = False
 
 
 @dataclass
 class _TextSource:
     """Where a section's `text` (as passed to `chunk_sections`) comes from in the document: `runs`, in
     text order, for the characters printed in the PDF's lines, and `heading`, the lines that print
-    the section's heading (for the heading as the chunker writes it), or None. Built by
-    `_text_source`; `SectionTree.chunks` passes one per section."""
+    the section's heading (for the heading as the chunker writes it), or None. `headers`: where a Markdown
+    table with a header starts in `text` -> where its header, rule line included, ends; empty when headers are
+    not to be repeated. Built by `_text_source`; `SectionTree.chunks` passes one per section."""
 
     runs: list[_Run]
     heading: _Run | None = None
+    headers: dict[int, int] = field(default_factory=dict)
 
 
-def _text_source(head: str, head_lines: Sequence[Any], paras: Sequence[Paragraph]) -> _TextSource:
+def _text_source(head: str, head_lines: Sequence[Any], paras: Sequence[Paragraph], headers: bool = False) -> _TextSource:
     """The `_TextSource` of a section text written as ``"\\n".join([head, "\\n\\n".join(paragraph texts)])``
     (either part left out when empty), from the lines that print its heading and its paragraphs'
-    lines (`export.section_parts`)."""
+    lines (`export.section_parts`). `headers`: with the places of the tables' headers (`Paragraph.header`)."""
     heading = None
+    table_headers: dict[int, int] = {}
     if head_lines:
         first, last = head_lines[0], head_lines[-1]
         heading = _Run(0, len(head), first.page, first.start, max(first.start, last.end), True)
@@ -302,12 +326,13 @@ def _text_source(head: str, head_lines: Sequence[Any], paras: Sequence[Paragraph
         if n:
             pos += 2  # paragraphs are joined by a blank line
         for k, ln in enumerate(para.lines):
-            lo = para.offsets[k]
-            hi = para.offsets[k + 1] if k + 1 < len(para.lines) else len(para.text)
-            lead = len(ln.text) - len(ln.text.lstrip())  # `reflow` joins the lines' stripped text
-            runs.append(_Run(pos + lo, pos + hi, ln.page, ln.start + lead, ln.start + len(ln.text.rstrip())))
+            for lo, hi, at in para.runs(k):
+                runs.append(_Run(pos + lo, pos + hi, ln.page, ln.start + at, ln.start + at + hi - lo,
+                                 cell=para.rows is not None))
+        if headers and para.header:
+            table_headers[pos] = pos + para.span(para.header - 1)[1]
         pos += len(para.text)
-    return _TextSource(runs, heading)
+    return _TextSource(runs, heading, table_headers)
 
 
 class _Placed(NamedTuple):
@@ -317,16 +342,20 @@ class _Placed(NamedTuple):
     body_at: int
 
 
-def _group_runs(secs: list[dict[str, Any]], bodies: list[str], group: list[int], placed: list[_Placed]) -> list[_Run]:
+def _group_runs(secs: list[dict[str, Any]], bodies: list[str], group: list[int],
+                placed: list[_Placed]) -> tuple[list[_Run], dict[int, int]]:
     """The runs of a group's chunk text (`_chunk`): the body runs of each section, moved to where its
-    body stands in that text, and a whole run for each heading the text holds."""
+    body stands in that text, and a whole run for each heading the text holds; and the tables' headers
+    (`_TextSource.headers`), moved likewise."""
     out: list[_Run] = []
+    headers: dict[int, int] = {}
 
     def body(i: int, at: int) -> None:
         src = placed[i].source
         if src is None:
             return
         shift, end = at - placed[i].body_at, at + len(bodies[i])
+        headers.update({a + shift: b + shift for a, b in src.headers.items()})
         for r in src.runs:
             lo, hi = max(r.lo + shift, at), min(r.hi + shift, end)
             if lo < hi:
@@ -344,7 +373,7 @@ def _group_runs(secs: list[dict[str, Any]], bodies: list[str], group: list[int],
             body(k, 0)
         else:
             head(k, 0, len(_heading(secs[k])))
-        return out
+        return out, headers
     pos = 0
     for i in group:  # as `_merged_text` joins them
         for part, is_head in ((heading_text(secs[i]), True), (bodies[i], False)):
@@ -355,7 +384,7 @@ def _group_runs(secs: list[dict[str, Any]], bodies: list[str], group: list[int],
             else:
                 body(i, pos)
             pos += len(part) + 2
-    return out
+    return out, headers
 
 
 def _place(runs: list[_Run], his: list[int], lo: int, hi: int) -> tuple[int | None, int | None, int | None, int | None]:
@@ -363,7 +392,8 @@ def _place(runs: list[_Run], his: list[int], lo: int, hi: int) -> tuple[int | No
     chunk text whose runs are `runs` (`his`: their ends); all None when none of them is placed."""
     pages: list[int] = []
     first = last = None
-    for r in runs[bisect.bisect_right(his, lo):]:
+    for k in range(bisect.bisect_right(his, lo), len(runs)):
+        r = runs[k]
         if r.lo >= hi:
             break
         a, b = max(lo, r.lo), min(hi, r.hi)
@@ -376,6 +406,19 @@ def _place(runs: list[_Run], his: list[int], lo: int, hi: int) -> tuple[int | No
     if not pages:
         return None, None, None, None
     return min(pages), max(pages), first, last
+
+
+def _cell_text(text: str, runs: list[_Run], his: list[int], lo: int, hi: int) -> str:
+    """The text of the table cells between `lo` and `hi` of a chunk text (`runs` and `his` as in `_place`), joined by
+    spaces: the rows as the document text has them, without bars."""
+    out: list[str] = []
+    for k in range(bisect.bisect_right(his, lo), len(runs)):
+        r = runs[k]
+        if r.lo >= hi:
+            break
+        if r.cell:
+            out.append(text[max(r.lo, lo):min(r.hi, hi)])
+    return " ".join(out)
 
 
 def _key(text: str) -> str:
@@ -402,13 +445,14 @@ def _chunk(secs: list[dict[str, Any]], bodies: list[str], *, max_chars: int, min
             text = _merged_text(secs, bodies, group)
         pages = [p for i in group for p in (secs[i].get("page_start"), secs[i].get("page_end")) if p is not None]
         page_start, page_end = (min(pages), max(pages)) if pages else (None, None)
-        pieces = _pack(text, max_chars, overlap_chars, length)
+        runs, headers = _group_runs(secs, bodies, group, placed) if placed is not None else ([], {})
+        his = [r.hi for r in runs]
+        pieces = _pack(text, max_chars, overlap_chars, length, headers)
         bounds = _merged_bounds(secs, bodies, group) if len(group) > 1 else [0]
         mine = [r for r in links if r["source"] in group] if expand else []
-        runs = _group_runs(secs, bodies, group, placed) if placed is not None else []
-        his = [r.hi for r in runs]
         group_at = len(out)  # the group's first chunk
-        for n, (piece, at, shown, stop) in enumerate(pieces):
+        for n, (piece, at, shown, stop, header, in_row) in enumerate(pieces):
+            tail = piece[_header_size(header):shown]  # the repeated end of the chunk before
             chunk = Chunk(piece, path, k, n, page_start, page_end)
             if placed is not None:
                 first, last, chunk.start, chunk.end = _place(runs, his, at, stop)
@@ -416,15 +460,24 @@ def _chunk(secs: list[dict[str, Any]], bodies: list[str], *, max_chars: int, min
                     first, last = page_start, page_end
                 chunk.text_page_start, chunk.text_page_end = first, last
             if lead_in and n:
-                chunk.lead_in = _lead_in(text, at, max(b for b in bounds if b <= at), piece[:shown])
+                lo = max(b for b in bounds if b <= at)
+                if in_row and ITEM_START.match(text, at):  # a list inside a cell: its own row alone can introduce it
+                    lo = max(lo, text.rfind("\n", 0, at) + 1)
+                chunk.lead_in = _lead_in(text, at, lo, tail)
             if mine:
-                chunk.referenced = _referenced(secs, bodies, mine, group, piece if len(pieces) > 1 else None, expand,
-                                               reference_chars)
+                words = None
+                if len(pieces) > 1:  # a reference can stand in two cells of a table ("see Section" | "3")
+                    before = pieces[n - 1].stop if tail else at  # the repeated tail ends there
+                    size = next((k for k in range(len(tail), 0, -1) if text.endswith(tail[:k], 0, before)), 0)
+                    words = [piece, _cell_text(text, runs, his, before - size, stop)]
+                    if header is not None:
+                        words.append(_cell_text(text, runs, his, *header))
+                chunk.referenced = _referenced(secs, bodies, mine, group, words, expand, reference_chars)
             if prefix:
                 chunk.text = chunk.prefixed_text
             out.append(chunk)
         if notes is not None:
-            starts = [at for _piece, at, _shown, _stop in pieces]
+            starts = [p.at for p in pieces]
             for pos, note in _note_places(secs, bodies, group, notes):
                 out[group_at + max(bisect.bisect_right(starts, pos) - 1, 0)].footnotes.append(note)
     if notes is not None and out:
@@ -476,14 +529,14 @@ def _note_places(secs: list[dict[str, Any]], bodies: list[str], group: list[int]
 
 
 def _referenced(secs: list[dict[str, Any]], bodies: list[str], links: Sequence[Reference], group: list[int],
-                piece: str | None, limit: int, max_chars: int) -> list[ReferencedSection]:
+                words: list[str] | None, limit: int, max_chars: int) -> list[ReferencedSection]:
     """The sections that a chunk refers to: the targets of its sections' resolved references, for
-    one piece of a split section only those whose words are in the piece."""
+    one piece of a split section only those whose words are in one of its texts (`words`)."""
     from section_anything.references import referenced_sections
 
-    if piece is not None:
-        flat = " ".join(piece.split())
-        links = [r for r in links if r["text"] in flat]
+    if words is not None:
+        flat = [" ".join(w.split()) for w in words]
+        links = [r for r in links if any(r["text"] in w for w in flat)]
     out: list[ReferencedSection] = []
     for target, _by in referenced_sections(links, group, limit):
         text = bodies[target] or _heading(secs[target])
@@ -554,31 +607,75 @@ def _merged_bounds(secs: list[dict[str, Any]], bodies: list[str], group: list[in
     return bounds or [0]
 
 
-def _pack(text: str, max_chars: int, overlap: int, length: Length) -> list[tuple[str, int, int, int]]:
-    """Pack `text` into pieces of at most `max_chars`: paragraphs, then sentences, then cuts, in
-    order, each piece taking as many units as fit. With `overlap`, each piece after the first
-    starts with the previous piece's tail. Each piece comes with where its own first unit starts in
-    `text` (every unit is a verbatim part of `text`, found in order), how many of its leading
-    characters repeat the previous piece (0 without overlap), and where its last unit ends in `text`."""
+class _Piece(NamedTuple):
+    """A chunk's text as `_pack` makes it. Its own first unit starts at `at` in the packed text and its last ends at `stop`
+    (every unit is a verbatim part of that text, found in order). The first `shown` characters repeat earlier text: the
+    header of the table its own text starts in (`header`: where that stands in the packed text), on lines of its own, then
+    the tail of the piece before. `in_row`: its own text starts with a part of a table row that is cut."""
+
+    text: str
+    at: int
+    shown: int
+    stop: int
+    header: tuple[int, int] | None = None
+    in_row: bool = False
+
+
+def _header_size(header: tuple[int, int] | None) -> int:
+    """How many characters a repeated header takes at the start of a piece, with the line break after it."""
+    return 0 if header is None else header[1] - header[0] + 1
+
+
+def _pack(text: str, max_chars: int, overlap: int, length: Length, headers: Mapping[int, int] | None = None) -> list[_Piece]:
+    """Pack `text` into pieces of at most `max_chars`: paragraphs, then sentences (rows in a Markdown
+    table), then cuts, in order, each piece taking as many units as fit. With `overlap`, each piece after
+    the first starts with the previous piece's tail.
+
+    `headers`: where a table with a header starts in `text` -> where that header ends. A piece whose own text starts further
+    down in such a table starts with the header, unless the tail holds it. Not so when the header is longer than a third of
+    `max_chars` less `overlap`. When no piece starts further down in such a table, the pieces are those without `headers`,
+    and else those before the first table in which one does."""
     if length(text) <= max_chars:
-        return [(text, 0, 0, len(text))]
-    pieces: list[tuple[str, int, int, int]] = []
-    cur, first, shown, pos, stop = "", 0, 0, 0, 0
-    for unit, sep in _units(text, max_chars - overlap, length):
-        at = text.find(unit, pos)
-        at = pos if at < 0 else at
-        pos = at + len(unit)
+        return [_Piece(text, 0, 0, len(text))]
+    budget = max_chars - overlap
+    pieces = _fill(text, _units(text, budget, length, {}), max_chars, overlap, length)
+    short = {a: b for a, b in (headers or {}).items() if 3 * length(text[a:b]) <= budget}
+    starts = [p.at for p in pieces]
+    for a, b in short.items():  # in the text's order
+        end = text.find("\n\n", b)
+        if bisect.bisect_right(starts, a) < bisect.bisect_left(starts, end if end >= 0 else len(text)):  # the first table that is cut
+            units = _units(text, budget, length, {start: to for start, to in short.items() if start >= a})
+            return _fill(text, units, max_chars, overlap, length)
+    return pieces
+
+
+def _fill(text: str, units: list[_Unit], max_chars: int, overlap: int, length: Length) -> list[_Piece]:
+    """The units of `text` packed, in order, as `_pack` says."""
+    pieces: list[_Piece] = []
+    cur, first, shown, stop = "", 0, 0, 0
+    header: tuple[int, int] | None = None
+    in_row = False
+    held: list[tuple[int, _Unit]] = []  # the units in `cur`, each with where it starts there
+    for u in units:
+        unit, sep, at = u.text, u.sep, u.at
         if not cur:
             cur, first, shown = unit, at, 0
         elif length(f"{cur}{sep}{unit}") <= max_chars:
             cur = f"{cur}{sep}{unit}"
         else:
-            pieces.append((cur, first, shown, stop))
-            tail = _tail(cur, overlap - length(sep), length) if overlap else ""
+            pieces.append(_Piece(cur, first, shown, stop, header, in_row))
+            tail, held = _tail(cur, overlap - length(sep), length, held) if overlap else ("", [])
             cur, first, shown = (f"{tail}{sep}{unit}", at, len(tail) + len(sep)) if tail else (unit, at, 0)
-        stop = pos  # the end of the last unit in `cur`
+            header = u.header if u.header is not None and (held[0][1].at if tail else at) > u.header[0] else None
+            in_row = u.table and u.starts is None
+            if header is not None:
+                size = _header_size(header)
+                cur, shown = f"{text[slice(*header)]}\n{cur}", shown + size
+                held = [(k + size, h) for k, h in held]
+        held.append((len(cur) - len(unit), u))
+        stop = at + len(unit)  # the end of the last unit in `cur`
     if cur:
-        pieces.append((cur, first, shown, stop))
+        pieces.append(_Piece(cur, first, shown, stop, header, in_row))
     return pieces
 
 
@@ -794,41 +891,171 @@ def _kind(marker: str, before: str | None = None) -> str:
     return shape + ("a" if core.islower() else "A")
 
 
-def _units(text: str, budget: int, length: Length) -> list[tuple[str, str]]:
-    """The text as (unit, separator before it) pairs, each unit within `budget`: paragraphs
-    (joined by a blank line); a paragraph over the budget as sentences, a sentence over the
-    budget cut (joined by a space)."""
-    units: list[tuple[str, str]] = []
+class _Unit(NamedTuple):
+    """A part of a text that `_pack` keeps in one piece: it starts at `at` in the text, and `sep` joins it to the unit
+    before it in the same piece. `table`: it is a part of a table, or ends with a table. `starts`: for whole rows, the places in
+    it where a repeated tail may start: where a row starts, never the rule line (None: at any word, as in running text).
+    `header`: from where to where in the text the header of its table stands, when later pieces of the table repeat it."""
+
+    text: str
+    sep: str
+    at: int
+    starts: tuple[int, ...] | None = None
+    table: bool = False
+    header: tuple[int, int] | None = None
+
+
+def _units(text: str, budget: int, length: Length, headers: Mapping[int, int]) -> list[_Unit]:
+    """The text as units within `budget`: paragraphs (joined by a blank line); a paragraph over the
+    budget as sentences, a sentence over the budget cut (joined by a space); a Markdown table
+    (`MARKDOWN_TABLE`) over the budget as rows (`_table_units`), also under a first line of text (a heading
+    without a letter or digit, "* * *", stays in its section's text, on the line above the table; when the two
+    fit the budget together they are one unit, with the rows' starts). `headers`: as in `_pack`."""
+    units: list[_Unit] = []
+    end = 0
     for para in PARAGRAPH_BREAK.split(text):
         para = para.strip()
         if not para:
             continue
-        if length(para) <= budget:
-            units.append((para, "\n\n"))
+        at = text.find(para, end)
+        end = at + len(para)
+        whole = length(para) <= budget
+        line = 0 if MARKDOWN_TABLE.match(para) else para.find("\n") + 1
+        header = headers.get(at + line, at + line) - (at + line)
+        rows = _table_units(para[line:], at + line, budget, length, header) if MARKDOWN_TABLE.match(para[line:]) else []
+        if rows and whole and line:
+            words = (m.end() for m in re.finditer(r"\s+", para[:line]))
+            units.append(_Unit(para, "\n\n", at, (0, *words, *(line + k for k in rows[0].starts or ())), True))
             continue
-        sep = "\n\n"
-        for sent in SENTENCE_BREAK.split(para):
-            for part in _cut(sent, budget, length):
-                units.append((part, sep))
-                sep = " "
+        if rows:
+            para = para[:line].rstrip()  # what stands above the table, if anything
+        parts = [para] if whole else [part for sent in SENTENCE_BREAK.split(para) for part in _cut(sent, budget, length)]
+        for n, part in enumerate(filter(None, parts)):
+            at = text.find(part, at)
+            units.append(_Unit(part, " " if n else "\n\n", at))
+            at += len(part)
+        if rows and para:
+            rows[0] = rows[0]._replace(sep="\n")
+        units.extend(rows)
     return units
 
 
+def _table_units(table: str, at: int, budget: int, length: Length, header: int = 0) -> list[_Unit]:
+    """A Markdown table, which starts at `at` of the text, as units within `budget`: the whole table when it fits, else
+    its rows.
+
+    The header row, the rule line under it and the first row after them are one unit, so no piece ends between them.
+    When that row does not fit with the other two, it is a unit of its own. A row over the budget is its sentences
+    (`_row_parts`); of a first row, the first sentence stays with the header row and the rule line when it fits there, and when it
+    is over the budget itself, the part of it that fits. When not even the header row and the rule line fit together, the header
+    row is a row like the others and the rule line, which holds no text, is left out: no piece has a rule line without its header
+    row. No units when no row of a table that long has text.
+
+    `header`: how many characters of the table are a header that later pieces repeat, the rule line included (0: none). A row
+    is then within the budget only together with it; and the header, all its rows, takes the header row's place in the first unit."""
+    rows = [m.span() for m in re.finditer(r"[^\n]+", table)]
+    if length(table) <= budget:
+        return [_Unit(table, "\n\n", at, (0, *(a for a, _b in rows[2:])), True)]
+    head = header or rows[1][1]
+    data = [row for row in rows[2:] if row[0] > head]
+
+    def under(row: str) -> int:
+        """The length of a row, or a part of one, in a piece of its own."""
+        return length(f"{table[:header]}\n{row}") if header else length(row)
+
+    parts: list[tuple[int, int, tuple[int, ...] | None]] = []  # (from, to, `starts`)
+    if length(table[:head]) > budget:
+        data = [rows[0], *data]
+    elif data and length(table[:data[0][1]]) <= budget:
+        a, b = data.pop(0)
+        parts.append((0, b, (0, a)))
+    elif data and under(table[data[0][0]:data[0][1]]) > budget:
+        a, b = data.pop(0)
+        n = _sentence_end(table, a, b)
+        if length(table[:n]) > budget:
+            n = head if under(table[a:n]) <= budget else _row_cut(table, 0, a, n, budget, length)
+        if n <= a:  # no room for text of the row
+            n = head
+        words = (m.end() for m in re.finditer(r"\s", table[:n]) if m.end() >= a)
+        parts = [(0, n, (0, *words)), *_row_parts(table, max(a, n), b, budget, under, inside=n > a)]
+    else:
+        parts.append((0, head, (0,)))
+    for a, b in data:
+        parts += [(a, b, (0,))] if under(table[a:b]) <= budget else _row_parts(table, a, b, budget, under)
+    units: list[_Unit] = []
+    for n, (a, b, starts) in enumerate(parts):
+        sep = table[parts[n - 1][1]:a] if n else "\n\n"  # between two parts of a row, what stands between them there
+        units.append(_Unit(table[a:b], "\n" if n and "\n" in sep else sep, at + a, starts, True, (at, at + header) if header else None))
+    return units
+
+
+def _sentence_end(table: str, a: int, b: int) -> int:
+    """Where the first sentence that ends in `table[a:b]`, a table row or the rest of one, ends, with the bar that closes its
+    cell: the cells before it that have no full stop belong to it. The row's end when none does."""
+    end = ROW_SENTENCE_END.search(table, a, b)
+    return b if end is None else end.end()
+
+
+def _row_parts(table: str, a: int, b: int, budget: int, length: Length, inside: bool = False) -> list[tuple[int, int, None]]:
+    """The row `table[a:b]`, over the budget (or, `inside`, the rest of one), as parts within it: (from, to, None). A part is
+    a sentence, as in running text, or a piece of one that is over the budget itself (`_row_cut`). Every part has text:
+    empty cells between two parts are in neither, and at the row's end only when they fit."""
+    parts: list[tuple[int, int, None]] = []
+    end = a  # of the sentence that the next text stands in
+    while (text := CELL_TEXT.search(table, a, b)) is not None:
+        bar = table.rfind("|", a, text.start())  # the bar that opens the cell of that text; -1 inside the cell
+        if parts or inside:
+            a = bar if bar >= 0 else text.start()
+        end = end if end > text.start() else _sentence_end(table, text.start(), b)
+        if CELL_TEXT.search(table, end, b) is None and length(table[a:b]) <= budget:
+            n = b
+        elif end < b and length(table[a:end]) <= budget:
+            n = end
+        else:
+            n = _row_cut(table, a, a, end, budget, length)
+        if n > a:
+            parts.append((a, n, None))
+            a = n
+        elif max(bar, text.start()) > a:  # no text within the budget: on to that bar, then to the text itself
+            a = bar if bar > a else text.start()
+        else:  # a budget too small for a backslash and its bar: the bar alone
+            parts.append((a + 1, a + 2, None))
+            a += 2
+    return parts
+
+
+def _row_cut(table: str, start: int, a: int, b: int, budget: int, length: Length) -> int:
+    """Where to end a part that starts at `start` (`a`, or the header row above it) and takes in the piece `table[a:b]` of a row
+    as far as the budget goes: after the last cell that ends in the second half of what fits of that piece, else after the last
+    text before the place `_cut_place` gives, with the bar that closes its cell; `start` when there is none. Never between a
+    backslash and the bar it says is text."""
+    n = start + _cut_place(table[start:b], budget, length)
+    n -= table[n - 1:n + 1] == "\\|"
+    cell = table.rfind(" |", a + 1 + (n - a) // 2, n)
+    n = cell + 2 if cell >= 0 else n
+    end = max((m.end() for m in CELL_TEXT.finditer(table, start, n)), default=start)
+    return end + 2 if start < end <= n - 2 and table[end:end + 2] == " |" else end
+
+
 def _cut(text: str, budget: int, length: Length) -> list[str]:
-    """Cut `text` into parts within `budget`, at the last space before the limit when one lies in
-    the second half of the part, else at the limit."""
+    """Cut `text` into parts within `budget` (`_cut_place`)."""
     out: list[str] = []
     rest = text
     while length(rest) > budget:
-        n = _fit(rest, budget, length)
-        space = rest.rfind(" ", 0, n + 1)
-        if space > n // 2:
-            n = space
+        n = _cut_place(rest, budget, length)
         out.append(rest[:n].strip())
         rest = rest[n:].strip()
     if rest:
         out.append(rest)
     return out
+
+
+def _cut_place(text: str, budget: int, length: Length) -> int:
+    """Where to cut a text over the budget: at the last space before the limit when one lies in
+    the second half of the part, else at the limit."""
+    n = _fit(text, budget, length)
+    space = text.rfind(" ", 0, n + 1)
+    return space if space > n // 2 else n
 
 
 def _fit(text: str, budget: int, length: Length) -> int:
@@ -844,8 +1071,10 @@ def _fit(text: str, budget: int, length: Length) -> int:
     return max(lo, 1)
 
 
-def _tail(text: str, overlap: int, length: Length) -> str:
-    """The last `overlap` units of `text`, from the first word boundary inside them."""
+def _tail(text: str, overlap: int, length: Length, held: list[tuple[int, _Unit]]) -> tuple[str, list[tuple[int, _Unit]]]:
+    """The last `overlap` units of `text`, from the first word boundary inside them, or, where that is inside
+    a whole row of a table, from the next place where a tail may start (`_Unit.starts`). `held`: the units that
+    `text` is made of, each with where it starts; those of the tail come back with it."""
     lo, hi = 0, len(text)
     while lo < hi:  # the shortest suffix start whose suffix is within `overlap`
         mid = (lo + hi) // 2
@@ -857,4 +1086,23 @@ def _tail(text: str, overlap: int, length: Length) -> str:
     if lo > 0 and tail and not text[lo - 1].isspace():
         cut = re.search(r"\s", tail)
         tail = tail[cut.end():] if cut else ""
-    return tail.strip()
+    tail = tail.strip()
+    at = len(text) - len(tail)
+    for start, u in held:
+        places = (max(at, start),) if u.starts is None else (start + k for k in u.starts)
+        place = next((k for k in places if at <= k < start + len(u.text)), None)
+        if place is not None:
+            at = place
+            break
+    else:
+        return "", []
+    if held[-1][1].table and CELL_TEXT.search(text, at) is None:
+        return "", []  # nothing but the bars of empty cells
+    rest = []
+    for start, u in held:
+        if (off := at - start) <= 0:
+            rest.append((-off, u))
+        elif off < len(u.text):
+            starts = None if u.starts is None else tuple(k - off for k in u.starts if k >= off)
+            rest.append((0, u._replace(text=u.text[off:], at=u.at + off, starts=starts)))
+    return text[at:], rest

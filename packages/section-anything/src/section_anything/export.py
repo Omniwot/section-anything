@@ -15,6 +15,7 @@ import statistics
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from itertools import groupby
 from typing import Any
 
 from section_anything.titles import fold
@@ -56,14 +57,52 @@ def markdown_heading(sec: Mapping[str, Any]) -> str:
     return f"{markdown_hashes(sec)} {heading_text(sec)}"
 
 
+Runs = list[tuple[int, int, int]]
+
+
 @dataclass
 class Paragraph:
-    """A reflowed paragraph and the PDF lines it was joined from: `lines[k]`'s text starts at
-    `offsets[k]` in `text`."""
+    """A reflowed paragraph and the PDF lines it was joined from: what `lines[k]` prints starts at
+    `offsets[k]` in `text`.
+
+    A line does not always print its text as it is: a row of a table (`rows`) is printed with bars, empty
+    cells and backslashes that its line does not have, and the first row with the rule line under it. So a
+    place in a line's text is never its offset plus that place. `runs` says which characters of `text` are
+    the line's, `span` what the line prints, and `place` where a character of the line stands."""
 
     text: str
     lines: list[Any] = field(default_factory=list)
     offsets: list[int] = field(default_factory=list)
+    rows: list[Runs] | None = None  # a Markdown table: the `runs` of each line, one line per row
+    header: int = 0  # a Markdown table: how many of its first rows are its header by the source's own marks
+
+    def runs(self, k: int) -> Runs:
+        """The characters of `text` that are characters of `lines[k]`, in order: (from, to, where the first of
+        them stands in the line's text), one character for one. A line of running text is one run (without a
+        hyphen that the line end drops); a table row has one for each cell with text, and one more after
+        each backslash the printing adds."""
+        if self.rows is not None:
+            return self.rows[k]
+        raw = self.lines[k].text
+        lo = self.offsets[k]
+        end = self.offsets[k + 1] if k + 1 < len(self.lines) else len(self.text)
+        return [(lo, min(lo + len(raw.strip()), end), len(raw) - len(raw.lstrip()))]
+
+    def span(self, k: int) -> tuple[int, int]:
+        """The part of `text` that `lines[k]` prints; for a table row with its bars, for the first row with the
+        rule line under it too."""
+        if self.rows is None:
+            return self.runs(k)[0][:2]
+        return self.offsets[k], self.offsets[k + 1] - 1 if k + 1 < len(self.lines) else len(self.text)
+
+    def place(self, k: int, n: int) -> int:
+        """Where the first `n` characters of `lines[k]`'s text end in `text`. In a table row, the place of the
+        last of them itself: it stays on their side when the row is cut right after them."""
+        if self.rows is None:
+            return min(self.offsets[k], len(self.text)) + n
+        before = [run for run in self.rows[k] if run[2] < n] or self.rows[k][:1]
+        lo, hi, at = before[-1]
+        return lo + max(min(n - at, hi - lo) - 1, 0)
 
 
 # A long command option's name as far as it goes ("keep-going", "max_wait_ms", "log.level").
@@ -289,17 +328,81 @@ def _text_edges(ext: Any) -> dict[int, tuple[list[tuple[float, float, bool]], fl
     return ext.derived("text_edges", make)
 
 
+def table_row(cells: tuple[str, ...]) -> tuple[str, Runs]:
+    """One row of a Markdown table, "| a | b |", with its `Paragraph.runs`. A bar inside a cell is written "\\|". The
+    row's line in the document text is the cells with text joined by a space (`docling_input._grid`)."""
+    out, runs = "|", []
+    at = 0  # where the cell stands in the line
+    for cell in cells:
+        out += " "
+        for part in filter(None, re.split(r"(?=\|)", cell)):  # "a|b": "a", then "|b" after a backslash
+            out += "\\" if part.startswith("|") else ""
+            runs.append((len(out), len(out) + len(part), at))
+            out += part
+            at += len(part)
+        out += " |"
+        at += 1 if cell else 0
+    return out, runs
+
+
+def table_rule(width: int) -> str:
+    """The line under a Markdown table's first row: "| --- | --- |"."""
+    return "|" + " --- |" * width
+
+
+def table_paragraph(rows: list[tuple[Any, tuple[str, ...]]], header: int = 0) -> Paragraph:
+    """The rows of one table, each its line and its cells by column, as one paragraph: a Markdown table, one line per
+    row, with the rule line under the first. `header`: how many of the first rows are the table's header (0 as well when
+    no row follows them)."""
+    out = Paragraph("", rows=[], header=header if header < len(rows) else 0)
+    printed: list[str] = []
+    size = 0
+    for ln, cells in rows:
+        text, runs = table_row(cells)
+        out.lines.append(ln)
+        out.offsets.append(size)
+        out.rows.append([(size + lo, size + hi, at) for lo, hi, at in runs])
+        printed.append(text if printed else f"{text}\n{table_rule(len(cells))}")
+        size += len(printed[-1]) + 1
+    out.text = "\n".join(printed)
+    return out
+
+
 def reflow_paragraphs(lines: list[Any], hyphens: bool = True,
-                      forms: tuple[dict[str, int], dict[str, int]] | None = None, ext: Any = None) -> list[Paragraph]:
+                      forms: tuple[dict[str, int], dict[str, int]] | None = None, ext: Any = None,
+                      rows: Mapping[int, tuple[int, tuple[str, ...]]] | None = None,
+                      uncounted: set[int] | frozenset[int] = frozenset(),
+                      heads: Mapping[int, int] | None = None) -> list[Paragraph]:
     """`reflow`, keeping each paragraph's lines. `hyphens` False: a line-end hyphen is never undone (the lines of a
     Docling document without pages are whole items or table rows, never a word broken at a line's end). `forms`: the
     document's word counts (`word_forms`), which tell a broken word from a compound (`line_end_hyphen`). `ext`: the
     extraction the lines are from; the places of its lines on the page show whether a line that ends in "--" was broken
-    inside an option (`_did_not_fit`). Without it, no such line is joined to the next one."""
+    inside an option (`_did_not_fit`). Without it, no such line is joined to the next one.
+
+    `rows`: lines that are rows of a table (`docling_input.DoclingHints.rows`: line index -> (table, cells)). The rows
+    of one table that follow one another are one paragraph of their own, printed as a Markdown table: one line per
+    row, cells between bars, and the rule line "| --- |" under the paragraph's first row. `uncounted`: rows that do not
+    count for the usual line width, by which a short last line of a paragraph is known (`structure.table_rows_kept`).
+    `heads`: the first line of a table that has a header -> how many of its rows are header rows (`Paragraph.header`)."""
     if not lines:
         return []
-    widths = [ln.x1 - ln.x0 for ln in lines if ln.text.strip()]
+    widths = [ln.x1 - ln.x0 for ln in lines if ln.text.strip() and ln.i not in uncounted]
     full = statistics.median(widths) if widths else 0.0
+    if not rows:
+        return _reflow(lines, full, hyphens, forms, ext)
+    paras: list[Paragraph] = []
+    for table, group in groupby(lines, key=lambda ln: rows[ln.i][0] if ln.i in rows else None):
+        if table is None:
+            paras += _reflow(list(group), full, hyphens, forms, ext)
+        else:
+            table_lines = list(group)
+            paras.append(table_paragraph([(ln, rows[ln.i][1]) for ln in table_lines], (heads or {}).get(table_lines[0].i, 0)))
+    return paras
+
+
+def _reflow(lines: list[Any], full: float, hyphens: bool,
+            forms: tuple[dict[str, int], dict[str, int]] | None, ext: Any) -> list[Paragraph]:
+    """The paragraphs of lines of running text; `full` is the median width of the section's lines."""
     paras: list[Paragraph] = []
     pieces: list[list[str]] = []  # each paragraph's text, put together once at the end: a long one is not copied for every line
     size, last, prev = 0, "", None  # of the paragraph so far: the length of its text, its last word, its last line
@@ -375,6 +478,11 @@ def section_parts(ext: Any, sections: list[dict], furniture: set[int] | None = N
     out: list[tuple[list[Any], list[Paragraph]]] = []
     # A Docling document without pages: no line-end hyphen is undone (each line is a whole item or table row).
     on: dict[str, Any] = {"forms": word_forms(ext), "ext": ext} if has_pages(ext) else {"hyphens": False}
+    hints = getattr(ext, "_derived", {}).get("docling")
+    if hints is not None and hints.rows:  # a Docling document's tables, printed as Markdown tables
+        from section_anything.structure import table_rows_kept
+
+        on |= {"rows": hints.rows, "uncounted": table_rows_kept(ext), "heads": hints.table_heads}
     for k, sec in enumerate(sections):
         end = starts[k + 1] if k + 1 < len(starts) else len(lines)
         seg = [ln for ln in lines[sec["first_line"]:end] if ln.i not in furniture]

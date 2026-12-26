@@ -207,7 +207,7 @@ def test_a_table_that_reaches_into_the_bottom_band_is_kept():
                         at("text", "The counts below come from one afternoon of sorting. " * 3, 0.15, 0.22)])
     tree = section_anything.section(with_table(doc, rows, 0.70, 0.97))
     text = chunk_text(tree)
-    for row in ("Colour Count", "Amber 12", "Blue 7", "Green 30"):
+    for row in ("| Colour | Count |", "| Amber | 12 |", "| Blue | 7 |", "| Green | 30 |"):
         assert row in text
 
 
@@ -347,7 +347,7 @@ def test_body_items_near_the_edge_come_back_with_a_picture_on_the_page():
     assert first.heading_path == ["Getting started"] and second.heading_path == ["Counts"]
     assert para.strip() in first.text and "Open daily" in first.text
     assert "Figure 1: the front of the shop on a market day." in first.text
-    for row in ("Colour Count", "Amber 12", "Blue 7", "Figure 2: the sign above the door of the shop."):
+    for row in ("| Colour | Count |", "| Amber | 12 |", "| Blue | 7 |", "Figure 2: the sign above the door of the shop."):
         assert row in second.text
     assert "Hand made" not in chunk_text(tree)
 
