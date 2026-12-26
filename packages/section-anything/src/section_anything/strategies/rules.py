@@ -1573,9 +1573,12 @@ def _label_levels(texts: list[str], *, numbers_count: bool, min_share: float,
         if prev is not None and prev not in (k, leaf) and n in ("1", "i", "a") and i != first[k]:
             below.add((prev, k))
         prev = k
+    # The pairs are gone through by the kinds seen first: a set's own order hangs on PYTHONHASHSEED, and with two kinds
+    # above a third it decides which of the two ends on top.
+    pairs = sorted(below, key=lambda pair: (first[pair[0]], first[pair[1]]))
     for _ in range(len(order)):
         moved = False
-        for upper, lower in below:
+        for upper, lower in pairs:
             if (lower, upper) not in below and order.index(upper) > order.index(lower):
                 order.remove(upper)
                 order.insert(order.index(lower), upper)
@@ -1596,7 +1599,8 @@ def _label_levels(texts: list[str], *, numbers_count: bool, min_share: float,
             same = [kinds[j] for j in range(len(kinds)) if kinds[j] is not None and kinds[j] not in TOP_KINDS
                     and abs(styles[j][0] - styles[i][0]) <= 0.5 and styles[j][1] == styles[i][1]]
             if same:
-                slot.append(("same", max(set(same), key=same.count)))
+                # On a tie, the kind seen first, as for `leaf` above.
+                slot.append(("same", max(set(same), key=lambda k: (same.count(k), -first[k]))))
                 continue
         slot.append(("before", b) if b is not None and (b != outer or p is None) else ("after", p) if p else None)
     for sl in sorted({x for x in slot if x is not None and x[0] != "same"}, key=lambda x: (order.index(x[1]), x[0] == "after")):
