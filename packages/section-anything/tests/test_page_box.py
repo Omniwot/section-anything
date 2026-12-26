@@ -9,7 +9,15 @@ from pathlib import Path
 import pytest
 
 from section_anything import Settings, section
-from section_anything.extract import PARALLEL_MIN_PAGES, extract
+from section_anything.extract import (
+    EXTRACTOR_VERSION,
+    PARALLEL_MIN_PAGES,
+    TEXT_COMPATIBLE_SINCE,
+    Extraction,
+    Line,
+    Page,
+    extract,
+)
 from section_anything.footnotes import _non_margin_furniture
 from section_anything.structure import anchor_bookmarks, furniture_of
 
@@ -165,3 +173,21 @@ def test_page_workers_store_the_same_places(tmp_path):
 def test_a_height_of_minus_zero_is_stored_as_zero(tmp_path):
     extract(_write(tmp_path / "a.pdf", _equal_titles(0, 1), [(0, 0)], corner=b"0 -0.0")).save(tmp_path / "saved.json")
     assert '"origin_x":0.0,"origin_y":0.0' in (tmp_path / "saved.json").read_text()
+
+
+def test_the_saved_file_says_that_its_heights_are_the_new_ones(tmp_path):
+    """The text did not change with them, so character offsets from version 9 still hold."""
+    extract(_write(tmp_path / "a.pdf", _equal_titles(0, 1), [(0, 50)])).save(tmp_path / "saved.json")
+    assert json.loads((tmp_path / "saved.json").read_text())["version"] == EXTRACTOR_VERSION == 10
+    assert TEXT_COMPATIBLE_SINCE == 9
+
+
+def test_a_height_on_the_edge_of_two_bands_is_in_the_same_one_wherever_the_box_starts():
+    """114.0 is as near to one 12 pt band as to the next. Taking 14.01 off 128.01 leaves a little less than 114."""
+    corners = [0.0, 14.01, 0.0, 14.01]
+    assert 128.01 - 14.01 < 114
+    pages = [Page(n, W, H, 0.0, y, 0, True) for n, y in enumerate(corners, 1)]
+    lines = [Line(k, k + 1, "Yard book", 72.0, round(114 + y, 2), 120.0, round(124 + y, 2), 10.0, False, 10 * k,
+                  10 * k + 9) for k, y in enumerate(corners)]
+    ext = Extraction(pages, lines, "\n".join(ln.text for ln in lines))
+    assert furniture_of(ext) == _non_margin_furniture(ext, set(range(4))) == set(range(4))

@@ -308,14 +308,14 @@ def _non_margin_furniture(ext: Any, lines: set[int]) -> set[int]:
     exact: dict[tuple[str, int], set[int]] = {}
     heights = {p.n: (p.origin_y, p.height) for p in ext.pages}
     for ln in ext.lines:
-        band = round((ln.y0 - heights[ln.page][0]) / 12)
+        band = round(round(ln.y0 - heights[ln.page][0], 2) / 12)
         seen.setdefault((re.sub(r"\d+", "#", ln.text.lower()), band), set()).add(ln.page)
         exact.setdefault((ln.text.strip().lower(), band), set()).add(ln.page)
     threshold = max(3, int(len(ext.pages) * 0.3))
     out = set()
     for i in lines:
         ln = ext.lines[i]
-        band = round((ln.y0 - heights[ln.page][0]) / 12)
+        band = round(round(ln.y0 - heights[ln.page][0], 2) / 12)
         masked = re.sub(r"\d+", "#", ln.text.lower())
         row = exact[(ln.text.strip().lower(), band)]
         if (len(seen[(masked, band)]) >= threshold or PAGE_NUMBER.fullmatch(masked)

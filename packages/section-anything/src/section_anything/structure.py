@@ -524,7 +524,8 @@ def _furniture_parts(ext: Extraction, whole_boxes: bool = False) -> tuple[set[in
     keys: list[tuple[str, str, int]] = []  # per line: digits masked, stripped, height band (worked out once)
     heights = {p.n: (p.origin_y, p.height) for p in ext.pages}
     for ln in ext.lines:
-        band = round((ln.y0 - heights[ln.page][0]) / 12)  # from the page's own foot, wherever its box starts
+        # From the page's own foot, wherever its box starts; to 0.01, as heights are stored, so no tie falls either way.
+        band = round(round(ln.y0 - heights[ln.page][0], 2) / 12)
         lower = ln.text.lower()
         key = (_DIGITS.sub("#", lower), ln.text.strip().lower(), band)
         keys.append(key)

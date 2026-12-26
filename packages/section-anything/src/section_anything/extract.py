@@ -33,7 +33,8 @@ T = TypeVar("T")
 
 # Bump when the canonical text or the saved geometry changes. Extractions saved by an older
 # version should be redone; runs record the version their character offsets refer to.
-EXTRACTOR_VERSION = 9  # 9: text in a page-sized form inside a page-sized form;
+EXTRACTOR_VERSION = 10  # 10: heights on pages whose box does not start at zero (the text is the same);
+# 9: text in a page-sized form inside a page-sized form;
 # 8: tagged PDFs record their artifact lines; 7: lines record italics;
 # 6: text in page-sized forms and in fonts with an embedded CMap;
 # 5: deterministic reading order for equidistant boxes; 4: LaTeX bold fonts count as bold
