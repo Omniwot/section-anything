@@ -12,6 +12,9 @@ sections found for any document, are as in 0.1.27.
 or more sets of levels, although both READMEs, Known limits and the Stability page said that `free` gives the same
 sections every time for the same file and version.
 
+Right heights for PDF pages whose box does not start at zero. For a PDF in which every page's box starts at zero, every
+output is as in 0.1.27, but for the version number in a file that `Extraction.save` writes.
+
 ### Changed
 
 - **A table in a Docling document is printed as a Markdown table**, with pages and without: in the section bodies
@@ -89,6 +92,38 @@ sections every time for the same file and version.
 - Known gap: which kind such a last heading belongs to often cannot be told from the page, and where a small difference
   in type size or its place on the line would tell, the rule does not use it. The rule makes the answer the same every
   time, not always right.
+- **Heights are right on a page whose box starts above or below zero.** Every PDF page has a box (`/MediaBox`), and its
+  lower edge need not be at height 0. When it was at 50, the page's `origin_y` was stored as -50, and the heights of
+  its lines (`y0`, `y1`) came out 100 points too low, twice the 50. Both are now right, in `tree.extraction` and in a
+  file that `Extraction.save` writes. Positions from left to right were right and are the same, and so are the
+  `heading_bbox` values (to 0.01), which are measured from the page's own corner. On a page turned by 90 or 270
+  degrees the same error came from the box's left edge, and is gone too.
+- **A bookmark on such a page lands on its own line.** When a title is printed several times on a page and only the
+  bookmark says which one is meant, the section could start at the wrong one. On made-up pages with three equal titles,
+  not turned, with boxes at seven heights from -50 to 300, 234 of 756 bookmarks landed on the wrong one with 0.1.27, and
+  none now.
+- **Lines that come back from page to page are compared by their height above the page's lower edge.** They were
+  compared by their stored height, so whether two lines counted as being at about the same height could turn on where
+  the box starts, and a line repeated at the same place of pages whose boxes differ could be missed. On pages whose box
+  does not start at zero, the section text can therefore gain or lose such lines, table cells among them, and a line can
+  become a section or stop being one.
+- **Saved extractions are now version 10** (`EXTRACTOR_VERSION`). The extracted text is the same, so character offsets
+  from version 9 still hold (`TEXT_COMPATIBLE_SINCE` stays 9). A file saved by an earlier version loads as before, with
+  the heights it was saved with. If a page in it has an `origin_y` other than 0, make the file again from the PDF:
+  bookmarks on that page can still land on the wrong line, and the sections and their text can differ from those of
+  0.1.27 and from those of the PDF read again.
+- Of 333 PDFs collected for tests (62,553 pages), 9 have pages whose box does not start at zero (969 pages). In 4 of
+  the 9 the sections, their text or the chunks change: 686 lines are dropped as repeated lines or no longer dropped,
+  most of them single letters of text printed sideways, and most of the others cells of tables. Two false headings are
+  gone from one PDF, and one table cell became a heading in another. Apart from the version number, nothing changes in
+  one of the other 5; in the other 4 only the stored heights change, `origin_y` among them, and, in 3 of these, a few
+  boxes measured from the page's own corner, by 0.01. The bookmark fix is shown on made-up pages only: in the 9 PDFs no
+  bookmark lands on another line than before.
+- Known gaps, as in 0.1.27: on a page turned by `/Rotate`, a bookmark can still land on the wrong one of several equal
+  lines, wherever the box starts; when a page's box is written from another corner than its lower left one
+  (`[612 792 0 0]`), the stored positions are wrong, lines can come in another order and section text can be missing; and
+  when a page's whole text is drawn inside a form whose own box starts far below zero, or far to the left of it, the
+  page comes out empty.
 
 Checked on made-up Docling JSON (the new tests, and random tables by the thousand) and on 1,464 saved Docling
 conversions that were at hand while building, so not held out: 140 runs on 70 PDFs (two Docling settings), 612 README
@@ -106,6 +141,11 @@ conversions start further down in a table: 301 of them start with its header, an
 no header there, 72 because the marked rows hold only a title, and 26 because the header is too long (development
 figures). 110 development PDFs were read without Docling, each with the code of this entry: the sections, the warnings,
 `tree.text`, both Markdown exports, the section bodies and the default chunks are identical to 0.1.27 in all 110.
+
+### Loader packages
+
+- `lightrag-section-anything` gives its blocks' places from the stored heights, so with this version of the library they
+  are right on these pages too, unless the page is turned: there they are places on the page as it is read.
 
 ## 0.1.27 (2026-12-25)
 
