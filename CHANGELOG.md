@@ -31,10 +31,12 @@ output is as in 0.1.27, but for the version number in a file that `Extraction.sa
   bookmarks on that page can still land on the wrong line, and the sections and their text can differ from those of
   0.1.27 and from those of the PDF read again.
 - Of 333 PDFs collected for tests (62,553 pages), 9 have pages whose box does not start at zero (969 pages). In 4 of
-  the 9 the sections, their text or the chunks change: lines of tables, most of them single letters of tables printed
-  sideways, are dropped as repeated lines or no longer dropped. Two false headings are gone from one PDF, and one table
-  cell became a heading in another. In the other 5 only the stored heights change, or nothing. The bookmark fix has been
-  tried on made-up pages only.
+  the 9 the sections, their text or the chunks change: 686 lines are dropped as repeated lines or no longer dropped,
+  most of them single letters of text printed sideways, and most of the others cells of tables. Two false headings are
+  gone from one PDF, and one table cell became a heading in another. Apart from the version number, nothing changes in
+  one of the other 5; in the other 4 only the stored heights change, `origin_y` among them, and, in 3 of these, a few
+  boxes measured from the page's own corner, by 0.01. The bookmark fix is shown on made-up pages only: in the 9 PDFs no
+  bookmark lands on another line than before.
 - Known gaps, as in 0.1.27: on a page turned by `/Rotate`, a bookmark can still land on the wrong one of several equal
   lines, wherever the box starts; when a page's box is written from another corner than its lower left one
   (`[612 792 0 0]`), the stored positions are wrong, lines can come in another order and section text can be missing; and
