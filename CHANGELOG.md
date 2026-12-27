@@ -8,6 +8,10 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 A Docling document's tables keep their rows and columns in the text exports. PDFs read on their own, and the
 sections found for any document, are as in 0.1.27.
 
+`free` gives the same heading levels in every run. Before, a rare document with labelled headings could get one of two
+or more sets of levels, although both READMEs, Known limits and the Stability page said that `free` gives the same
+sections every time for the same file and version.
+
 ### Changed
 
 - **A table in a Docling document is printed as a Markdown table**, with pages and without: in the section bodies
@@ -66,6 +70,25 @@ sections found for any document, are as in 0.1.27.
   Every table that stays words, for whatever reason, still loses its rows of numbers alone on a page. The sections are
   found as before. With `separate_footnotes=True`, a note whose marker stands in a row that came back ("*", "(3)", or a
   number set at a word, "Loaf1") goes with that row when no other line of the page has the marker.
+- **`free` no longer lets Python's hash seed decide a heading's level.** Python orders a set of strings differently
+  from one process to the next (`PYTHONHASHSEED`), and two rules for documents with labelled headings ("Part 2",
+  "Chapter 3") went by that order when two kinds of label tied. Now the kind that the document prints first wins, as
+  in the tie that 0.1.9 settled:
+  - a last heading without a label, set in the type of as many headings of one kind as of another ("Notes" after two
+    Parts and two Chapters in the same type), takes the level of the first of the two kinds;
+  - of two kinds that both have a third under them which usually stands above them ("Division" and "Section", with a
+    "Part 1" under each), the one printed first normally goes on top. With 0.1.27, "Section 1" came out above
+    "Division 1" in some runs.
+- Only levels differed between runs, and what is made from them, such as `parent`, `heading_path`, the number of "#"
+  in Markdown, and the heading paths and merging of chunks. In the documents below, the headings found, their titles,
+  pages and places, and the text were the same in every run. Free on Docling's output went by the same two rules, so the
+  change covers it too.
+- It is rare. Of 3,000 random made-up documents, one came out in two ways with 0.1.27; of 1,000 made to be full of
+  labelled headings, 25 did (4 to 32 seeds each). None of 110 development PDFs did (two seeds each). With the
+  change, each of these 4,110 documents gives one result under every seed tried, and it is one that 0.1.27 could give.
+- Known gap: which kind such a last heading belongs to often cannot be told from the page, and where a small difference
+  in type size or its place on the line would tell, the rule does not use it. The rule makes the answer the same every
+  time, not always right.
 
 Checked on made-up Docling JSON (the new tests, and random tables by the thousand) and on 1,464 saved Docling
 conversions that were at hand while building, so not held out: 140 runs on 70 PDFs (two Docling settings), 612 README
