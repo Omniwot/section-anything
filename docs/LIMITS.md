@@ -20,6 +20,11 @@ more detail in that release's entry of the [changelog](../CHANGELOG.md). None of
   line out only when it lies wholly inside that band or holds nothing but a page number in Roman numerals.
 - **At most 5,000 bookmarks** are read from one PDF. A longer outline is cut there, with a logged warning and a
   note in `tree.warnings`; sections on the pages after the cut can be missing.
+- **Turned pages and unusual page boxes in a PDF.** On a page turned by `/Rotate`, a bookmark can land on the wrong one
+  of several equal lines. When a page's box (`/MediaBox`) is written from another corner than its lower left one
+  (`[612 792 0 0]`), the stored positions are wrong, lines can come in another order and section text can be missing.
+  When a page's whole text is drawn inside a form whose own box starts far below zero, or far to the left of it, the
+  page comes out empty.
 
 ## Sections found by `free` (PDFs)
 

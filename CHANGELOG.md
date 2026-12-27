@@ -5,15 +5,16 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
 ## Unreleased
 
-A Docling document's tables keep their rows and columns in the text exports. PDFs read on their own, and the
-sections found for any document, are as in 0.1.27.
+A Docling document's tables keep their rows and columns in the text exports. This changes neither PDFs read on their
+own nor the sections found for a document.
 
 `free` gives the same heading levels in every run. Before, a rare document with labelled headings could get one of two
 or more sets of levels, although both READMEs, Known limits and the Stability page said that `free` gives the same
 sections every time for the same file and version.
 
 Right heights for PDF pages whose box does not start at zero. For a PDF in which every page's box starts at zero, every
-output is as in 0.1.27, but for the version number in a file that `Extraction.save` writes.
+output is as in 0.1.27, but for the version number in a file that `Extraction.save` writes and, in those rare documents,
+the levels and what is made from them.
 
 ### Changed
 
@@ -82,16 +83,16 @@ output is as in 0.1.27, but for the version number in a file that `Extraction.sa
   - of two kinds that both have a third under them which usually stands above them ("Division" and "Section", with a
     "Part 1" under each), the one printed first normally goes on top. With 0.1.27, "Section 1" came out above
     "Division 1" in some runs.
-- Only levels differed between runs, and what is made from them, such as `parent`, `heading_path`, the number of "#"
-  in Markdown, and the heading paths and merging of chunks. In the documents below, the headings found, their titles,
-  pages and places, and the text were the same in every run. Free on Docling's output went by the same two rules, so the
-  change covers it too.
-- It is rare. Of 3,000 random made-up documents, one came out in two ways with 0.1.27; of 1,000 made to be full of
-  labelled headings, 25 did (4 to 32 seeds each). None of 110 development PDFs did (two seeds each). With the
-  change, each of these 4,110 documents gives one result under every seed tried, and it is one that 0.1.27 could give.
-- Known gap: which kind such a last heading belongs to often cannot be told from the page, and where a small difference
-  in type size or its place on the line would tell, the rule does not use it. The rule makes the answer the same every
-  time, not always right.
+- Only levels differed between such runs, and what is made from them, such as `parent`, `heading_path`, the number of
+  "#" in Markdown, and the heading paths and merging of chunks. In the documents below, the headings found, their
+  titles, pages and places, and the text were the same in every run. Free on Docling's output went by the same two
+  rules, so the change covers it too.
+- Such ties are rare. Of 3,000 random made-up documents, one came out in two ways with 0.1.27; of 1,000 made to be full
+  of labelled headings, 25 did (4 to 32 seeds each). None of 110 development PDFs did (two seeds each). With the change,
+  each of these 4,110 documents gives one result under every seed tried, and it is one that 0.1.27 could give.
+- Known gap of this rule: which kind such a last heading belongs to often cannot be told from the page, and where a
+  small difference in type size or its place on the line would tell, the rule does not use it. The rule makes the answer
+  the same every time, not always right.
 - **Heights are right on a page whose box starts above or below zero.** Every PDF page has a box (`/MediaBox`), and its
   lower edge need not be at height 0. When it was at 50, the page's `origin_y` was stored as -50, and the heights of
   its lines (`y0`, `y1`) came out 100 points too low, twice the 50. Both are now right, in `tree.extraction` and in a
@@ -125,22 +126,22 @@ output is as in 0.1.27, but for the version number in a file that `Extraction.sa
   when a page's whole text is drawn inside a form whose own box starts far below zero, or far to the left of it, the
   page comes out empty.
 
-Checked on made-up Docling JSON (the new tests, and random tables by the thousand) and on 1,464 saved Docling
-conversions that were at hand while building, so not held out: 140 runs on 70 PDFs (two Docling settings), 612 README
-files read as Markdown and as HTML, 61 web pages and 39 Word files. Of their 2,429 tables of two or more rows and
-columns, 2,324 are printed as Markdown tables, with every cell in its row and column. 83 stay words (63 have a cell
-with blocks of its own, 19 have text in fewer than two rows, one has 61 columns in use), 16 stand before the first
-section, in no section's text, as before, and 6 stay out: one document's running head, which Docling stored as a table
-on three pages. In the 140 paged runs, 800 table rows that 0.1.27 leaves out are printed. The sections, `tree.text`, the
+The tables were checked on made-up Docling JSON (the new tests, and random tables by the thousand) and on 1,464 saved
+Docling conversions that were at hand while building, so not held out: 140 runs on 70 PDFs (two Docling settings), 612
+README files read as Markdown and as HTML, 61 web pages and 39 Word files. Of their 2,429 tables of two or more rows and
+columns, 2,324 are printed as Markdown tables, with every cell in its row and column. 83 stay words (63 have a cell with
+blocks of its own, 19 have text in fewer than two rows, one has 61 columns in use), 16 stand before the first section,
+in no section's text, as before, and 6 stay out: one document's running head, which Docling stored as a table on three
+pages. In the 140 paged runs, 800 table rows that 0.1.27 leaves out are printed. The sections, `tree.text`, the
 warnings, the possible misses and the references are the same as in 0.1.27 in all 1,464, and so is every text export of
 the 1,289 that have no such table. In the others the Markdown with bodies is 1.01 to 1.06 times as long, by kind of
 document. The tables themselves are 1.3 times as long as their words at the median and at most 6.4 times, 86 of them
 more than twice: a cell adds two characters, an empty one three, a row two and the rule line six for each column, so
-tables of single digits, or with few cells filled, grow most. With the default settings, 556 chunks of these
-conversions start further down in a table: 301 of them start with its header, and 255 do not, 157 because Docling marks
-no header there, 72 because the marked rows hold only a title, and 26 because the header is too long (development
-figures). 110 development PDFs were read without Docling, each with the code of this entry: the sections, the warnings,
-`tree.text`, both Markdown exports, the section bodies and the default chunks are identical to 0.1.27 in all 110.
+tables of single digits, or with few cells filled, grow most. With the default settings, 556 chunks of these conversions
+start further down in a table: 301 of them start with its header, and 255 do not, 157 because Docling marks no header
+there, 72 because the marked rows hold only a title, and 26 because the header is too long (development figures). 110
+development PDFs were read without Docling, each with the code of this entry: the sections, the warnings, `tree.text`,
+both Markdown exports, the section bodies and the default chunks are identical to 0.1.27 in all 110.
 
 ### Loader packages
 
