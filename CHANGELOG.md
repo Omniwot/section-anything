@@ -6,7 +6,7 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 ## Unreleased
 
 A Docling document's tables keep their rows and columns in the text exports. PDFs read on their own, and the
-sections found for any document, are as in 0.1.26.
+sections found for any document, are as in 0.1.27.
 
 ### Changed
 
@@ -24,8 +24,8 @@ sections found for any document, are as in 0.1.26.
   is an empty cell and does not turn its table into words. A table wider than 50 columns is printed without its
   columns that have no text. A table with a cell that has no usable row or column number (JSON edited by hand) is
   given as words, with a line in `tree.warnings`; so are all tables when their bars would take the document over its
-  limit on characters of text (`section(max_chars=...)`). A tree pickled by 0.1.26 still loads, and its tables stay
-  words.
+  limit on characters of text (`section(max_chars=...)`). A tree pickled by 0.1.26 or 0.1.27 still loads, and its
+  tables stay words.
 - **Chunks cut such a table between its rows.** A chunk has room for the `max_chars` of `chunks()`, less
   `overlap_chars`. A table within that limit stays in one chunk, as any paragraph does. In a longer one, the header
   row, the rule line and the first row stay together when the three are within it, and only a row that is itself over
@@ -73,8 +73,8 @@ files read as Markdown and as HTML, 61 web pages and 39 Word files. Of their 2,4
 columns, 2,324 are printed as Markdown tables, with every cell in its row and column. 83 stay words (63 have a cell
 with blocks of its own, 19 have text in fewer than two rows, one has 61 columns in use), 16 stand before the first
 section, in no section's text, as before, and 6 stay out: one document's running head, which Docling stored as a table
-on three pages. In the 140 paged runs, 800 table rows that 0.1.26 left out are printed. The sections, `tree.text`, the
-warnings, the possible misses and the references are the same as in 0.1.26 in all 1,464, and so is every text export of
+on three pages. In the 140 paged runs, 800 table rows that 0.1.27 leaves out are printed. The sections, `tree.text`, the
+warnings, the possible misses and the references are the same as in 0.1.27 in all 1,464, and so is every text export of
 the 1,289 that have no such table. In the others the Markdown with bodies is 1.01 to 1.06 times as long, by kind of
 document. The tables themselves are 1.3 times as long as their words at the median and at most 6.4 times, 86 of them
 more than twice: a cell adds two characters, an empty one three, a row two and the rule line six for each column, so
@@ -82,7 +82,7 @@ tables of single digits, or with few cells filled, grow most. With the default s
 conversions start further down in a table: 301 of them start with its header, and 255 do not, 157 because Docling marks
 no header there, 72 because the marked rows hold only a title, and 26 because the header is too long (development
 figures). 110 development PDFs were read without Docling, each with the code of this entry: the sections, the warnings,
-`tree.text`, both Markdown exports, the section bodies and the default chunks are identical to 0.1.26 in all 110.
+`tree.text`, both Markdown exports, the section bodies and the default chunks are identical to 0.1.27 in all 110.
 
 ## 0.1.27 (2026-12-25)
 
