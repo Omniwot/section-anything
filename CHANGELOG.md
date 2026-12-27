@@ -3,7 +3,7 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## Unreleased
+## 0.1.28 (2026-12-26)
 
 A Docling document's tables keep their rows and columns in the text exports. This changes neither PDFs read on their
 own nor the sections found for a document.
