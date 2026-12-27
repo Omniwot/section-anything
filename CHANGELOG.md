@@ -5,7 +5,9 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
 ## Unreleased
 
-`free` gives the same heading levels in every run. Before, a rare document could get one of two or more sets of levels.
+`free` gives the same heading levels in every run. Before, a rare document with labelled headings could get one of two
+or more sets of levels, although both READMEs, Known limits and the Stability page said that `free` gives the same
+sections every time for the same file and version.
 
 ### Fixed
 
@@ -16,16 +18,18 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   - a last heading without a label, set in the type of as many headings of one kind as of another ("Notes" after two
     Parts and two Chapters in the same type), takes the level of the first of the two kinds;
   - of two kinds that both have a third under them which usually stands above them ("Division" and "Section", with a
-    "Part 1" under each), the one printed first goes on top. With 0.1.27, "Section 1" came out above "Division 1" in
-    some runs.
+    "Part 1" under each), the one printed first normally goes on top. With 0.1.27, "Section 1" came out above
+    "Division 1" in some runs.
 - Only levels differed between runs, and what is made from them, such as `parent`, `heading_path`, the number of "#"
   in Markdown, and the heading paths and merging of chunks. In the documents below, the headings found, their titles,
-  pages and places, and the text were the same in every run.
+  pages and places, and the text were the same in every run. Free on Docling's output went by the same two rules, so the
+  change covers it too.
 - It is rare. Of 3,000 random made-up documents, one came out in two ways with 0.1.27; of 1,000 made to be full of
-  labelled headings, 25 did (32 seeds each). None of 110 development PDFs did (two seeds each). With the change, each
-  of these 4,110 documents gives one result under every seed tried, and it is one that 0.1.27 could give.
-- Known gap: which kind such a last heading belongs to often cannot be told from the page. The rule makes the answer
-  the same every time, not always right.
+  labelled headings, 25 did (4 to 32 seeds each). None of 110 development PDFs did (two seeds each). With the
+  change, each of these 4,110 documents gives one result under every seed tried, and it is one that 0.1.27 could give.
+- Known gap: which kind such a last heading belongs to often cannot be told from the page, and where a small difference
+  in type size or its place on the line would tell, the rule does not use it. The rule makes the answer the same every
+  time, not always right.
 
 ## 0.1.27 (2026-12-25)
 

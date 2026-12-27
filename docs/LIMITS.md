@@ -52,6 +52,10 @@ more detail in that release's entry of the [changelog](../CHANGELOG.md). None of
   ("CHAPTER 7" over the title), the running head that joins them is not always removed. In a document without
   section numbers a chapter can be put inside an earlier section (seen on a made-up document), and a line placed
   under a repeated section can sit one level too deep (not seen in tests).
+- **Levels where two kinds of label tie** go to the kind printed first: a last heading without a label ("Notes") set in
+  the type of as many Parts as Chapters takes the level of the first of the two, and of two kinds that both have a third
+  under them the first normally goes on top. The level is the same in every run, but it can be the wrong one (seen
+  on made-up documents only).
 - **Captions with an unknown first word are sections.** "Figure 1:" and "Table 2.3" are recognised; "Diagram 1:"
   and "Photo 2:" are not.
 - **A running header that opens the next page makes `page_end` one page too far** for the section that ended at the
