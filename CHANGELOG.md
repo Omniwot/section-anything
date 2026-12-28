@@ -5,8 +5,8 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
 ## 0.1.29 (unreleased)
 
-Small repairs to what 0.1.28 added. The sections found for a document are the same as in 0.1.28, but for the rare repeated
-line named below. Files that `Extraction.save` writes are the same.
+Small repairs to what 0.1.28 added. The sections found for a document are the same as in 0.1.28, and so are the files that
+`Extraction.save` writes.
 
 ### Changed
 
@@ -16,21 +16,18 @@ line named below. Files that `Extraction.save` writes are the same.
 
 ### Fixed
 
-- **A backslash right before a bar in a table's cell is no longer lost when the Markdown is rendered.** The cell `a\|b` of a
-  Docling table was printed `a\\|b`, which a Markdown reader shows as "a|b". Now each backslash right before a bar is
-  written twice, as Markdown asks: `a\\\|b`. A chunk does not end inside such a pair (unless it has room for one character
-  only). Every other backslash, and every other cell, is printed as before. A table with such a cell is a little longer, so
-  chunks can be cut or merged at other places.
-- **A repeated line is not missed on pages whose boxes start at a height with more than two decimals.** Heights are stored to
-  0.01, so on such a page (a box that starts at 13.337, say) a line at the edge of two of the 12 pt bands in which heights
-  are compared could be put in the band next to that of its copies on other pages. Of a million random heights, 7 to 407
-  were, by where the box starts. Such a line now counts in both bands. A line that repeats there can be left out of the
-  text as the running heads are, where 0.1.28 kept it. In a document without such a page nothing changes.
-- **Two slow cases with hand-made Docling JSON.** 200,000 cells in one row and column of a table took 9.4 s with 0.1.28 and
-  take 1.0 s now (0.7 s with 0.1.27); 3,000 cells that all refer to one group of 3,000 items took 3.1 s and take 0.1 s, as
-  with 0.1.27. In a document without pages the second case took 6.5 s (3.2 s with 0.1.27) and takes 0.1 s. Such tables are
-  known from JSON made by hand only. The output is the same.
-- Some sentences of the entries for 0.1.28 and 0.1.27 below, and one of the known limits, are more exact.
+- **A backslash right before a bar in a table's cell is no longer lost when the Markdown is rendered**, but for code in
+  backticks. The cell `a\|b` of a Docling table was printed `a\\|b`, which a Markdown reader shows as "a|b". Now each
+  backslash right before a bar is written twice, as Markdown asks outside code: `a\\\|b`. Inside backticks a Markdown reader
+  shows both: a cell that holds `` `p\|q` ``, backticks included, is shown as the code `p\\|q`, where 0.1.28 gave `p\|q`. A
+  chunk does not end inside such a pair (unless it has room for one character only). Every other backslash, and every other
+  cell, is printed as before. A table with such a cell is a little longer, so chunks can be cut or merged at other places.
+- **Two slow cases with hand-made Docling JSON.** On one made-up file for each case and one laptop, 200,000 cells in one row
+  and column of a table took about 9 s with 0.1.28 and take about 1 s now (about 0.7 s with 0.1.27); 3,000 cells that all
+  refer to one group of 3,000 items took about 3 s and take about 0.1 s, as with 0.1.27. In a document without pages the
+  second case took about 6.5 s (about 3 s with 0.1.27) and takes about 0.1 s. Other files and machines give other times.
+  Such tables are known from JSON made by hand only. The output is the same.
+- Two sentences of the entry for 0.1.28 below are more exact: on tables of one column, and on `separate_footnotes`.
 
 ## 0.1.28 (2026-12-26)
 
@@ -152,9 +149,8 @@ the levels and what is made from them.
   bookmark lands on another line than before.
 - Known gaps, as in 0.1.27: on a page turned by `/Rotate`, a bookmark can still land on the wrong one of several equal
   lines, wherever the box starts; when a page's box is written from another corner than its lower left one
-  (`[612 792 0 0]`), the stored positions are wrong, lines can come in another order and section text can be missing (all
-  of it, on the made-up pages tried); and when a page's whole text is drawn inside a form
-  whose own box starts far below zero, or far to the left of it, the
+  (`[612 792 0 0]`), the stored positions are wrong, lines can come in another order and section text can be missing; and
+  when a page's whole text is drawn inside a form whose own box starts far below zero, or far to the left of it, the
   page comes out empty.
 
 The tables were checked on made-up Docling JSON (the new tests, and random tables by the thousand) and on 1,464 saved
@@ -242,7 +238,7 @@ glyph that the PDF gives no character for. The sections found for a document are
   their number, which shows when thousands of lines follow one another without a break (a long table from Docling). It
   now grows with their number, with two exceptions: thousands of lines of one word that each end in a hyphen, and
   thousands of lines on one page that end in "--". On a laptop, a made-up paragraph of 64,000 lines of about 100
-  characters took 0.03 to 0.06 s in several runs, and 0.07 to 0.15 s with a hyphen at the end of every line; with
+  characters took 0.03 to 0.06 s in several runs, and 0.08 to 0.15 s with a hyphen at the end of every line; with
   0.1.26, 2,000 of these lines took 0.5 to 1.1 s, and 7 to 13 s. The text is the same.
 
 ### Loader packages
