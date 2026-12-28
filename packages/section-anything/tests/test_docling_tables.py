@@ -9,12 +9,14 @@ from __future__ import annotations
 import copy
 import pickle
 import sys
+import time
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
 
 import section_anything
+from section_anything import docling_input
 from section_anything.chunking import MARKDOWN_TABLE
 
 from test_docling_no_pages import Builder, outline
@@ -127,6 +129,33 @@ def test_the_sections_and_their_spans_do_not_change():
 def test_a_bar_inside_a_cell_is_escaped_and_an_empty_cell_stays_a_cell(paged):
     b, _ref = one_table([["Sign", "Meaning"], ["a|b", "either"], ["", "blank"]], paged)
     assert last_paragraphs(b) == ["| Sign | Meaning |\n| --- | --- |\n| a\\|b | either |\n|  | blank |"]
+
+
+@BOTH
+@pytest.mark.parametrize(("cell", "printed"), [
+    (r"a\|b", r"a\\\|b"), (r"\|", r"\\\|"), (r"a\\|b", r"a\\\\\|b"), (r"|\|", r"\|\\\|"), (r"a|\ b\|", r"a\|\ b\\\|"),
+    ("a||b", r"a\|\|b"), (r"c:\new\dir", r"c:\new\dir"), (r"a\\b", r"a\\b"), ("end\\", "end\\")])
+def test_a_backslash_right_before_a_bar_is_printed_twice(cell, printed, paged):
+    """A Markdown reader takes "\\|" for a bar and then "\\\\" for a backslash, so it reads the cell's own text. Every other
+    backslash is printed as it is."""
+    b, _ref = one_table([["Sign", "Use"], [cell, "either"]], paged)
+    assert last_paragraphs(b) == [f"| Sign | Use |\n| --- | --- |\n| {printed} | either |"]
+
+
+@BOTH
+def test_a_backslash_before_a_bar_in_backticks_is_printed_twice_too(paged):
+    """Inside a code span a Markdown reader shows both backslashes (a known limit); a bar alone there is shown right."""
+    b, _ref = one_table([["Sign", "Use"], [r"`p\|q`", r"`x|y`"]], paged)
+    assert last_paragraphs(b) == ["| Sign | Use |\n| --- | --- |\n| `p\\\\\\|q` | `x\\|y` |"]
+
+
+@BOTH
+def test_cells_that_start_in_one_place_are_joined_by_a_space_and_none_is_lost(paged):
+    """Docling writes one cell for each place; JSON edited by hand may hold more."""
+    b, ref = one_table([["Jars", "Lids"], ["12 red", "15 red"]], paged)
+    for text, row, column in (("7 blue", 1, 0), ("", 1, 1), ("2 green", 1, 1), ("9 grey", 1, 1), ("full", 0, 0)):
+        cells_of(b, ref).append({"text": text, "start_row_offset_idx": row, "start_col_offset_idx": column})
+    assert last_paragraphs(b) == ["| Jars full | Lids |\n| --- | --- |\n| 12 red 7 blue | 15 red 2 green 9 grey |"]
 
 
 @BOTH
@@ -284,6 +313,25 @@ def test_a_table_with_text_in_more_than_50_columns_stays_words(paged):
 
 
 @BOTH
+def test_a_table_wider_than_50_columns_with_text_in_one_of_them_stays_words(paged):
+    b, ref = one_table([["Jars"], ["12 red"], ["15 red"]], paged)
+    for c in cells_of(b, ref):
+        c["end_col_offset_idx"] = 51
+    assert last_paragraphs(b) == ["Jars 12 red 15 red"]
+
+
+@BOTH
+def test_a_table_of_exactly_50_columns_keeps_one_that_has_no_text(paged):
+    b, ref = one_table([["Jars", "Lids"], ["12 red", "15 red"]], paged)
+    cells_of(b, ref)[3]["start_col_offset_idx"] = 49
+    for reach, columns in ((50, 50), (51, 3)):  # at 51, only the columns with text are left
+        cells_of(b, ref)[3]["end_col_offset_idx"] = reach
+        empty = columns - 3
+        assert last_paragraphs(b) == ["| Jars | Lids |" + "  |" * empty + "  |\n|" + " --- |" * columns
+                                      + "\n| 12 red |  |" + "  |" * empty + " 15 red |"]
+
+
+@BOTH
 def test_the_number_of_columns_the_json_claims_does_not_count(paged):
     for claimed in (100_000, 1, -3, None, "2"):
         b, ref = one_table([["Jars", "Lids"], ["12 red", "15 red"]], paged)
@@ -310,6 +358,58 @@ def test_printed_tables_count_toward_max_chars():
 
 
 # -- JSON that Docling does not write --------------------------------------------------------------
+
+
+def test_the_time_for_cells_in_one_place_grows_with_their_number_only():
+    """Against as many cells, each in its own row: the time for both grows with their number."""
+
+    def best(rows: list[list[tuple[dict[str, Any], str]]]) -> float:
+        times = []
+        for _run in range(3):
+            start = time.perf_counter()
+            assert docling_input._grid(rows) is not None
+            times.append(time.perf_counter() - start)
+        return min(times)
+
+    def cell(row: int, column: int) -> tuple[dict[str, Any], str]:
+        return {"start_row_offset_idx": row, "start_col_offset_idx": column}, "a jar of plum jam"
+
+    n = 60_000
+    apart = best([[cell(row, 0), cell(row, 1)] for row in range(n // 2)])
+    assert best([[cell(0, 0) for _ in range(n)], [cell(1, 0), cell(1, 1)]]) < 5 * apart
+
+
+@BOTH
+@pytest.mark.parametrize("groups", [1, 400], ids=["one group", "groups that share one"])
+@pytest.mark.parametrize("heading", [False, True], ids=["empty", "with a heading"])
+def test_a_group_that_many_cells_share_is_read_once_for_a_table(monkeypatch, paged, groups, heading):
+    """400 cells and a group of 400 items: reading the group for each cell would be 160,000 reads."""
+    b, ref = one_table([["Jar", f"No {k}"] for k in range(200)], paged)
+    shared = b.group(ref)
+    if heading:
+        b.heading("Shelf two", 2, parent=shared)
+    for _ in range(400):
+        b.group(shared)
+    if groups == 1:
+        of_cell = [shared] * 400
+    else:
+        of_cell = [b.group(ref) for _ in range(400)]
+        for one in of_cell:
+            b._node(one)["children"].append({"$ref": shared})
+    for c, group in zip(cells_of(b, ref), of_cell, strict=True):
+        c["ref"] = {"$ref": group}
+    reads = 0
+    resolve = docling_input._resolve
+
+    def counting(d: dict, item: str) -> dict:
+        nonlocal reads
+        reads += 1
+        return resolve(d, item)
+
+    monkeypatch.setattr(docling_input, "_resolve", counting)
+    body = section_anything.section(b.d).to_markdown(body=True)
+    assert reads < 8_000
+    assert ("| Jar | No 0 |\n| --- | --- |\n| Jar | No 1 |\n" in body) == (not heading)
 
 
 @BOTH
@@ -662,6 +762,50 @@ def test_a_page_head_set_as_a_table_on_two_pages_only_is_not_known_as_one():
     """Three pages are the least for a running head of any kind, as before."""
     text = with_a_table_on_every_page(lambda page: [["Bakery handbook", "Copy 4"], ["Kitchen", f"Page {page} of 2"]], 0.03, 0.09, 2)
     assert text.count("| Bakery handbook | Copy 4 |\n| --- | --- |\n| Kitchen | Page ") == 2
+
+
+def test_two_cells_that_share_a_group_with_a_heading_are_both_read_from_it():
+    """Both cells are printed empty, and what the group holds follows the first one's row, once."""
+    b, ref = one_table([["Jar", "Lid"], ["plum", "red"], ["pear", "blue"]], False)
+    group = b.group(ref)
+    b.heading("Inside", 3, parent=group)
+    b.para("Kept on the top shelf.", parent=group)
+    for cell in (cells_of(b, ref)[2], cells_of(b, ref)[4]):  # "plum" and "pear"
+        cell["ref"] = {"$ref": group}
+    tree = section_anything.section(b.d)
+    assert [s["title"] for s in tree.sections] == ["Shelf", "Inside"]
+    assert tree.section_bodies() == [
+        ["The jars on the shelf were counted at noon and again in the evening.", "Jar Lid red"], ["Kept on the top shelf.", "blue"]]
+
+
+@pytest.mark.parametrize(("paged", "with_text", "expected"), [
+    (False, 0, ["Jar Lid red", "Kept on the top shelf.", "blue"]), (False, 1, ["Jar Lid red blue", "Kept on the top shelf."]),
+    (True, 0, ["Jar Lid red blue Kept on the top shelf."]), (True, 1, ["Jar Lid red blue Kept on the top shelf."])])
+def test_a_table_with_two_cell_groups_stays_words_whichever_of_them_has_text(paged, with_text, expected):
+    """The other group is empty. The order in which the groups are looked at can change with Python's hash seed, so each of them
+    is once the one with text."""
+    b, ref = one_table([["Jar", "Lid"], ["", "red"], ["", "blue"]], paged)
+    groups = [b.group(ref), b.group(ref)]
+    b.para("Kept on the top shelf.", parent=groups[with_text])
+    for cell, group in zip((cells_of(b, ref)[2], cells_of(b, ref)[4]), groups, strict=True):
+        cell["ref"] = {"$ref": group}
+    assert last_paragraphs(b) == expected
+
+
+def test_a_foot_table_that_the_line_rules_leave_out_only_in_part_is_printed_whole():
+    """On three of twenty pages, near the foot: the row of numbers alone is left out as a page number would be, the row of words
+    is not. So the table is data, although its words come back."""
+    b = Paged(20)
+    for n, name in enumerate("abcdefghijklmnopqrst", 1):
+        b.on(n, 0.20, 0.30)
+        if n == 1:
+            b.heading("Yard", 1)
+        b.para(f"The bread of day {name * 3} is mixed in the morning and left to rise until the bowl is full.")
+        if n in (2, 9, 15):
+            b.on(n, 0.85, 0.91)
+            b.table([["Opens", "Closes"], ["9", "17"]])
+    text = section_anything.section(b.d).to_markdown(body=True)
+    assert text.count("\n\n| Opens | Closes |\n| --- | --- |\n| 9 | 17 |\n") == 3
 
 
 def test_a_small_table_with_the_same_words_in_the_margin_of_every_page_is_taken_for_a_running_head():

@@ -3,6 +3,32 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## 0.1.29 (unreleased)
+
+Small repairs to what 0.1.28 added. The sections found for a document are the same as in 0.1.28, and so are the files that
+`Extraction.save` writes.
+
+### Changed
+
+- **`Extraction.load` warns of an old file with wrong heights.** A file saved by 0.1.27 or earlier holds wrong heights for a
+  page whose box does not start at height zero (see 0.1.28). It loads as before, with those heights, and now logs a warning
+  that says on how many pages and to make the file again from the PDF.
+
+### Fixed
+
+- **A backslash right before a bar in a table's cell is no longer lost when the Markdown is rendered**, but for code in
+  backticks. The cell `a\|b` of a Docling table was printed `a\\|b`, which a Markdown reader shows as "a|b". Now each
+  backslash right before a bar is written twice, as Markdown asks outside code: `a\\\|b`. Inside backticks a Markdown reader
+  shows both: a cell that holds `` `p\|q` ``, backticks included, is shown as the code `p\\|q`, where 0.1.28 gave `p\|q`. A
+  chunk does not end inside such a pair (unless it has room for one character only). Every other backslash, and every other
+  cell, is printed as before. A table with such a cell is a little longer, so chunks can be cut or merged at other places.
+- **Two slow cases with hand-made Docling JSON.** On one made-up file for each case and one laptop, 200,000 cells in one row
+  and column of a table took about 9 s with 0.1.28 and take about 1 s now (about 0.7 s with 0.1.27); 3,000 cells that all
+  refer to one group of 3,000 items took about 3 s and take about 0.1 s, as with 0.1.27. In a document without pages the
+  second case took about 6.5 s (about 3 s with 0.1.27) and takes about 0.1 s. Other files and machines give other times.
+  Such tables are known from JSON made by hand only. The output is the same.
+- Two sentences of the entry for 0.1.28 below are more exact: on tables of one column, and on `separate_footnotes`.
+
 ## 0.1.28 (2026-12-26)
 
 A Docling document's tables keep their rows and columns in the text exports. This changes neither PDFs read on their
@@ -27,8 +53,9 @@ the levels and what is made from them.
   Docling's own cells are used; nothing is guessed from the layout. `tree.text`, the sections and their character spans
   do not change. Neither does the output of the LightRAG loader, which builds its own blocks, or of a PDF read with
   Docling's labels as hints (`docling=`), whose lines are the PDF's own.
-- **Some tables stay words, as before:** a table of one row or one column, one with text in more than 50 columns, and
-  one with a cell whose text stands in blocks of its own (a table used for layout). A cell that holds only a picture
+- **Some tables stay words, as before:** a table of one row or one column (one whose second column is empty has two, and is
+  printed as a Markdown table), one with text in more than 50 columns, and one with a cell whose text stands in
+  blocks of its own (a table used for layout). A cell that holds only a picture
   is an empty cell and does not turn its table into words. A table wider than 50 columns is printed without its
   columns that have no text. A table with a cell that has no usable row or column number (JSON edited by hand) is
   given as words, with a line in `tree.warnings`; so are all tables when their bars would take the document over its
@@ -133,9 +160,11 @@ columns, 2,324 are printed as Markdown tables, with every cell in its row and co
 blocks of its own, 19 have text in fewer than two rows, one has 61 columns in use), 16 stand before the first section,
 in no section's text, as before, and 6 stay out: one document's running head, which Docling stored as a table on three
 pages. In the 140 paged runs, 800 table rows that 0.1.27 leaves out are printed. The sections, `tree.text`, the
-warnings, the possible misses and the references are the same as in 0.1.27 in all 1,464, and so is every text export of
-the 1,289 that have no such table. In the others the Markdown with bodies is 1.01 to 1.06 times as long, by kind of
-document. The tables themselves are 1.3 times as long as their words at the median and at most 6.4 times, 86 of them
+warnings, the possible misses and the references are the same as in 0.1.27 in all 1,464 (with `separate_footnotes=True`,
+compared on 150 of them, one note in one document is found by its marker instead of by its position, `found_by`, and stays
+in its section), and so is every text export of the 1,289 that have no such table. In the others the Markdown with bodies
+is 1.01 to 1.06 times as long, by kind of document. The tables themselves are 1.3 times as long as their words at
+the median and at most 6.4 times, 86 of them
 more than twice: a cell adds two characters, an empty one three, a row two and the rule line six for each column, so
 tables of single digits, or with few cells filled, grow most. With the default settings, 556 chunks of these conversions
 start further down in a table: 301 of them start with its header, and 255 do not, 157 because Docling marks no header

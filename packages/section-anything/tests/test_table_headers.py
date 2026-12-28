@@ -89,6 +89,17 @@ def test_one_marked_cell_makes_a_header_row():
     assert all(c.text.startswith(HEAD) for c in tree_of(BEDS, cells={(0, 2)}).chunks(max_chars=300, min_chars=0))
 
 
+@pytest.mark.parametrize("mark", [1, "true", "false", [0]], ids=repr)
+def test_only_the_json_value_true_marks_a_header_cell(mark):
+    """Docling writes true or false. Anything else (JSON edited by hand) is no mark."""
+    b = Builder()
+    b.heading("Garden", 1)
+    for c in cells_of(b, b.table(BEDS)):
+        c["column_header"] = mark if c["start_row_offset_idx"] == 0 else False
+    chunks = section_anything.section(b.d).chunks(max_chars=300, min_chars=0)
+    assert len(chunks) > 3 and [c.text.startswith(HEAD) for c in chunks] == [True] + [False] * (len(chunks) - 1)
+
+
 def test_several_header_rows_are_repeated_together_with_the_rule_line_under_the_first():
     rows = [["", "Morning", ""], ["Bed", "Cans", "Who"], *([f"No {k}", str(k % 4), "Ann"] for k in range(40))]
     head = "|  | Morning |  |\n| --- | --- | --- |\n| Bed | Cans | Who |"

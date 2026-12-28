@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import functools
 import json
+import logging
 import math
 import re
 import statistics
@@ -30,6 +31,7 @@ from typing import Any, TypeVar
 from section_anything.errors import PdfError, too_many_pages, too_much_text
 
 T = TypeVar("T")
+logger = logging.getLogger(__name__)
 
 # Bump when the canonical text or the saved geometry changes. Extractions saved by an older
 # version should be redone; runs record the version their character offsets refer to.
@@ -44,6 +46,9 @@ EXTRACTOR_VERSION = 10  # 10: heights on pages whose box does not start at zero 
 # draw their page text in a form or set it in a font with an embedded CMap gain that text. 9: PDFs
 # that draw it in a form inside a form gain that text.
 TEXT_COMPATIBLE_SINCE = 9
+# Oldest version whose heights are right on a page whose box does not start at height zero (`Extraction.load` warns of
+# older files with such a page).
+HEIGHTS_RIGHT_SINCE = 10
 
 LAPARAMS = {
     "line_overlap": 0.5,
@@ -184,15 +189,24 @@ class Extraction:
         """Read what `save` wrote. A key this version does not know (a field that a newer version added to the
         file, to a page, a line or a bookmark) is ignored, so a newer file still loads; so is a misspelt optional
         key, whose field then takes its default. A missing required key, or a page, line or bookmark that is not a
-        mapping, is still a `TypeError`."""
+        mapping, is still a `TypeError`.
+
+        A file of a version before 10 that has a page whose box does not start at height zero holds wrong heights for that
+        page. It loads as it is, with a logged warning: make it again from the PDF."""
         raw = json.loads(path.read_text())
         lines = _records(Line, raw["lines"])
-        return cls(
+        ext = cls(
             _records(Page, raw["pages"]), lines, "\n".join(ln.text for ln in lines), raw.get("version", 1),
             _records(OutlineItem, raw.get("outline", [])),
             {int(i): str(kind) for i, kind in raw.get("artifacts", [])},
             bool(raw.get("outline_cut", False)),
         )
+        if isinstance(ext.version, int) and ext.version < HEIGHTS_RIGHT_SINCE and (moved := sum(p.origin_y != 0 for p in ext.pages)):
+            logger.warning(
+                "saved extraction %s: version %d has wrong heights on pages whose box does not start at height zero (%d of %d "
+                "pages here), so bookmarks can land on the wrong line and sections and their text can differ; extract the PDF "
+                "again and save that", path, ext.version, moved, len(ext.pages))
+        return ext
 
 
 def _records(kind: type[T], items: list[dict[str, Any]]) -> list[T]:

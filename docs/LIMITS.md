@@ -24,7 +24,8 @@ more detail in that release's entry of the [changelog](../CHANGELOG.md). None of
   of several equal lines. When a page's box (`/MediaBox`) is written from another corner than its lower left one
   (`[612 792 0 0]`), the stored positions are wrong, lines can come in another order and section text can be missing.
   When a page's whole text is drawn inside a form whose own box starts far below zero, or far to the left of it, the
-  page comes out empty.
+  page comes out empty. When the boxes of a document's pages start at different heights, and one of these has more than two
+  decimals (30.7187), a repeated line that stands at the same place of its pages can, rarely, stay in the text.
 
 ## Sections found by `free` (PDFs)
 
@@ -153,6 +154,8 @@ These grow with the square of a count. At the default page limit (500) each stay
     first row after a section that starts inside a table.
   - A cell over several columns or rows is printed once, in the first column and row it covers; the others are empty.
     A row without text is left out.
+  - A backslash right before a bar in a cell is printed twice, as Markdown asks outside code. In a cell with code in
+    backticks (`` `p\|q` ``), a Markdown reader shows both backslashes.
   - A table stays words, not a Markdown table, when it has one column or only one row with text; when more than 50 of
     its columns have text; and when a cell's text stands in blocks of its own (paragraphs, a heading, another table, text
     beside a picture), as in a table used for layout: those blocks are read after the words of the cell's row, or with

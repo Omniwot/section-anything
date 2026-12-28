@@ -1,9 +1,9 @@
 """Chunks of a section with a Markdown table, and the places they come from.
 
 A printed table row has characters its line in the document text does not have: bars, the spaces beside them, empty cells, a
-backslash before a bar in a cell, and the rule line under the first row. So every place in the document text that a chunk, a
-note or an export gives has to be read off the row's cells, not counted along the printed row. The checks here do not use the
-library's own map: they know the cells and find them in the text.
+backslash before a bar in a cell and before each backslash that stands right before one, and the rule line under the first row.
+So every place in the document text that a chunk, a note or an export gives has to be read off the row's cells, not counted
+along the printed row. The checks here do not use the library's own map: they know the cells and find them in the text.
 Docling JSON built by hand; no Docling run."""
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ NOON = "The readings were taken at noon. "
 
 def markdown(rows: list[list[str]]) -> list[str]:
     """The lines of a printed table: header row, rule line, rows."""
-    lines = ["| " + " | ".join(cell.replace("|", "\\|") for cell in row) + " |" for row in rows]
+    lines = ["| " + " | ".join(re.sub(r"\\*\|", lambda m: "".join(f"\\{c}" for c in m[0]), cell) for cell in row) + " |" for row in rows]
     return [lines[0], "|" + " --- |" * len(rows[0]), *lines[1:]]
 
 
@@ -78,6 +78,18 @@ def test_the_header_row_its_rule_line_and_the_first_row_are_not_parted(cap):
         assert all(len(c.text) <= cap for c in chunks)
 
 
+@pytest.mark.parametrize("more", [0, 1, 7])
+def test_the_first_three_lines_are_one_piece_when_they_take_all_the_room_of_a_chunk(more):
+    """115 characters with the line ends: at a limit of just that, the header row and the rule line still wait for the first row,
+    and do not end the chunk before, which has room for the two."""
+    first = "| Station | Town | Reading |\n| --- | --- | --- |\n| Station 1 | Town of the first long bridge | 7 units and a half |"
+    assert len(first) == 115
+    table = [["Station", "Town", "Reading"], ["Station 1", "Town of the first long bridge", "7 units and a half"], *STATIONS[2:]]
+    chunks = section_of(NOON, table).chunks(max_chars=115 + more, min_chars=0)
+    assert [c.text for c in chunks[:2]] == [NOON.strip(), first]
+    assert chunks[2].text.startswith("| Station 2 | Town of 2 | 14 units |\n| Station 3 |")
+
+
 def test_the_header_row_and_the_rule_line_stay_with_the_start_of_a_first_row_over_the_cap():
     rows = [["No", "Remark"], ["1", " ".join(f"word{k}" for k in range(90))], ["2", "none"]]
     header, rule, *_rest = markdown(rows)
@@ -111,6 +123,20 @@ def test_a_cut_does_not_part_a_backslash_from_the_bar_it_stands_before():
         chunks = section_of(rows).chunks(max_chars=cap, min_chars=0)
         assert not any(c.text.endswith("\\") or c.text.startswith("|b") for c in chunks)
         assert "".join(re.sub(r"\s|(?<!\\)\||---|\\", "", c.text) for c in chunks) == "SignUse1" + "a|b" * 60
+
+
+def test_a_cut_keeps_a_backslash_with_the_one_that_says_it_is_text():
+    """The cell is a backslash and a bar, 40 times; printed, each of the two has a backslash before it. A cut may fall between
+    the two pairs, not inside one."""
+    rows = [["No", "Sign"], ["1", "\\|" * 40]]
+    for cap in range(30, 80):
+        tree = section_of(rows)
+        chunks = tree.chunks(max_chars=cap, min_chars=0)
+        signs = [re.sub(r"^\| No \| Sign \|\n\| --- \| --- \|\n|^\| 1 \| ?|^\| | \|$", "", c.text) for c in chunks]
+        assert all(len(c.text) <= cap for c in chunks) and len(chunks) > 2
+        assert all(re.fullmatch(r"(?:\\\\|\\\|)*", sign) for sign in signs[1:])
+        assert "".join(re.sub(r"[^\\|]", "", sign) for sign in signs[1:]).endswith("\\\\\\|" * 20)
+        assert "".join(tree.text[c.start:c.end] for c in chunks[1:]).endswith("\\|" * 20)
 
 
 def jobs(rows: int, sentences: int) -> list[list[str]]:
@@ -521,6 +547,22 @@ def test_a_reference_that_stands_in_two_cells_is_listed_with_its_chunk(overlap):
         assert [r["heading_path"] for r in c.referenced] == expected
 
 
+def test_the_last_word_above_a_table_and_the_number_in_its_first_cell_are_no_reference_of_the_chunk():
+    """Read as one line, "for each section" and the first cell "3" look like one; only cells are read together."""
+    b = Builder()
+    b.heading("1 Where to look", 1)
+    b.para("Ask at the shed when a job is not on the list. " * 6)
+    b.para("The cans that were used last week, for each section")
+    b.table([["3", "12 cans"], ["2", "4 cans"]])
+    b.para("Ask at the shed when a job is not on the list. " * 6)
+    b.heading("2 Digging", 1)
+    b.para("Dig one spade deep and turn the soil over once. Leave it for a week before anything is planted in it.")
+    b.heading("3 Watering", 1)
+    b.para("Water in the evening, two cans for each bed, and more in a dry week. Fill the cans before you leave.")
+    chunks = section_anything.section(b.d).chunks(max_chars=300, expand_references=5)
+    assert [c.referenced for c in chunks if c.text.endswith("for each section\n\n| 3 | 12 cans |\n| --- | --- |\n| 2 | 4 cans |")] == [[]]
+
+
 def test_a_reference_in_two_cells_is_listed_where_its_row_is_only_repeated():
     """The row is the last of one chunk and the repeated tail of the next: both hold the reference."""
     b = Builder()
@@ -583,7 +625,7 @@ def random_document(rnd: random.Random) -> tuple[Builder, list[str], list[list[s
 def text_of(chunk: str, rules: set[str]) -> str:
     """The characters of a chunk's text without white space and without what the printing of a table adds."""
     kept = "\n".join(line for line in chunk.split("\n") if line not in rules)
-    return re.sub(r"\s", "", re.sub(r"(?<!\\)\||\\(?=\|)", "", kept))
+    return re.sub(r"\s", "", re.sub(r"\\([\\|])|\|", lambda m: m[1] or "", kept))
 
 
 @pytest.mark.parametrize("seed", range(120))

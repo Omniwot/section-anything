@@ -4,6 +4,7 @@ line, and everything else is as on the same page with its box at zero."""
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 import pytest
@@ -191,3 +192,39 @@ def test_a_height_on_the_edge_of_two_bands_is_in_the_same_one_wherever_the_box_s
                   10 * k + 9) for k, y in enumerate(corners)]
     ext = Extraction(pages, lines, "\n".join(ln.text for ln in lines))
     assert furniture_of(ext) == _non_margin_furniture(ext, set(range(4))) == set(range(4))
+
+
+def _saved(path: Path, tmp_path: Path, version: object, boxes: list[tuple[int, int]]) -> Path:
+    """A saved extraction as a file of `version`; None: without one, as the first files were."""
+    extract(_write(tmp_path / "a.pdf", _equal_titles(0, len(boxes)), boxes)).save(path)
+    raw = json.loads(path.read_text())
+    raw["version"] = version
+    if version is None:
+        del raw["version"]
+    path.write_text(json.dumps(raw, separators=(",", ":")))
+    return path
+
+
+@pytest.mark.parametrize("version", [9, 4, None])
+def test_an_old_saved_file_with_a_moved_box_loads_as_it_is_with_a_warning(tmp_path, caplog, version):
+    path = _saved(tmp_path / "old.json", tmp_path, version, [(0, 0), (0, 50), (60, -30)])
+    with caplog.at_level(logging.WARNING):
+        ext = Extraction.load(path)
+    (record,) = caplog.records
+    assert record.levelname == "WARNING" and record.name == "section_anything.extract"
+    message = record.getMessage()
+    assert "old.json" in message and f"version {version or 1} has wrong heights" in message and "2 of 3 pages" in message
+    assert "extract the PDF again" in message
+    assert [p.origin_y for p in ext.pages] == [0, 50, -30] and ext.version == (version or 1)  # nothing is repaired
+    if version is not None:
+        ext.save(tmp_path / "again.json")
+        assert (tmp_path / "again.json").read_bytes() == path.read_bytes()
+
+
+@pytest.mark.parametrize(("version", "boxes"), [(10, [(0, 50)]), (9, [(0, 0), (60, 0)]), (11, [(0, 50)]), ("9", [(0, 50)])],
+                         ids=["this version", "boxes at height zero", "a later version", "a version that is no number"])
+def test_no_other_saved_file_gives_a_warning(tmp_path, caplog, version, boxes):
+    path = _saved(tmp_path / "a.json", tmp_path, version, boxes)
+    with caplog.at_level(logging.WARNING):
+        assert Extraction.load(path).version == version
+    assert not caplog.records
