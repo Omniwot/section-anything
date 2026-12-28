@@ -3,6 +3,35 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## 0.1.29 (unreleased)
+
+Small repairs to what 0.1.28 added. The sections found for a document are the same as in 0.1.28, but for the rare repeated
+line named below. Files that `Extraction.save` writes are the same.
+
+### Changed
+
+- **`Extraction.load` warns of an old file with wrong heights.** A file saved by 0.1.27 or earlier holds wrong heights for a
+  page whose box does not start at height zero (see 0.1.28). It loads as before, with those heights, and now logs a warning
+  that says on how many pages and to make the file again from the PDF.
+
+### Fixed
+
+- **A backslash right before a bar in a table's cell is no longer lost when the Markdown is rendered.** The cell `a\|b` of a
+  Docling table was printed `a\\|b`, which a Markdown reader shows as "a|b". Now each backslash right before a bar is
+  written twice, as Markdown asks: `a\\\|b`. A chunk does not end inside such a pair (unless it has room for one character
+  only). Every other backslash, and every other cell, is printed as before. A table with such a cell is a little longer, so
+  chunks can be cut or merged at other places.
+- **A repeated line is not missed on pages whose boxes start at a height with more than two decimals.** Heights are stored to
+  0.01, so on such a page (a box that starts at 13.337, say) a line at the edge of two of the 12 pt bands in which heights
+  are compared could be put in the band next to that of its copies on other pages. Of a million random heights, 7 to 407
+  were, by where the box starts. Such a line now counts in both bands. A line that repeats there can be left out of the
+  text as the running heads are, where 0.1.28 kept it. In a document without such a page nothing changes.
+- **Two slow cases with hand-made Docling JSON.** 200,000 cells in one row and column of a table took 9.4 s with 0.1.28 and
+  take 1.0 s now (0.7 s with 0.1.27); 3,000 cells that all refer to one group of 3,000 items took 3.1 s and take 0.1 s, as
+  with 0.1.27. In a document without pages the second case took 6.5 s (3.2 s with 0.1.27) and takes 0.1 s. Such tables are
+  known from JSON made by hand only. The output is the same.
+- Some sentences of the entries for 0.1.28 and 0.1.27 below, and one of the known limits, are more exact.
+
 ## 0.1.28 (2026-12-26)
 
 A Docling document's tables keep their rows and columns in the text exports. This changes neither PDFs read on their
@@ -27,8 +56,9 @@ the levels and what is made from them.
   Docling's own cells are used; nothing is guessed from the layout. `tree.text`, the sections and their character spans
   do not change. Neither does the output of the LightRAG loader, which builds its own blocks, or of a PDF read with
   Docling's labels as hints (`docling=`), whose lines are the PDF's own.
-- **Some tables stay words, as before:** a table of one row or one column, one with text in more than 50 columns, and
-  one with a cell whose text stands in blocks of its own (a table used for layout). A cell that holds only a picture
+- **Some tables stay words, as before:** a table of one row or one column (one whose second column is empty has two, and is
+  printed as a Markdown table), one with text in more than 50 columns, and one with a cell whose text stands in
+  blocks of its own (a table used for layout). A cell that holds only a picture
   is an empty cell and does not turn its table into words. A table wider than 50 columns is printed without its
   columns that have no text. A table with a cell that has no usable row or column number (JSON edited by hand) is
   given as words, with a line in `tree.warnings`; so are all tables when their bars would take the document over its
@@ -122,8 +152,9 @@ the levels and what is made from them.
   bookmark lands on another line than before.
 - Known gaps, as in 0.1.27: on a page turned by `/Rotate`, a bookmark can still land on the wrong one of several equal
   lines, wherever the box starts; when a page's box is written from another corner than its lower left one
-  (`[612 792 0 0]`), the stored positions are wrong, lines can come in another order and section text can be missing; and
-  when a page's whole text is drawn inside a form whose own box starts far below zero, or far to the left of it, the
+  (`[612 792 0 0]`), the stored positions are wrong, lines can come in another order and section text can be missing (all
+  of it, on the made-up pages tried); and when a page's whole text is drawn inside a form
+  whose own box starts far below zero, or far to the left of it, the
   page comes out empty.
 
 The tables were checked on made-up Docling JSON (the new tests, and random tables by the thousand) and on 1,464 saved
@@ -133,9 +164,11 @@ columns, 2,324 are printed as Markdown tables, with every cell in its row and co
 blocks of its own, 19 have text in fewer than two rows, one has 61 columns in use), 16 stand before the first section,
 in no section's text, as before, and 6 stay out: one document's running head, which Docling stored as a table on three
 pages. In the 140 paged runs, 800 table rows that 0.1.27 leaves out are printed. The sections, `tree.text`, the
-warnings, the possible misses and the references are the same as in 0.1.27 in all 1,464, and so is every text export of
-the 1,289 that have no such table. In the others the Markdown with bodies is 1.01 to 1.06 times as long, by kind of
-document. The tables themselves are 1.3 times as long as their words at the median and at most 6.4 times, 86 of them
+warnings, the possible misses and the references are the same as in 0.1.27 in all 1,464 (with `separate_footnotes=True`,
+compared on 150 of them, one note in one document is found by its marker instead of by its position, `found_by`, and stays
+in its section), and so is every text export of the 1,289 that have no such table. In the others the Markdown with bodies
+is 1.01 to 1.06 times as long, by kind of document. The tables themselves are 1.3 times as long as their words at
+the median and at most 6.4 times, 86 of them
 more than twice: a cell adds two characters, an empty one three, a row two and the rule line six for each column, so
 tables of single digits, or with few cells filled, grow most. With the default settings, 556 chunks of these conversions
 start further down in a table: 301 of them start with its header, and 255 do not, 157 because Docling marks no header
@@ -209,7 +242,7 @@ glyph that the PDF gives no character for. The sections found for a document are
   their number, which shows when thousands of lines follow one another without a break (a long table from Docling). It
   now grows with their number, with two exceptions: thousands of lines of one word that each end in a hyphen, and
   thousands of lines on one page that end in "--". On a laptop, a made-up paragraph of 64,000 lines of about 100
-  characters took 0.03 to 0.06 s in several runs, and 0.08 to 0.15 s with a hyphen at the end of every line; with
+  characters took 0.03 to 0.06 s in several runs, and 0.07 to 0.15 s with a hyphen at the end of every line; with
   0.1.26, 2,000 of these lines took 0.5 to 1.1 s, and 7 to 13 s. The text is the same.
 
 ### Loader packages

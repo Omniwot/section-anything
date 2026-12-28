@@ -22,7 +22,8 @@ more detail in that release's entry of the [changelog](../CHANGELOG.md). None of
   note in `tree.warnings`; sections on the pages after the cut can be missing.
 - **Turned pages and unusual page boxes in a PDF.** On a page turned by `/Rotate`, a bookmark can land on the wrong one
   of several equal lines. When a page's box (`/MediaBox`) is written from another corner than its lower left one
-  (`[612 792 0 0]`), the stored positions are wrong, lines can come in another order and section text can be missing.
+  (`[612 792 0 0]`), the stored positions are wrong, lines can come in another order and section text can be missing (all
+  of it, on the made-up pages tried).
   When a page's whole text is drawn inside a form whose own box starts far below zero, or far to the left of it, the
   page comes out empty.
 
