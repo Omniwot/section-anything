@@ -3,7 +3,7 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## 0.1.29 (unreleased)
+## 0.1.29 (2026-12-28)
 
 Small repairs to what 0.1.28 added. The sections found for a document are the same as in 0.1.28, and so are the files that
 `Extraction.save` writes.
