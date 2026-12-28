@@ -154,7 +154,9 @@ pass on it; until then it may work but is not promised. Dropping a version is na
 ## Saved extractions
 
 `Extraction.save` and `Extraction.load` and the JSON they write may change: the format is versioned by
-`EXTRACTOR_VERSION`, and extractions saved by an older version should be made again. `Extraction.load` ignores keys
+`EXTRACTOR_VERSION`, and extractions saved by an older version should be made again. From 0.1.29, `Extraction.load`
+logs a warning for a file of a version before 10 (0.1.27 or earlier) that has a page whose box does not start at
+height zero, as its heights on that page are wrong. `Extraction.load` ignores keys
 it does not know, at the top of the file and in each page, line and bookmark, so a file written by a later release
 that adds a field still loads (the added field is left out). This holds for readers from the release after 0.1.22
 on; 0.1.22 and older refuse such a file with a `TypeError`. A file written by 0.1.22 loads as before, and saving it
