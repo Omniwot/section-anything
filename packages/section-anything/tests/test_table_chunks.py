@@ -78,6 +78,18 @@ def test_the_header_row_its_rule_line_and_the_first_row_are_not_parted(cap):
         assert all(len(c.text) <= cap for c in chunks)
 
 
+@pytest.mark.parametrize("more", [0, 1, 7])
+def test_the_first_three_lines_are_one_piece_when_they_take_all_the_room_of_a_chunk(more):
+    """115 characters with the line ends: at a limit of just that, the header row and the rule line still wait for the first row,
+    and do not end the chunk before, which has room for the two."""
+    first = "| Station | Town | Reading |\n| --- | --- | --- |\n| Station 1 | Town of the first long bridge | 7 units and a half |"
+    assert len(first) == 115
+    table = [["Station", "Town", "Reading"], ["Station 1", "Town of the first long bridge", "7 units and a half"], *STATIONS[2:]]
+    chunks = section_of(NOON, table).chunks(max_chars=115 + more, min_chars=0)
+    assert [c.text for c in chunks[:2]] == [NOON.strip(), first]
+    assert chunks[2].text.startswith("| Station 2 | Town of 2 | 14 units |\n| Station 3 |")
+
+
 def test_the_header_row_and_the_rule_line_stay_with_the_start_of_a_first_row_over_the_cap():
     rows = [["No", "Remark"], ["1", " ".join(f"word{k}" for k in range(90))], ["2", "none"]]
     header, rule, *_rest = markdown(rows)
@@ -533,6 +545,22 @@ def test_a_reference_that_stands_in_two_cells_is_listed_with_its_chunk(overlap):
     for c in tree.chunks(max_chars=300, expand_references=5, overlap_chars=overlap):
         expected = [path for row, path in (("| Watering | see Section | 3 |", ["3 Watering"]), ("| Digging | see Section 2 |", ["2 Digging"])) if row in c.text]
         assert [r["heading_path"] for r in c.referenced] == expected
+
+
+def test_the_last_word_above_a_table_and_the_number_in_its_first_cell_are_no_reference_of_the_chunk():
+    """Read as one line, "for each section" and the first cell "3" look like one; only cells are read together."""
+    b = Builder()
+    b.heading("1 Where to look", 1)
+    b.para("Ask at the shed when a job is not on the list. " * 6)
+    b.para("The cans that were used last week, for each section")
+    b.table([["3", "12 cans"], ["2", "4 cans"]])
+    b.para("Ask at the shed when a job is not on the list. " * 6)
+    b.heading("2 Digging", 1)
+    b.para("Dig one spade deep and turn the soil over once. Leave it for a week before anything is planted in it.")
+    b.heading("3 Watering", 1)
+    b.para("Water in the evening, two cans for each bed, and more in a dry week. Fill the cans before you leave.")
+    chunks = section_anything.section(b.d).chunks(max_chars=300, expand_references=5)
+    assert [c.referenced for c in chunks if c.text.endswith("for each section\n\n| 3 | 12 cans |\n| --- | --- |\n| 2 | 4 cans |")] == [[]]
 
 
 def test_a_reference_in_two_cells_is_listed_where_its_row_is_only_repeated():

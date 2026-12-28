@@ -142,6 +142,13 @@ def test_a_backslash_right_before_a_bar_is_printed_twice(cell, printed, paged):
     assert last_paragraphs(b) == [f"| Sign | Use |\n| --- | --- |\n| {printed} | either |"]
 
 
+@BOTH
+def test_cells_that_start_in_one_place_are_joined_by_a_space_and_none_is_lost(paged):
+    """Docling writes one cell for each place; JSON edited by hand may hold more."""
+    b, ref = one_table([["Jars", "Lids"], ["12 red", "15 red"]], paged)
+    for text, row, column in (("7 blue", 1, 0), ("", 1, 1), ("2 green", 1, 1), ("9 grey", 1, 1), ("full", 0, 0)):
+        cells_of(b, ref).append({"text": text, "start_row_offset_idx": row, "start_col_offset_idx": column})
+    assert last_paragraphs(b) == ["| Jars full | Lids |\n| --- | --- |\n| 12 red 7 blue | 15 red 2 green 9 grey |"]
 
 
 @BOTH
@@ -296,6 +303,25 @@ def test_a_table_with_text_in_more_than_50_columns_stays_words(paged):
         text = last_paragraphs(one_table(rows, paged)[0])[0]
         assert (text == " ".join(" ".join(row) for row in rows)) == (width == 51)
         assert text.startswith("| r0c0 | r0c1 |") == (width == 50)
+
+
+@BOTH
+def test_a_table_wider_than_50_columns_with_text_in_one_of_them_stays_words(paged):
+    b, ref = one_table([["Jars"], ["12 red"], ["15 red"]], paged)
+    for c in cells_of(b, ref):
+        c["end_col_offset_idx"] = 51
+    assert last_paragraphs(b) == ["Jars 12 red 15 red"]
+
+
+@BOTH
+def test_a_table_of_exactly_50_columns_keeps_one_that_has_no_text(paged):
+    b, ref = one_table([["Jars", "Lids"], ["12 red", "15 red"]], paged)
+    cells_of(b, ref)[3]["start_col_offset_idx"] = 49
+    for reach, columns in ((50, 50), (51, 3)):  # at 51, only the columns with text are left
+        cells_of(b, ref)[3]["end_col_offset_idx"] = reach
+        empty = columns - 3
+        assert last_paragraphs(b) == ["| Jars | Lids |" + "  |" * empty + "  |\n|" + " --- |" * columns
+                                      + "\n| 12 red |  |" + "  |" * empty + " 15 red |"]
 
 
 @BOTH
@@ -729,6 +755,22 @@ def test_a_page_head_set_as_a_table_on_two_pages_only_is_not_known_as_one():
     """Three pages are the least for a running head of any kind, as before."""
     text = with_a_table_on_every_page(lambda page: [["Bakery handbook", "Copy 4"], ["Kitchen", f"Page {page} of 2"]], 0.03, 0.09, 2)
     assert text.count("| Bakery handbook | Copy 4 |\n| --- | --- |\n| Kitchen | Page ") == 2
+
+
+def test_a_foot_table_that_the_line_rules_leave_out_only_in_part_is_printed_whole():
+    """On three of twenty pages, near the foot: the row of numbers alone is left out as a page number would be, the row of words
+    is not. So the table is data, although its words come back."""
+    b = Paged(20)
+    for n, name in enumerate("abcdefghijklmnopqrst", 1):
+        b.on(n, 0.20, 0.30)
+        if n == 1:
+            b.heading("Yard", 1)
+        b.para(f"The bread of day {name * 3} is mixed in the morning and left to rise until the bowl is full.")
+        if n in (2, 9, 15):
+            b.on(n, 0.85, 0.91)
+            b.table([["Opens", "Closes"], ["9", "17"]])
+    text = section_anything.section(b.d).to_markdown(body=True)
+    assert text.count("\n\n| Opens | Closes |\n| --- | --- |\n| 9 | 17 |\n") == 3
 
 
 def test_a_small_table_with_the_same_words_in_the_margin_of_every_page_is_taken_for_a_running_head():
