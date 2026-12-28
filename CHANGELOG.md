@@ -14,18 +14,20 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   exports and the loaders when it stands further than 18% of the page's height from the top and the bottom edge, or
   when two or more other lines of figures stand beside it.
 - **More than tables comes back:** line numbers of code listings, figures of charts, parts of formulas, footnote marks
-  on a line of their own, page numbers in contents lists, and numbers of lists and exercises.
+  on a line of their own, page numbers in contents lists, and numbers of lists and exercises (not those that count in a
+  document read as one with line numbers in its margin, see below).
 - **What stays out, as in 0.1.28:**
   - page numbers near the edges, and numbers that go up by one with the pages at one place on three pages in a row or
-    more, wherever they stand;
+    more, wherever they stand. Some of these are cells of a table;
   - lines of figures in the outer 6% of the page, unless they are larger than the body text, and in the outer 18% those
     of a table row with only one or two of them;
   - lines that are no figures: a row's name or a header word that repeats from page to page, "..", a bar;
   - lines that a tagged PDF marks as running heads or page numbers;
   - the figures of a page set sideways, when the page has 50 lines or more and more than 80% of them are one character
     long;
-  - line numbers in the margin, when enough pages show a regular column of them. The
-    [known limits](docs/LIMITS.md#what-is-read) say when this fails.
+  - line numbers in the margin, when enough pages show a regular column of them. In such a document, a column of a
+    table or a list that counts in the same way stays out too. The [known limits](docs/LIMITS.md#what-is-read) say
+    how a document is read as such a one, and when line numbers are missed.
 - **The sections do not change:** their titles, numbers, levels, starts and ends, the lines and boxes of their headings,
   `tree.text`, the possible misses and saved files are as in 0.1.28. A Docling document passed as the input does not
   change either.
@@ -40,6 +42,13 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   were figures of a table or a formula. In 13 public PDFs with line numbers in the margin, from which the rule for them
   was made, none of the 8,679 margin numbers that 0.1.28 leaves out comes back, and 12 numbers of tables stay out with
   them.
+
+### Loader packages
+
+- `lightrag-section-anything` builds its blocks from this section text, so they have the figures too. It now takes a
+  heading's printed lines as with 0.1.28 of the library. Its release 0.1.3 does not: with this version of the library, a
+  figure between the lines of a wrapped heading can change which lines count as the heading. In the 242 development
+  PDFs, that is so in 11 of 61,673 blocks, and 7 lines of text are missing from them.
 
 ## 0.1.28 (2026-12-26)
 

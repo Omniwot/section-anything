@@ -26,23 +26,29 @@ more detail in that release's entry of the [changelog](../CHANGELOG.md). None of
   - Still left out of the text (`tree.text` has them): in the outer 18% of the page, the figures of a table row that has
     only one or two such lines; in the outer 6%, all figures of body size or smaller; a row's name or a table's header
     word that repeats at the same height from page to page, and a row read as one line of words and figures that repeats
-    in the same way; dots or bars alone (".." for an empty cell); a cell that goes up by one with the pages at one place
-    on three pages in a row; and the figures of a page of 50 lines or more of which over 80% are one character long, as
-    the reader gives text set sideways.
+    in the same way; dots or bars alone (".." for an empty cell); a number that goes up by one with the pages at one
+    place on three pages in a row, which loses cells of tables too (at least 63 of the 88 lines it takes in 242
+    development PDFs); and the figures of a page of 50 lines or more of which over 80% are one character long, as the
+    reader gives text set sideways.
   - In the text although they are no table: line numbers of code listings, figures of charts, parts of formulas, footnote
     marks on a line of their own, page numbers in contents lists; a page number further in than 18% that does not stand
     at one place on three pages in a row (left and right in turn on facing pages, say); between 6% and 18% from the edge,
     the parts of a running foot that holds three or more figures side by side and no letters (a date, a page number and a
     version, say), but for a number that goes up with the pages; and loose digits of text set sideways on a page with
     fewer lines than 50, or with a fifth or more of its lines longer than one character.
-  - Line numbers in the margin of a draft stay out when on at least three pages, and on 30% of the pages, ten or more
-    stand in one column at one place and go up by one, or five or more go up by five, with no other text on their side
-    of the page. Then all numbers of such a column stay out, also on pages with few of them or with gaps. They stay in
-    the text, often in the middle of a sentence, in a draft with line numbers on fewer than three pages or on under 30%
-    of its pages; where gaps, or numbers that the reader joins to their text line, leave no run of ten on enough pages;
-    and where they stand between two columns of text. A number joined to its text line, or given right before the words
-    of its line, was in the text before and still is. Numbers of a table that stand at the place of the line numbers
-    are left out with them.
+  - A document is read as one with line numbers in its margin when on at least three pages, and on 30% of the pages, ten
+    or more numbers stand in one column at one place and go up by one, or five or more go up by five, with no other text
+    on their side of the page. Then two kinds of numbers stay out on every page: each such run, wherever it stands; and,
+    at the place of any such run, the longest series of numbers that go up down the page, also when it is short or has
+    gaps, of those with no other text further out in their row.
+  - So line numbers are still in the text, often in the middle of a sentence: in a draft with line numbers on fewer than
+    three pages or on under 30% of its pages; where gaps, or numbers that the reader joins to their text line, leave no
+    such run on enough pages; where they stand between two columns of text; and, when the numbering starts again inside a
+    page, those of a run of fewer than ten beside a longer series. A number joined to its text line, or given right
+    before the words of its line, was in the text before and still is.
+  - And in such a document some numbers are lost that are no line numbers: a column of a table, or the numbers of a list,
+    that counts in the same way, also at a place of its own; and the numbers of a table that stand at the place of the
+    line numbers and fit the series.
 - **At most 5,000 bookmarks** are read from one PDF. A longer outline is cut there, with a logged warning and a
   note in `tree.warnings`; sections on the pages after the cut can be missing.
 - **Turned pages and unusual page boxes in a PDF.** On a page turned by `/Rotate`, a bookmark can land on the wrong one
