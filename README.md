@@ -172,8 +172,10 @@ version), the outline check improved `free` by +5.7 (95% CI +0.4 to +12.2; 43.1 
 
 **Where others win:** on the 1,124 held-out READoc READMEs our `quick` and `standard` are only about
 level with Docling (76.3 against 75.2; +1.1, 95% CI −0.0 to +2.2), five points below our own `free`
-there. On the 905 held-out papers Docling scored higher than `quick` on 79 papers and lower on 774 (by
-more than 0.5 points). On the 161 of those papers whose PDFs have no bookmarks, `free` is weaker than
+there. On the 905 held-out papers Docling 2.140 (heading hierarchy on; measured October 2026) scored
+higher than `quick` (release 0.1.11) on 79 papers and lower on 774 (heading-tree TEDS, by more than 0.5
+points); Docling 2.158.0 was not compared paper by paper with `quick`. On the 161 of
+those papers whose PDFs have no bookmarks, `free` is weaker than
 Docling 2.158.0 with its heading hierarchy option on: 48.7 against 56.0 (heading-tree TEDS; paired
 difference −7.4, 95% CI −10.5 to −4.2, from the saved per-paper scores of the two runs: release 0.1.11 of
 13 November 2026 and Docling of 13 to 19 December 2026; Docling 2.140 in October: 51.1; `quick` 68.2,
