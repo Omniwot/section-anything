@@ -466,10 +466,14 @@ def heading_lines(seg: list[Any], head: str) -> int:
     return 1
 
 
-def section_parts(ext: Any, sections: list[dict], furniture: set[int] | None = None) -> list[tuple[list[Any], list[Paragraph]]]:
+def section_parts(ext: Any, sections: list[dict], furniture: set[int] | None = None,
+                  figures: set[int] | None = None) -> list[tuple[list[Any], list[Paragraph]]]:
     """Per section: the lines that print its heading (none for front matter; for a run-in heading,
     the line it starts) and its body paragraphs (heading lines and running headers/footers
-    removed). Sections must be the resolved dicts (with `first_line`), in document order."""
+    removed). Sections must be the resolved dicts (with `first_line`), in document order.
+    `figures`: lines of the text that the sections were found without (`structure.returned_figures`). None of
+    them is a heading line: the heading is found among the other lines, and one that stands before its last line
+    is in the body."""
     from section_anything.docling_input import has_pages
 
     furniture = furniture or set()
@@ -489,8 +493,10 @@ def section_parts(ext: Any, sections: list[dict], furniture: set[int] | None = N
         if "front_matter" in (sec.get("flags") or []):
             out.append(([], reflow_paragraphs(seg, **on)))
             continue
-        skip = heading_lines(seg, heading_text(sec))
-        out.append((seg[:max(skip, 1)], reflow_paragraphs(seg[skip:], **on)))
+        named = [ln for ln in seg if ln.i not in figures] if figures else seg
+        skip = heading_lines(named, heading_text(sec))
+        head = {ln.i for ln in named[:skip]}
+        out.append((named[:max(skip, 1)], reflow_paragraphs([ln for ln in seg if ln.i not in head], **on)))
     return out
 
 

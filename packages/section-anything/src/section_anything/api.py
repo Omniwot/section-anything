@@ -331,7 +331,9 @@ class SectionTree:
         the exports' boxes). The one place where the lines of the section text are chosen."""
         if self.extraction is None or not self.resolved:
             return []
-        return section_parts(self.extraction, self.resolved, self._text_furniture())
+        from section_anything.structure import returned_figures
+
+        return section_parts(self.extraction, self.resolved, self._text_furniture(), returned_figures(self.extraction))
 
     def _heading_boxes(self) -> list[HeadingBox | None]:
         """Each heading's printed box from the extraction; all None for a tree built by hand or a

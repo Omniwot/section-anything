@@ -517,8 +517,8 @@ def _furniture_parts(ext: Extraction, whole_boxes: bool = False) -> tuple[set[in
     puts outside the body layer.
 
     Returns the furniture; as a part of it, the lines that only the band test puts there: no other
-    rule here, no running head of `_zone_heads`, no Docling label and no artifact mark; and the lines of
-    those three, which are furniture by more than their place, their shape or a repeat
+    rule here, no running head of `_zone_heads`, no Docling label and no artifact mark; and the lines that
+    the band test or one of those three takes, whatever other rule does too
     (`text_furniture_of` reads the last two again)."""
     hints = ext._derived.get("docling")  # Docling's page headers and footers (docling_input)
     if hints is not None and hints.no_pages:
@@ -543,6 +543,7 @@ def _furniture_parts(ext: Extraction, whole_boxes: bool = False) -> tuple[set[in
     body = ext.body_size()
     out = set()
     band_only = set()  # lines that only the band test puts here
+    banded = set()  # all lines that the band test takes
     for ln, (masked, stripped, band) in zip(ext.lines, keys, strict=True):
         oy, h = heights[ln.page]
         # Running headers whose wording changes per section ("10.1 • Cell
@@ -550,9 +551,11 @@ def _furniture_parts(ext: Extraction, whole_boxes: bool = False) -> tuple[set[in
         in_margin = _in_edge_band(ln, oy, h, whole=False)
         if whole_boxes and ln.i not in headings:
             in_margin = _in_edge_band(ln, oy, h, whole=True) or (in_margin and bool(ROMAN_FOLIO.fullmatch(ln.text)))
+        if in_margin and ln.size <= body:
+            banded.add(ln.i)
         if (masked, band) in repeated or (stripped, band) in in_a_row or _PAGE_NUMBER_ONLY.fullmatch(masked):
             out.add(ln.i)
-        elif in_margin and ln.size <= body:
+        elif ln.i in banded:
             out.add(ln.i)
             band_only.add(ln.i)
     zone = _zone_heads(ext, body, heights)
@@ -563,7 +566,7 @@ def _furniture_parts(ext: Extraction, whole_boxes: bool = False) -> tuple[set[in
     out = out | hints.furniture if hints is not None else out
     marked = _marked_furniture(ext, out)
     known = zone | marked | (hints.furniture if hints is not None else set())
-    return out | marked, (band_only & out) - known, known
+    return out | marked, (band_only & out) - known, known | banded
 
 
 def _parts_of(ext: Extraction) -> tuple[set[int], set[int], set[int]]:
@@ -1201,7 +1204,7 @@ def _edge_body_lines(ext: Extraction) -> set[int]:
 # another size or a little higher than their row.
 PAGE_NUMBER_DEPTH = 0.18
 BESIDE_SHARE, BESIDE_MIN = 0.35, 2.0  # of the line's own height; points
-BESIDE_FIGURES, BESIDE_OTHERS = 2, 3  # lines of figures beside a line of figures; beside any other line
+BESIDE_FIGURES = 2
 # A page set sideways without /Rotate is read one character a line, so its figures are loose digits.
 TURNED_LINES, TURNED_SHARE = 50, 0.8
 # Line numbers in the margin of a draft: how many in a column when they go up by one, and when they go up by five, and
@@ -1209,7 +1212,12 @@ TURNED_LINES, TURNED_SHARE = 50, 0.8
 LINE_NUMBERS = {1: 10, 5: 5}
 LINE_NUMBER_PAGES, LINE_NUMBER_SHARE = 3, 0.3
 LINE_NUMBER_DIGITS = 5
+COLUMN_WIDTH, PLACE_WIDTH = 6.0, 12.0  # points: one column on a page; one place from page to page
+COUNTED_PAGES = 3  # pages in a row on which a number goes up by one, and is the page's own
 _DASHES = re.compile(r"\s*[-–—]{1,3}\s*")
+_COUNTER = re.compile(r"(?:[-–—]\s*(\d{1,5})\s*[-–—]|(\d{1,5})(?:\s*/\s*\d+)?)")  # "12", "- 12 -", "12 / 340"
+
+Place = tuple[bool, str, int]  # a column of line numbers: in the left margin, the flush edge, the window it stands in
 
 
 def _is_figures(text: str) -> bool:
@@ -1245,50 +1253,169 @@ def _counting_runs(column: list[tuple[int, Line]]) -> list[list[Line]]:
     return runs
 
 
+def _margin_side(run: list[Line], by_middle: list[Line], middles: list[float]) -> bool | None:
+    """Whether a run of numbers stands in the left margin (True) or the right one (False): the page's other lines in the
+    run's height all lie on the other side of it. None when some lie on each side, or there are none.
+    `by_middle`: the page's lines in the order of `middles`, their middle heights."""
+    ids = {ln.i for ln in run}
+    after, before = min(ln.x1 for ln in run) - 1, max(ln.x0 for ln in run) + 1
+    left = right = True
+    found = False
+    for k in range(bisect.bisect_left(middles, run[-1].y0), bisect.bisect_right(middles, run[0].y1)):
+        ln = by_middle[k]
+        if ln.i in ids:
+            continue
+        found = True
+        left, right = left and ln.x0 >= after, right and ln.x1 <= before
+        if not (left or right):
+            return None
+    return left if found else None
+
+
+def _outermost(numbers: list[tuple[int, Line]], on_page: list[Line], left: bool) -> set[int]:
+    """The lines of `numbers` with nothing further out in their own row: no line whose box holds the number's middle
+    height lies wholly to the left of it (in the left margin), or to the right of it (in the right one)."""
+    by_foot = sorted(on_page, key=lambda ln: ln.y0)
+    feet = [ln.y0 for ln in by_foot]
+    tallest = max(ln.y1 - ln.y0 for ln in by_foot)
+    out = set()
+    for _n, ln in numbers:
+        middle = (ln.y0 + ln.y1) / 2
+        row = (by_foot[k] for k in range(bisect.bisect_left(feet, middle - tallest - 0.01), bisect.bisect_right(feet, middle)))
+        if not any(o.i != ln.i and o.y1 >= middle and (o.x1 <= ln.x0 if left else o.x0 >= ln.x1) for o in row):
+            out.add(ln.i)
+    return out
+
+
+def _going_up(column: list[tuple[int, Line]]) -> list[int]:
+    """The longest series of a column's numbers, from the top, in which each is larger than the one before, as line
+    indexes. Of two series of one length, the one whose last number stands higher, and so on back to the first."""
+    ends: list[list[tuple[int, int]]] = []  # per length: (minus the number, its place in the column); the numbers go down
+    lasts: list[int] = []  # per length: the smallest number that ends such a series
+    for at, (number, _ln) in enumerate(column):
+        k = bisect.bisect_left(lasts, number)
+        if k == len(lasts):
+            ends.append([])
+            lasts.append(number)
+        lasts[k] = number
+        ends[k].append((-number, at))
+    out: list[int] = []
+    below: float = math.inf
+    for same in reversed(ends):
+        number, at = same[0] if below == math.inf else same[bisect.bisect_right(same, (-below, math.inf))]
+        out.append(column[at][1].i)
+        below = -number
+    return out
+
+
 def _margin_line_numbers(ext: Extraction, on_page: dict[int, list[Line]]) -> set[int]:
-    """The line numbers in a document's margin: whole numbers in one column, flush left or right, that go up line by
-    line (`LINE_NUMBERS`), with no other text on their side of the page in those rows, at one place on three pages or
-    more and on three in ten of the document's pages. A column of a table that is numbered in this way on that many
-    pages is read as line numbers too."""
-    pages: dict[tuple[bool, str, int], set[int]] = {}  # (left margin, the flush edge, its window) -> pages
-    held: dict[tuple[bool, str, int], set[int]] = {}
-    for n, on in on_page.items():
+    """The line numbers in a document's margin.
+
+    A full run is a column of whole numbers, flush left or right, that go up line by line (`LINE_NUMBERS`), with no
+    other text on their side of the page in those rows. A document has line numbers when full runs stand at one place
+    on `LINE_NUMBER_PAGES` pages or more and on `LINE_NUMBER_SHARE` of its pages. Then every place with a full run on
+    any page counts (numbers can change their margin), and on every page all numbers at such a place that go up down
+    the page are line numbers, however few and with gaps, when nothing stands further out in their rows. A column of a
+    table that is numbered in the same way at such a place is read as line numbers too."""
+    places: dict[Place, set[int]] = {}  # with a full run -> its pages
+    numbers: dict[int, list[tuple[int, Line]]] = {}
+    finite: dict[int, list[Line]] = {}
+    for n, lines in on_page.items():
+        on = [ln for ln in lines if math.isfinite(ln.x0 + ln.x1 + ln.y0 + ln.y1)]
         whole = [(int(t), ln) for ln in on if len(t := ln.text.strip()) <= LINE_NUMBER_DIGITS and t.isdecimal()]
-        if len(whole) < min(LINE_NUMBERS.values()):
+        if not whole:
             continue
         whole.sort(key=lambda x: -x[1].y0)
-        for side in ("x0", "x1"):
+        numbers[n], finite[n] = whole, on
+        if len(whole) < min(LINE_NUMBERS.values()):
+            continue
+        by_middle = sorted(on, key=lambda ln: ln.y0 + ln.y1)
+        middles = [(ln.y0 + ln.y1) / 2 for ln in by_middle]
+        for edge in ("x0", "x1"):
             columns: dict[int, list[tuple[int, Line]]] = {}
             for number, ln in whole:
-                for w in _windows(getattr(ln, side), 6.0):
+                for w in _windows(getattr(ln, edge), COLUMN_WIDTH):
                     columns.setdefault(w, []).append((number, ln))
             for run in (r for column in columns.values() for r in _counting_runs(column)):
-                ids = {ln.i for ln in run}
-                rows = [ln for ln in on if run[-1].y0 <= (ln.y0 + ln.y1) / 2 <= run[0].y1 and ln.i not in ids]
-                after, before = min(ln.x1 for ln in run) - 1, max(ln.x0 for ln in run) + 1
-                left = all(ln.x0 >= after for ln in rows)
-                if rows and (left or all(ln.x1 <= before for ln in rows)):
-                    for w in _windows(getattr(run[0], side), 12.0):
-                        pages.setdefault((left, side, w), set()).add(n)
-                        held.setdefault((left, side, w), set()).update(ids)
+                left = _margin_side(run, by_middle, middles)
+                if left is not None:
+                    for w in _windows(getattr(run[0], edge), PLACE_WIDTH):
+                        places.setdefault((left, edge, w), set()).add(n)
     least = max(LINE_NUMBER_PAGES, LINE_NUMBER_SHARE * len(ext.pages))
-    return {i for place, ns in pages.items() if len(ns) >= least for i in held[place]}
+    if not any(len(ns) >= least for ns in places.values()):
+        return set()
+    out: set[int] = set()
+    for n, whole in numbers.items():
+        outer = {left: _outermost(whole, finite[n], left) for left in {left for left, _edge, _w in places}}
+        at: dict[Place, list[tuple[int, Line]]] = {}
+        for number, ln in whole:
+            for left, ids in outer.items():
+                if ln.i in ids:
+                    for edge in ("x0", "x1"):
+                        for w in _windows(getattr(ln, edge), PLACE_WIDTH):
+                            at.setdefault((left, edge, w), []).append((number, ln))
+        for place, column in at.items():
+            if place in places:
+                out.update(_going_up(column))
+    return out
+
+
+def _counting_with_pages(ext: Extraction) -> set[int]:
+    """The numbers that count with the pages: alone on their line, between dashes or before "/ n" (`_COUNTER`), one more
+    on each next page, on `COUNTED_PAGES` pages in a row or more at one place. One place: the foot of the box at one
+    height over the page's foot, and its left edge, its middle or its right edge at one distance from the left, each
+    within a window of `PLACE_WIDTH` points."""
+    feet = {p.n: p.origin_y for p in ext.pages}
+    found: dict[int, list[Line]] = {}  # number minus page -> lines
+    for ln in ext.lines:
+        t = ln.text.strip()
+        if t and not t[0].isalpha() and (m := _COUNTER.fullmatch(t)) and math.isfinite(ln.x0 + ln.x1 + ln.y0):
+            found.setdefault(int(m[1] or m[2]) - ln.page, []).append(ln)
+    out: set[int] = set()
+    for lines in found.values():
+        if len(lines) < COUNTED_PAGES:
+            continue
+        near = _in_series({ln.page for ln in lines})  # most numbers have no next one anywhere: cheap to leave out first
+        at: dict[tuple[int, int, int], list[Line]] = {}
+        for ln in lines:
+            if ln.page in near:
+                for w in _windows(ln.y0 - feet[ln.page], PLACE_WIDTH):
+                    for edge, x in enumerate((ln.x0, (ln.x0 + ln.x1) / 2, ln.x1)):
+                        for v in _windows(x, PLACE_WIDTH):
+                            at.setdefault((w, edge, v), []).append(ln)
+        for same in at.values():
+            if len(same) >= COUNTED_PAGES:
+                pages = _in_series({ln.page for ln in same})
+                out.update(ln.i for ln in same if ln.page in pages)
+    return out
+
+
+def _in_series(pages: set[int]) -> set[int]:
+    """The pages that stand in a series of `COUNTED_PAGES` pages in a row or more."""
+    out: set[int] = set()
+    for p in pages:
+        if p - 1 not in pages:
+            q = p
+            while q + 1 in pages:
+                q += 1
+            if q - p + 1 >= COUNTED_PAGES:
+                out.update(range(p, q + 1))
+    return out
 
 
 def _figure_lines(ext: Extraction) -> set[int]:
-    """The lines of figures, and the other lines of rows of figures, that look like page numbers or repeat from page to
-    page and yet belong to the page's text: most are rows of tables.
+    """The lines of figures that look like page numbers or repeat from page to page and yet belong to the page's text:
+    most are cells of tables.
 
     A line of figures (`_is_figures`) comes back when it stands further than `PAGE_NUMBER_DEPTH` of the page's height
     from its top and its foot, or when `BESIDE_FIGURES` other lines of figures stand beside it: their middles within
-    `BESIDE_SHARE` of its height of its own, and within `BESIDE_MIN` points at the least. Any other line (a row's name,
-    "..") comes back beside `BESIDE_OTHERS` lines of figures.
+    `BESIDE_SHARE` of its height of its own, and within `BESIDE_MIN` points at the least.
 
-    What is furniture by more than its place, its shape or a repeat never comes back (the third part of
-    `_furniture_parts`), nor does a line of a page set sideways (`_is_turned`) or a line number in the margin
-    (`_margin_line_numbers`)."""
-    furniture, _band_only, known = _parts_of(ext)
-    left_out = furniture - known
+    What the band test takes, and what is furniture by more than its place, its shape or a repeat, never comes back
+    (the third part of `_furniture_parts`), nor does a line of a page set sideways (`_is_turned`), a line number in the
+    margin (`_margin_line_numbers`) or a number that counts with the pages (`_counting_with_pages`)."""
+    furniture, _band_only, settled = _parts_of(ext)
+    left_out = {i for i in furniture - settled if _is_figures(ext.lines[i].text)}
     if not left_out:
         return set()
     heights = {p.n: (p.origin_y, p.height) for p in ext.pages}
@@ -1300,19 +1427,29 @@ def _figure_lines(ext: Extraction) -> set[int]:
         out = [ln for ln in on if ln.i in left_out]
         if not out or _is_turned(on):
             continue
-        figures = {ln.i: (ln.y0 + ln.y1) / 2 for ln in on if _is_figures(ln.text)}
-        middles = sorted(figures.values())
+        middles = sorted(m for ln in on if _is_figures(ln.text) and math.isfinite(m := (ln.y0 + ln.y1) / 2))
         oy, h = heights[n]
         for ln in out:
-            is_figures = ln.i in figures
-            if is_figures and min(oy + h - ln.y1, ln.y0 - oy) > PAGE_NUMBER_DEPTH * h:
-                back.add(ln.i)
-                continue
             middle, reach = (ln.y0 + ln.y1) / 2, max(BESIDE_MIN, BESIDE_SHARE * (ln.y1 - ln.y0))
-            beside = bisect.bisect_right(middles, middle + reach) - bisect.bisect_left(middles, middle - reach)
-            if beside - is_figures >= (BESIDE_FIGURES if is_figures else BESIDE_OTHERS):
+            if not math.isfinite(middle):
+                continue
+            beside = bisect.bisect_right(middles, middle + reach) - bisect.bisect_left(middles, middle - reach) - 1
+            if min(oy + h - ln.y1, ln.y0 - oy) > PAGE_NUMBER_DEPTH * h or beside >= BESIDE_FIGURES:
                 back.add(ln.i)
-    return back - _margin_line_numbers(ext, on_page) if back else back
+    if back:
+        back -= _margin_line_numbers(ext, on_page)
+    if back:
+        back -= _counting_with_pages(ext)
+    return back
+
+
+def returned_figures(ext: Extraction) -> set[int]:
+    """The lines that the text has only because of `_figure_lines`: the sections are found without them, and none of
+    them is one of a heading's printed lines (`export.section_parts`). None for a Docling document's own lines."""
+    hints = ext._derived.get("docling")
+    if hints is not None and hints.lines_from_docling:
+        return set()
+    return _cached("returned_figures", ext, _figure_lines)
 
 
 def text_furniture_of(ext: Extraction) -> set[int]:
@@ -1321,7 +1458,7 @@ def text_furniture_of(ext: Extraction) -> set[int]:
     the body column that reach into the page's top or bottom band (`_edge_body_lines`): they come back in the text of
     the section they fall in and change no heading, level or page range, since the sections are still found without
     them. So do the lines of figures inside the page and the rows of figures near its edge (`_figure_lines`), most of
-    them rows of tables, which the page-number test and the repeat tests take for page numbers and running heads.
+    them cells of tables, which the page-number test and the repeat tests take for page numbers and running heads.
     Running heads, footers and page numbers stay out.
 
     When the lines are a Docling document's, each line is a whole box: a paragraph, a list item, or a table row that
@@ -1342,7 +1479,7 @@ def text_furniture_of(ext: Extraction) -> set[int]:
     its table, not a page number or a running head."""
     hints = ext._derived.get("docling")
     if hints is None or not hints.lines_from_docling:
-        return _cached("text_furniture", ext, lambda e: furniture_of(e) - _edge_body_lines(e) - _figure_lines(e))
+        return _cached("text_furniture", ext, lambda e: furniture_of(e) - _edge_body_lines(e) - returned_figures(e))
     return _cached("docling_text", ext, lambda e: _docling_text(e, hints))[0]
 
 

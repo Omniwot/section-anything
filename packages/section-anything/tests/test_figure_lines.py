@@ -7,12 +7,15 @@ number, wherever it stands; most such lines are cells of tables. `text_furniture
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 import section_anything
 from section_anything.docling_input import DoclingHints
 from section_anything.extract import Extraction, Line, Page
-from section_anything.structure import _is_figures, furniture_of, text_furniture_of
+from section_anything.export import section_parts
+from section_anything.structure import _furniture_parts, _is_figures, furniture_of, returned_figures, text_furniture_of
 
 W, H = 700.0, 1000.0  # so that a thousandth of the page's height is one point
 WORDS = "alder birch cedar elm fir hazel larch maple oak pine rowan willow".split()
@@ -44,7 +47,7 @@ def _back(ext: Extraction) -> list[str]:
 
 # -- What a line of figures is ----------------------------------------------------------------------
 
-@pytest.mark.parametrize("text", ["7", "1,200", "12.5%", "(3)", "2024 2025", "- 4 -", "–", "—", "---", " - ", "4²", "$ 9"])
+@pytest.mark.parametrize("text", ["7", "1,200", "12.5%", "(3)", "2024 2025", "- 4 -", "–", "—", "---", " - ", "4²", "²", "$ 9"])
 def test_lines_of_figures(text):
     assert _is_figures(text)
 
@@ -80,32 +83,33 @@ def test_repeated_figures_come_back_too():
 
 # -- Beside other figures ----------------------------------------------------------------------------
 
-@pytest.mark.parametrize("y", [150.0, 30.0, 850.0, 965.0])  # in the outer 18% and in the outer 6%, foot and top
+@pytest.mark.parametrize("y", [150.0, 61.0, 850.0, 929.0])  # in the outer 18%, foot and top
 def test_near_the_edge_two_lines_of_figures_beside_a_third_bring_it_back(y):
     ext = _doc([[(300.0, y, "11"), (400.0, y, "12")], [(300.0, y, "21"), (400.0, y, "22"), (500.0, y, "23")]])
     assert _back(ext) == ["21", "22", "23"]
 
 
-def test_figures_that_only_the_outer_six_in_a_hundred_leaves_out_need_two_beside_them():
-    """"3,5" has not the shape of a page number: only its place near the edge leaves it out, up to 6% of the height."""
-    ext = _doc([[(300.0, 59.9, "3,5"), (400.0, 59.9, "4,5")], [(300.0, 59.9, "5,5"), (400.0, 59.9, "6,5"), (500.0, 59.9, "7,5")],
-                [(300.0, 929.9, "8,5"), (400.0, 929.9, "9,5"), (300.0, 60.1, "97% ")]])
-    assert [ln.text for ln in ext.lines if ln.i in furniture_of(ext)] == ["3,5", "4,5", "5,5", "6,5", "7,5"]
-    assert _back(ext) == ["5,5", "6,5", "7,5"]
+@pytest.mark.parametrize("y, back", [(59.9, False), (60.1, True), (929.9, True), (930.1, False)])
+def test_a_row_of_figures_in_the_outer_six_in_a_hundred_stays_out(y, back):
+    """Boxes are 10 points tall: a foot at 930.1 puts the box's top in the upper 6%."""
+    ext = _doc([[(300.0, y, "21"), (400.0, y, "22"), (500.0, y, "23")]])
+    assert _back(ext) == (["21", "22", "23"] if back else [])
+
+
+def test_figures_larger_than_the_body_text_are_not_judged_by_the_outer_six_in_a_hundred():
+    ext = _doc([[(300.0, 30.0, "21"), (400.0, 30.0, "22"), (500.0, 30.0, "23")]])
+    for ln in ext.lines:
+        ln.size = 14.0 if ln.y0 == 30.0 else 10.0
+    assert _back(ext) == ["21", "22", "23"]
 
 
 @pytest.mark.parametrize("y", [150.0, 30.0, 400.0, 965.0])
-def test_any_other_line_needs_three_lines_of_figures_beside_it(y):
-    ext = _doc([[(120.0, y, ".."), (300.0, y, "1,1"), (400.0, y, "1,2")],
-                [(120.0, y, "|"), (300.0, y, "2,1"), (400.0, y, "2,2"), (500.0, y, "2,3")]])
-    assert "|" in _back(ext) and ".." not in _back(ext)
-
-
-def test_the_name_of_a_row_comes_back_with_its_row():
-    rows = [(120.0, 700.0, "Beds"), (300.0, 700.0, "4"), (400.0, 700.0, "5"), (500.0, 700.0, "6"), (120.0, 720.0, "Rows")]
-    ext = _doc([rows] * 3)
-    assert {ln.text for ln in ext.lines if ln.i in furniture_of(ext)} == {"Beds", "Rows", "4", "5", "6"}
-    assert _back(ext) == ["Beds", "4", "5", "6"] * 3  # "Rows" repeats and stands beside nothing
+def test_only_figures_come_back_beside_figures(y):
+    """Not a row's name, not "..", not a bar, however many figures stand beside them."""
+    row = [(120.0, y, "Beds"), (180.0, y, ".."), (220.0, y, "|")] + [(260.0 + 60 * k, y, f"{k},5") for k in range(5)]
+    ext = _doc([row] * 3)
+    assert {ln.text for ln in ext.lines if ln.i in furniture_of(ext)} >= {"Beds", "..", "|", "0,5"}
+    assert _back(ext) == ([] if y in (30.0, 965.0) else [f"{k},5" for k in range(5)] * 3)
 
 
 def test_beside_counts_lines_of_figures_that_were_never_left_out():
@@ -138,6 +142,23 @@ def test_a_running_head_known_by_its_words_stays_out_beside_figures():
     assert _back(ext) == ["1.1", "1.2", "1.3"] * 3
 
 
+def test_the_parts_of_the_furniture():
+    """The second part, which the rule for body lines at the edge reads, holds no line that is known in another way; the
+    third part holds those and every line of the outer 6%."""
+    ext = _doc([[(120.0, 945.0, f"Part {'I' * (p + 1)} Soil"), (300.0, 945.0, f"{WORDS[p]} days"), (300.0, 30.0, str(p))] for p in range(3)])
+    furniture, band_only, settled = _furniture_parts(ext)
+    text = lambda ids: {ext.lines[i].text for i in ids}  # noqa: E731
+    assert text(band_only) == {"alder days", "birch days", "cedar days"}
+    assert text(settled) == text(band_only) | {"Part I Soil", "Part II Soil", "Part III Soil", "0", "1", "2"} == text(furniture)
+
+
+def test_body_lines_at_the_edge_are_none_of_the_returned_figures():
+    """0.1.28 has them in its text already, so they can be a heading's lines."""
+    ext = _doc([[(100.0, 700.0 - 14 * k, _prose(p, k) + f" {p}{k}") for k in range(48)] for p in range(4)], prose=0)
+    assert len(_back(ext)) == 8  # the last two lines of each page
+    assert returned_figures(ext) == set()
+
+
 def test_a_line_marked_as_pagination_stays_out():
     pages = [[(300.0, 700.0, "41"), (300.0, 720.0, "42")]] * 2
     plain, marked = _doc(pages), _doc(pages)
@@ -158,6 +179,7 @@ def test_a_docling_documents_own_lines_do_not_change():
     ext = _doc([[(300.0, 700.0, "41"), (300.0, 720.0, "42")]])
     ext._derived["docling"] = DoclingHints(lines_from_docling=True)
     assert {ln.text for ln in ext.lines if ln.i in text_furniture_of(ext)} == {"41", "42"}
+    assert returned_figures(ext) == set()
 
 
 @pytest.mark.parametrize("lines, single, back", [(50, 50, False), (49, 49, True), (100, 81, False), (100, 80, True)])
@@ -173,10 +195,22 @@ def test_a_page_of_loose_characters_keeps_its_figures_out(lines, single, back):
 def test_a_page_of_loose_characters_keeps_rows_out_too_and_other_pages_do_not():
     rows = [(120.0 + 40 * (k % 12), 100.0 - 5 * (k // 12), " 7 ") for k in range(60)]
     ext = _doc([rows, [(300.0, 700.0, "8")]], prose=0)
+    ext.body_size = lambda: 5.0  # so that the outer 6% does not decide
     assert _back(ext) == ["8"]
 
 
 # -- Line numbers in the margin ----------------------------------------------------------------------
+
+def _draft(columns: list[tuple[float, list[object]]], more: list[tuple] | None = None, pages: int | None = None) -> Extraction:
+    """A page for each (x, texts) of `columns`: 24 lines of prose, and the texts in a column at `x`, one a line from the
+    top (None: none on that line). `more`: lines that every page has. `pages`: with plain pages after them."""
+    out = []
+    for p in range(pages or len(columns)):
+        rows = [(100.0, 700.0 - 14.0 * k, _prose(p + 40, k)) for k in range(24)]
+        x, texts = columns[p] if p < len(columns) else (0.0, [])
+        out.append(rows + [(x, 700.0 - 14.0 * k, str(t)) for k, t in enumerate(texts) if t is not None] + (more or []))
+    return _doc(out, prose=0)
+
 
 def _numbered(pages: int, on: int, count: int, *, step: int = 1, start: int = 1, x: float = 40.0, shift: float = 0.0,
               flush_right: bool = False, more: list[tuple] | None = None, top: float = 700.0) -> Extraction:
@@ -263,7 +297,132 @@ def test_numbers_by_five_after_a_first_number():
     pages = [[(100.0, 700.0 - 14 * k, _prose(p + 40, k)) for k in range(24)]
              + [(40.0, 700.0 - 14 * n, str(n)) for n in numbers] for p in range(3)]
     ext = _doc(pages, prose=0)
-    assert _back(ext) == ["4"] * 3
+    assert _back(ext) == []
+
+
+FULL = list(range(1, 25))
+
+
+def test_once_a_document_has_line_numbers_short_and_broken_columns_are_line_numbers_too():
+    short, gaps = [1, 2, 3], [5, None, 7, 9, None, 14, 90, 95]
+    assert _back(_draft([(40.0, FULL)] * 3 + [(40.0, short), (40.0, gaps), (40.0, [8])])) == []
+    assert _back(_draft([(40.0, FULL)] * 2 + [(40.0, short)])) == [str(n) for n in FULL * 2 + short]  # two full pages only
+    assert _back(_draft([(40.0, FULL)] * 3 + [(80.0, short)])) == ["1", "2", "3"]  # at another place
+
+
+def test_line_numbers_can_change_their_margin():
+    """Once one place has passed, a full run at another place on one page is enough; a short one there needs that run."""
+    right = [(660.0, FULL), (660.0, [3, 4])]
+    assert _back(_draft([(40.0, FULL)] * 3 + right)) == []
+    assert _back(_draft([(40.0, FULL)] * 3 + right[1:])) == ["3", "4"]
+    assert len(_back(_draft([(40.0, FULL)] * 2 + right))) == 24 * 3 + 2
+
+
+def test_line_numbers_go_up_down_the_page():
+    """At a place that has passed, a number that does not fit the longest series that goes up is none of them."""
+    three = [(40.0, FULL)] * 3
+    assert _back(_draft([*three, (40.0, [5, 6, 3, 7, 8])])) == ["3"]
+    assert _back(_draft([*three, (40.0, [5, 5, 6])])) == ["5"]
+    assert _back(_draft([*three, (40.0, [7, 1, 8, 2, 9, 3, 4])])) == ["7", "8", "9"]
+    ext = _draft([*three, (40.0, [7, 2])])  # two series of one: the higher number is taken
+    assert _back(ext) == ["2"]
+    assert _back(_draft([*three, (40.0, [4, 3, 9])])) == ["3"]  # 4, 9 and 3, 9: the higher first number is taken
+
+
+def test_a_number_with_text_further_out_in_its_row_is_no_line_number():
+    three = [(40.0, FULL)] * 3
+    outer = lambda x, y: _doc([[(ln.x0, ln.y0, ln.text) for ln in _draft([*three, (40.0, [1, 2, 3])]).lines if ln.page == p]  # noqa: E731
+                               + ([(x, y, "oak"), (300.0, 200.0, "elm", 60.0)] if p == 4 else []) for p in range(1, 5)], prose=0)
+    assert _back(outer(10.0, 686.0)) == ["2"]
+    assert _back(outer(10.0, 682.0)) == ["2"]  # its box still holds the middle of the number's box
+    assert _back(outer(10.0, 680.0)) == []  # its box ends under that middle
+    assert _back(outer(30.0, 686.0)) == []  # it reaches into the number: not wholly further out
+    right = [(660.0, FULL)] * 3 + [(660.0, [1, 2, 3])]
+    ext = _draft(right)
+    rows = [[(ln.x0, ln.y0, ln.text) for ln in ext.lines if ln.page == p] for p in range(1, 5)]
+    assert _back(ext) == []
+    assert _back(_doc([*rows[:3], [*rows[3], (680.0, 686.0, "oak")]], prose=0)) == ["2"]
+
+
+def test_spaces_and_superscripts_in_the_margin():
+    assert _back(_draft([(40.0, [f" {n} " for n in FULL])] * 3)) == []
+    assert _back(_draft([(40.0, [f"{n:>7}" for n in FULL])] * 3)) == []
+    assert _back(_draft([(40.0, ["²"] * 12)] * 3)) == ["²"] * 36
+
+
+@pytest.mark.parametrize("name", ["x0", "x1", "y1"])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_a_place_that_is_no_number_raises_nothing(name, value):
+    ext = _draft([(40.0, FULL)] * 4)
+    bad = next(ln for ln in ext.lines if ln.text == "9" and ln.page == 4)
+    setattr(bad, name, value)
+    assert _back(ext) == ([] if name == "y1" else ["9"])  # it has no place in the margin; without a height it is nowhere
+    assert len(returned_figures(ext)) == (name != "y1")
+
+
+def test_a_line_without_a_height_does_not_stand_beside_another():
+    ext = _doc([[(300.0, 150.0, "21"), (400.0, 150.0, "22"), (500.0, 150.0, "23")]])
+    ext.lines[-1].y1 = float("nan")
+    assert _back(ext) == []
+
+
+# -- Numbers that count with the pages ---------------------------------------------------------------
+
+@pytest.mark.parametrize("style", ["{}", "- {} -", "—{}—", "{} / 340", "{}/340", "  {} "])
+@pytest.mark.parametrize("y", [250.0, 700.0])
+def test_numbers_that_count_with_the_pages_stay_out_wherever_they_stand(style, y):
+    assert _back(_doc([[(300.0, y, style.format(p))] for p in range(7, 13)])) == []
+
+
+@pytest.mark.parametrize("style", ["({})", "- {}", "{}.", "{} 340", "$ {}", "{},5"])
+def test_other_figures_that_count_with_the_pages_come_back(style):
+    assert len(_back(_doc([[(300.0, 700.0, style.format(p))] for p in range(7, 13)]))) == 6
+
+
+@pytest.mark.parametrize("numbers, back", [
+    ([5, 6, 7], []), ([5, 6], ["5", "6"]), ([5, 6, 6], ["5", "6", "6"]), ([5, 7, 9], ["5", "7", "9"]), ([7, 6, 5], ["7", "6", "5"]),
+    ([5, 6, None, 8, 9], ["5", "6", "8", "9"]),  # a page without its number: no three in a row
+    ([5, 6, 7, None, 9], ["9"]), ([5, 6, 7, 20, 21], ["20", "21"]), ([99_997, 99_998, 99_999], []), ([100_001, 100_002, 100_003], None)])
+def test_a_series_is_three_pages_in_a_row(numbers, back):
+    got = _back(_doc([[(300.0, 700.0, str(n))] if n is not None else [] for n in numbers]))
+    assert got == (back if back is not None else [str(n) for n in numbers])
+
+
+@pytest.mark.parametrize("x", [300.0 + 0.9 * k for k in range(7)])
+@pytest.mark.parametrize("y", [700.0, 702.5, 705.3])
+def test_a_series_stands_at_one_place(x, y):
+    """Within 6 points from page to page, by its left edge, its middle or its right edge, and by its height."""
+    def series(dx: float, dy: float, of=lambda p: str(p)) -> int:
+        return len(_back(_doc([[(x + dx * (p - 7), y + dy * (p - 7), of(p))] for p in range(7, 10)])))
+
+    assert series(2.9, 0.0) == series(0.0, 2.9) == 0
+    assert series(6.1, 0.0) == series(0.0, 6.1) == 3
+
+
+def test_every_page_of_a_series_has_its_number_at_the_place():
+    """The third page has its number elsewhere: pages 1, 2 and 4 share a place and are not three in a row."""
+    assert _back(_doc([[(x, 700.0, str(p))] for p, x in enumerate((300.0, 300.0, 500.0, 300.0), 1)])) == ["1", "2", "3", "4"]
+
+
+def test_a_series_can_be_flush_right_or_centred():
+    wide = ["- 8 -", "9", "10 / 34000", "11"]  # 25, 5, 50 and 10 points
+    for share in (1.0, 0.5, 0.0):
+        assert _back(_doc([[(400.0 - 5.0 * len(t) * share, 700.0, t)] for t in wide])) == []
+
+
+def test_the_height_of_a_page_number_goes_by_the_pages_own_foot():
+    ext = _doc([[(300.0, 700.0, str(p))] for p in range(1, 5)])
+    for ln in ext.lines:
+        ln.y0, ln.y1 = ln.y0 + 50.0 * ln.page, ln.y1 + 50.0 * ln.page
+    for page in ext.pages:
+        page.origin_y = 50.0 * page.n
+    assert _back(ext) == []
+
+
+def test_a_number_near_the_edge_counts_in_a_series():
+    """The page numbers of the outer 18% are members too: here the third page's number stands a little lower."""
+    ext = _doc([[(300.0, 181.0, "4")], [(300.0, 181.0, "5")], [(300.0, 179.0, "6")]])
+    assert _back(ext) == []
 
 
 def test_line_numbers_stay_out_beside_figures_near_the_edge():
@@ -302,6 +461,51 @@ def _write(path, pages):
     out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
     path.write_bytes(bytes(out))
     return path
+
+
+def _heading_doc() -> Extraction:
+    """A heading over two lines with a figure between them in the reader's order, then a figure and prose."""
+    ext = _doc([[(100.0, 800.0, "The beds of the"), (400.0, 795.0, "17"), (100.0, 784.0, "lower garden"), (400.0, 770.0, "18"),
+                 (100.0, 750.0, _prose(3, 1)), (300.0, 600.0, "19")]], prose=0)
+    return ext
+
+
+def test_figures_that_come_back_do_not_move_a_headings_lines():
+    ext = _heading_doc()
+    sections = [{"first_line": 0, "title": "The beds of the lower garden", "number": "", "flags": [], "level": 1}]
+    text = lambda parts: [([ln.text for ln in head], [ln.text for para in paras for ln in para.lines]) for head, paras in parts]  # noqa: E731
+    before = text(section_parts(ext, sections, furniture_of(ext)))
+    assert before == [(["The beds of the", "lower garden"], [_prose(3, 1)])]
+    kept = text_furniture_of(ext)
+    assert returned_figures(ext) == furniture_of(ext) - kept == {1, 3, 5}
+    after = text(section_parts(ext, sections, kept, returned_figures(ext)))
+    assert after == [(["The beds of the", "lower garden"], ["17", "18", _prose(3, 1), "19"])]
+
+
+def test_a_run_in_heading_keeps_its_line_in_the_body():
+    ext = _doc([[(100.0, 800.0, "Beds. " + _prose(3, 1)), (400.0, 795.0, "17"), (100.0, 784.0, _prose(3, 2))]], prose=0)
+    sections = [{"first_line": 0, "title": "Beds", "number": "", "flags": [], "level": 1}]
+    [(head, paras)] = section_parts(ext, sections, text_furniture_of(ext), returned_figures(ext))
+    assert [ln.i for ln in head] == [0] and [ln.i for para in paras for ln in para.lines] == [0, 1, 2]
+
+
+def test_a_tree_prints_a_wrapped_heading_as_before():
+    """The same through a tree: heading lines, the heading's box, the exports' text."""
+    ext = _doc([[(100.0, 800.0, "The beds of the"), (400.0, 795.0, "17"), (100.0, 784.0, "lower garden")]
+                + [(100.0, 740.0 - 14 * k, _prose(1, k)) for k in range(20)]], prose=0)
+    ext.lines[0].size, ext.lines[0].bold = 16.0, True
+
+    async def read(*_args, **_options):
+        return ext
+
+    tree = asyncio.run(section_anything.asection("beds.pdf", "free", _extract=read))
+    assert [s["title"] for s in tree.sections] == ["The beds of the"]
+    tree.resolved[0]["title"] = "The beds of the lower garden"  # as when a rule or a bookmark gives the whole title
+    [(head, paras)] = tree._section_parts()
+    assert [ln.i for ln in head] == [0, 2]
+    assert tree.section_bodies()[0][0].split()[0] == "17"
+    [box] = tree._heading_boxes()
+    assert (box["y0"], box["y1"]) == (784.0, 810.0)
 
 
 def test_the_figures_of_a_table_are_in_the_section_text_and_the_sections_stay(tmp_path):
