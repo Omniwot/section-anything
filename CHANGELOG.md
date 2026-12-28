@@ -3,6 +3,36 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Fixed
+
+- **Lines of figures inside the page stay in the section text of a PDF.** A line that holds only digits, dots, dashes
+  or bars was left out as a page number wherever it stood, and other lines of figures when they came back at the same
+  height from page to page. Most such lines are cells of tables. They now stay in the section bodies, the Markdown
+  body, the chunks, the exports and the loaders in two cases:
+  - A line of figures (a digit and no letter, or one to three dashes alone) stays when it stands further than 18% of
+    the page's height from the top and the bottom edge, or when two or more other lines of figures stand beside it.
+  - Any other line that was left out, such as the name of a row or "..", stays when three or more lines of figures stand
+    beside it.
+- **More than tables comes back:** line numbers of code listings, figures of charts, parts of formulas, page numbers in
+  contents lists, and numbers of lists and exercises.
+- **What stays out:** page numbers near the edges, running heads that are known by their words, lines that a tagged PDF
+  marks as running heads or page numbers, pages whose text is set sideways and read one character a line, and line
+  numbers in the margin when they form a regular column on enough pages. In the outer 18% of the page, a table row with
+  only one or two lines of figures still loses them. The [known limits](docs/LIMITS.md#what-is-read) say more.
+- **The sections do not change:** their titles, numbers, levels, starts and ends, `tree.text`, the possible misses and
+  saved files are as in 0.1.28. A Docling document passed as the input does not change either.
+- **The chunks of such documents change:** their text, and often their number and where they are cut. An index built from
+  chunks needs building again to have the figures. In a few sections, the lines taken as the printed heading change too.
+- Tables of a PDF are still not structured. Their figures come in the order in which the reader gives them, which can be
+  column by column, so a figure can stand far from the name of its row.
+- These figures come from the 242 development PDFs (36,529 pages) that the rule was fitted to. No test on new documents
+  has run. 299,101 lines with 359,589 words come back, in 213 of the documents; the section text grows by 1.9%, and the
+  default chunks go from 72,772 to 73,624. No section differs in any of the 242, and no line that 0.1.28 prints is lost.
+  Of 29,908 lines found to count up with the pages, 232 come back; 40 of these were read, and all 40 were figures of a
+  table or a formula. The margin line numbers were tried on made-up pages only.
+
 ## 0.1.28 (2026-12-26)
 
 A Docling document's tables keep their rows and columns in the text exports. This changes neither PDFs read on their
