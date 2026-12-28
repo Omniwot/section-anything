@@ -8,14 +8,22 @@ number, wherever it stands; most such lines are cells of tables. `text_furniture
 from __future__ import annotations
 
 import asyncio
+import random
 
 import pytest
 
 import section_anything
 from section_anything.docling_input import DoclingHints
 from section_anything.extract import Extraction, Line, Page
-from section_anything.export import section_parts
-from section_anything.structure import _furniture_parts, _is_figures, furniture_of, returned_figures, text_furniture_of
+from section_anything.export import heading_boxes, section_bodies, section_parts
+from section_anything.structure import (
+    _furniture_parts,
+    _is_figures,
+    _outermost,
+    furniture_of,
+    returned_figures,
+    text_furniture_of,
+)
 
 W, H = 700.0, 1000.0  # so that a thousandth of the page's height is one point
 WORDS = "alder birch cedar elm fir hazel larch maple oak pine rowan willow".split()
@@ -329,6 +337,70 @@ def test_line_numbers_go_up_down_the_page():
     assert _back(_draft([*three, (40.0, [4, 3, 9])])) == ["3"]  # 4, 9 and 3, 9: the higher first number is taken
 
 
+@pytest.mark.parametrize("columns", [[*range(1, 13), *range(1, 13)], [*range(1, 15), *range(1, 11)], [*range(1, 11), *range(1, 15)],
+                                     [*range(1, 9), *range(1, 17)], [*range(5, 30, 5), *range(1, 11)]])
+def test_every_full_run_of_a_page_is_held_when_the_numbering_starts_again(columns):
+    """Only one of two runs can be in the series that goes up; the other is a full run of its own."""
+    assert _back(_draft([(40.0, columns)] * 3)) == []
+    assert _back(_draft([(40.0, FULL)] * 3 + [(40.0, columns)])) == []
+
+
+def test_a_short_run_after_the_numbering_starts_again_comes_back():
+    """Nine numbers are no full run: they are held only as a part of the series that goes up."""
+    assert _back(_draft([(40.0, FULL)] * 3 + [(40.0, [*range(1, 15), *range(1, 10)])])) == [str(n) for n in range(1, 10)]
+
+
+def test_a_full_run_is_held_wherever_it_stands_in_a_document_with_line_numbers():
+    """A list or a table that counts, at a place of its own; not without line numbers elsewhere."""
+    ten = [(80.0, [*range(3, 13)])]
+    assert _back(_draft([(40.0, FULL)] * 3 + ten)) == []
+    assert _back(_draft([(40.0, FULL)] * 2 + ten)) == [str(n) for n in FULL * 2 + ten[0][1]]
+
+
+@pytest.mark.parametrize("k", [0, 5, 9])
+@pytest.mark.parametrize("x, stray", [(40.0, 10.0), (660.0, 685.0)])
+def test_text_on_the_numbers_side_in_any_row_of_a_run(x, stray, k):
+    """In the first, a middle or the last of ten rows. Under them it does not count."""
+    pages = [(x, list(range(1, 11)))] * 3
+    assert _back(_draft(pages, more=[(stray, 700.0 - 14 * k, "oak")])) == [str(n) for n in range(1, 11)] * 3
+    assert _back(_draft(pages, more=[(stray, 700.0 - 14 * 11, "oak")])) == []
+
+
+@pytest.mark.parametrize("gap, back", [(1.0, 0), (0.9, 0), (1.1, 30)])
+def test_text_can_reach_one_point_into_numbers_in_the_right_margin(gap, back):
+    """The numbers start `gap` points before the end of the longest line of text."""
+    ext = _numbered(3, 3, 10, start=10, x=660.0)
+    end = max(ln.x1 for ln in ext.lines if not ln.text.isdigit())
+    for ln in ext.lines:
+        if ln.text.isdigit():
+            ln.x0, ln.x1 = end - gap, end - gap + 10.0
+        elif 700.0 - 14 * 9 <= ln.y0 <= 700.0:
+            ln.x1 = end
+    assert len(_back(ext)) == back
+
+
+def test_outermost_is_what_it_says():
+    """Against the plain definition, on random boxes with whole coordinates, so that limits are met exactly."""
+    rng = random.Random(5)
+    held = 0
+    for _ in range(300):
+        on = []
+        for i in range(rng.randint(1, 25)):
+            x, y = rng.randint(0, 12), rng.randint(0, 30)
+            on.append(Line(i, 1, str(i), x, y, x + rng.randint(0, 4), y + rng.choice([2, 2, 2, 4, 20]), 10.0, False, 0, 1))
+        numbers = [(ln.i, ln) for ln in on if rng.random() < 0.6]
+        for left in (True, False):
+            want = set()
+            for i, ln in numbers:
+                middle = (ln.y0 + ln.y1) / 2
+                row = [o for o in on if o.i != i and o.y0 <= middle <= o.y1]
+                if not any(o.x1 <= ln.x0 if left else o.x0 >= ln.x1 for o in row):
+                    want.add(i)
+            assert _outermost(numbers, on, left) == want
+            held += len(want)
+    assert held
+
+
 def test_a_number_with_text_further_out_in_its_row_is_no_line_number():
     three = [(40.0, FULL)] * 3
     outer = lambda x, y: _doc([[(ln.x0, ln.y0, ln.text) for ln in _draft([*three, (40.0, [1, 2, 3])]).lines if ln.page == p]  # noqa: E731
@@ -480,6 +552,44 @@ def test_figures_that_come_back_do_not_move_a_headings_lines():
     assert returned_figures(ext) == furniture_of(ext) - kept == {1, 3, 5}
     after = text(section_parts(ext, sections, kept, returned_figures(ext)))
     assert after == [(["The beds of the", "lower garden"], ["17", "18", _prose(3, 1), "19"])]
+
+
+def test_the_exports_functions_know_the_returned_figures_without_being_told():
+    """A caller from before the figures came back hands over the text's set and nothing else."""
+    ext, title = _heading_doc(), "The beds of the lower garden"
+    sections = [{"first_line": 0, "title": title, "number": "", "flags": [], "level": 1}]
+    kept, figures = text_furniture_of(ext), returned_figures(ext)
+    ids = lambda parts: [([ln.i for ln in head], [ln.i for para in paras for ln in para.lines]) for head, paras in parts]  # noqa: E731
+    told = section_parts(ext, sections, kept, figures)
+    assert ids(told) == [([0, 2], [1, 3, 4, 5])]
+    assert ids(section_parts(ext, sections, kept)) == ids(told)
+    assert section_bodies(ext, sections, kept) == section_bodies(ext, sections, kept, figures) == [[p.text for p in told[0][1]]]
+    [box] = heading_boxes(ext, sections, kept)
+    assert [box] == heading_boxes(ext, sections, furniture_of(ext)) == heading_boxes(ext, sections, kept, figures)
+    assert (box["y0"], box["y1"], box["x1"]) == (784.0, 810.0, 175.0)
+    assert ids(section_parts(ext, sections, kept | {4})) == [([0, 2], [1, 3, 5])]  # more lines left out, notes say
+    assert ids(section_parts(ext, sections, kept, set())) == [([0], [1, 2, 3, 4, 5])]  # told that there are none
+    assert ids(section_parts(ext, sections)) == [([0], [1, 2, 3, 4, 5])]  # no set at all: every line counts, as before
+    assert heading_boxes(ext, sections)[0]["y0"] == heading_boxes(ext, sections, kept, set())[0]["y0"] == 800.0
+
+
+def test_a_set_that_is_not_the_texts_says_nothing_about_figures():
+    ext = _doc([[(100.0, 800.0, "The beds of the"), (400.0, 795.0, "17"), (100.0, 784.0, "lower garden"), (300.0, 60.0, "3")]], prose=0)
+    sections = [{"first_line": 0, "title": "The beds of the lower garden", "number": "", "flags": [], "level": 1}]
+    assert text_furniture_of(ext) == {3} and returned_figures(ext) == {1}
+    head = lambda *sets: [ln.i for ln in section_parts(ext, sections, *sets)[0][0]]  # noqa: E731
+    assert head({3}) == [0, 2]
+    assert head({99}) == head(set()) == [0]  # line 3 is not in the set
+
+
+def test_a_stand_in_without_a_cache_still_works():
+    ext = _heading_doc()
+
+    class Plain:
+        lines, pages = ext.lines, ext.pages
+
+    sections = [{"first_line": 0, "title": "The beds of the", "number": "", "flags": [], "level": 1}]
+    assert heading_boxes(Plain, sections, {1, 3, 5})[0]["y0"] == 800.0
 
 
 def test_a_run_in_heading_keeps_its_line_in_the_body():

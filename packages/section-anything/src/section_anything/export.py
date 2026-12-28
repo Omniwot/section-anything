@@ -466,6 +466,17 @@ def heading_lines(seg: list[Any], head: str) -> int:
     return 1
 
 
+def _returned(ext: Any, furniture: set[int] | None) -> set[int]:
+    """The lines of figures that a text without the lines `furniture` has and the text of 0.1.28 had not
+    (`structure.returned_figures`): no heading line is among them. For a caller that does not say which they are, and
+    only when `furniture` holds all that the text leaves out (`structure.text_furniture_of`); else none."""
+    if furniture is None or getattr(ext, "_derived", None) is None:
+        return set()
+    from section_anything.structure import returned_figures, text_furniture_of
+
+    return returned_figures(ext) if text_furniture_of(ext).issubset(furniture) else set()
+
+
 def section_parts(ext: Any, sections: list[dict], furniture: set[int] | None = None,
                   figures: set[int] | None = None) -> list[tuple[list[Any], list[Paragraph]]]:
     """Per section: the lines that print its heading (none for front matter; for a run-in heading,
@@ -473,9 +484,10 @@ def section_parts(ext: Any, sections: list[dict], furniture: set[int] | None = N
     removed). Sections must be the resolved dicts (with `first_line`), in document order.
     `figures`: lines of the text that the sections were found without (`structure.returned_figures`). None of
     them is a heading line: the heading is found among the other lines, and one that stands before its last line
-    is in the body."""
+    is in the body. When it is not given, they are looked up (`_returned`)."""
     from section_anything.docling_input import has_pages
 
+    figures = _returned(ext, furniture) if figures is None else figures
     furniture = furniture or set()
     lines = ext.lines
     starts = [s["first_line"] for s in sections]
@@ -511,12 +523,14 @@ def line_box(lines: list[Any], pages: dict[int, Any]) -> tuple[float, float, flo
             round(max(ln.x1 for ln in on) - pg.origin_x, 2), round(max(ln.y1 for ln in on) - pg.origin_y, 2))
 
 
-def heading_boxes(ext: Any, sections: list[dict], furniture: set[int] | None = None) -> list[dict[str, Any] | None]:
+def heading_boxes(ext: Any, sections: list[dict], furniture: set[int] | None = None,
+                  figures: set[int] | None = None) -> list[dict[str, Any] | None]:
     """Per section, the box of its printed heading: ``{"page", "x0", "y0", "x1", "y1"}`` (PDF
     points from the page's bottom-left corner; the union of the heading's lines when it wraps), or
     None for front matter, a title a model wrote (no printed heading) or a section with no lines.
-    Sections must be the resolved dicts (with `first_line`), in document order."""
-    furniture = furniture or set()
+    Sections must be the resolved dicts (with `first_line`), in document order. `figures`: as in `section_parts`."""
+    figures = _returned(ext, furniture) if figures is None else figures
+    furniture = (furniture or set()) | figures
     lines, pages = ext.lines, {p.n: p for p in ext.pages}
     starts = [s["first_line"] for s in sections]
     out: list[dict[str, Any] | None] = []
@@ -536,7 +550,8 @@ def heading_boxes(ext: Any, sections: list[dict], furniture: set[int] | None = N
     return out
 
 
-def section_bodies(ext: Any, sections: list[dict], furniture: set[int] | None = None) -> list[list[str]]:
+def section_bodies(ext: Any, sections: list[dict], furniture: set[int] | None = None,
+                   figures: set[int] | None = None) -> list[list[str]]:
     """Body paragraphs per section (heading lines and running headers/footers removed). Sections
-    must be the resolved dicts (with `first_line`), in document order."""
-    return [[p.text for p in paras] for _head, paras in section_parts(ext, sections, furniture)]
+    must be the resolved dicts (with `first_line`), in document order. `figures`: as in `section_parts`."""
+    return [[p.text for p in paras] for _head, paras in section_parts(ext, sections, furniture, figures)]

@@ -27,6 +27,7 @@ object itself, so they are freed with it and are safe across threads.
 from __future__ import annotations
 
 import bisect
+import heapq
 import math
 import re
 import statistics
@@ -1276,14 +1277,23 @@ def _outermost(numbers: list[tuple[int, Line]], on_page: list[Line], left: bool)
     """The lines of `numbers` with nothing further out in their own row: no line whose box holds the number's middle
     height lies wholly to the left of it (in the left margin), or to the right of it (in the right one)."""
     by_foot = sorted(on_page, key=lambda ln: ln.y0)
-    feet = [ln.y0 for ln in by_foot]
-    tallest = max(ln.y1 - ln.y0 for ln in by_foot)
     out = set()
-    for _n, ln in numbers:
-        middle = (ln.y0 + ln.y1) / 2
-        row = (by_foot[k] for k in range(bisect.bisect_left(feet, middle - tallest - 0.01), bisect.bisect_right(feet, middle)))
-        if not any(o.i != ln.i and o.y1 >= middle and (o.x1 <= ln.x0 if left else o.x0 >= ln.x1) for o in row):
+    reaching: list[tuple[float, float, int]] = []  # a heap: how far in the line's inner edge is, its top, its index
+    k = 0
+    for middle, ln in sorted((((ln.y0 + ln.y1) / 2, ln) for _n, ln in numbers), key=lambda x: x[0]):  # from the foot up
+        while k < len(by_foot) and by_foot[k].y0 <= middle:
+            o = by_foot[k]
+            heapq.heappush(reaching, (o.x1 if left else -o.x0, o.y1, o.i))
+            k += 1
+        own = []  # the number itself, set aside
+        while reaching and (reaching[0][1] < middle or reaching[0][2] == ln.i):
+            line = heapq.heappop(reaching)
+            if line[1] >= middle:
+                own.append(line)
+        if not (reaching and reaching[0][0] <= (ln.x0 if left else -ln.x1)):
             out.add(ln.i)
+        for line in own:
+            heapq.heappush(reaching, line)
     return out
 
 
@@ -1314,12 +1324,13 @@ def _margin_line_numbers(ext: Extraction, on_page: dict[int, list[Line]]) -> set
     A full run is a column of whole numbers, flush left or right, that go up line by line (`LINE_NUMBERS`), with no
     other text on their side of the page in those rows. A document has line numbers when full runs stand at one place
     on `LINE_NUMBER_PAGES` pages or more and on `LINE_NUMBER_SHARE` of its pages. Then every place with a full run on
-    any page counts (numbers can change their margin), and on every page all numbers at such a place that go up down
-    the page are line numbers, however few and with gaps, when nothing stands further out in their rows. A column of a
-    table that is numbered in the same way at such a place is read as line numbers too."""
+    any page counts (numbers can change their margin). Line numbers are then every full run, and on every page the
+    longest series at such a place that goes up down the page, however short and with gaps, of the numbers with nothing
+    further out in their rows. A column of a table that counts in the same way is read as line numbers too."""
     places: dict[Place, set[int]] = {}  # with a full run -> its pages
     numbers: dict[int, list[tuple[int, Line]]] = {}
     finite: dict[int, list[Line]] = {}
+    out: set[int] = set()
     for n, lines in on_page.items():
         on = [ln for ln in lines if math.isfinite(ln.x0 + ln.x1 + ln.y0 + ln.y1)]
         whole = [(int(t), ln) for ln in on if len(t := ln.text.strip()) <= LINE_NUMBER_DIGITS and t.isdecimal()]
@@ -1339,12 +1350,12 @@ def _margin_line_numbers(ext: Extraction, on_page: dict[int, list[Line]]) -> set
             for run in (r for column in columns.values() for r in _counting_runs(column)):
                 left = _margin_side(run, by_middle, middles)
                 if left is not None:
+                    out.update(ln.i for ln in run)
                     for w in _windows(getattr(run[0], edge), PLACE_WIDTH):
                         places.setdefault((left, edge, w), set()).add(n)
     least = max(LINE_NUMBER_PAGES, LINE_NUMBER_SHARE * len(ext.pages))
     if not any(len(ns) >= least for ns in places.values()):
         return set()
-    out: set[int] = set()
     for n, whole in numbers.items():
         outer = {left: _outermost(whole, finite[n], left) for left in {left for left, _edge, _w in places}}
         at: dict[Place, list[tuple[int, Line]]] = {}

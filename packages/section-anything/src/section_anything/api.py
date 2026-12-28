@@ -342,7 +342,7 @@ class SectionTree:
             return [None] * len(self.sections)
         from section_anything.structure import furniture_of
 
-        return heading_boxes(self.extraction, self.resolved, furniture_of(self.extraction))  # type: ignore[return-value]
+        return heading_boxes(self.extraction, self.resolved, furniture_of(self.extraction), set())  # type: ignore[return-value]
 
     @property
     def text(self) -> str:
