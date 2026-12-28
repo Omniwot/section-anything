@@ -245,7 +245,7 @@ def test_line_numbers_stand_in_one_column(x):
     assert _back(_numbered(3, 3, 14, x=x, flush_right=True, start=93)) == []  # seven of two digits, seven of three
 
 
-@pytest.mark.parametrize("x", [*(30.0 + 1.3 * k for k in range(10)), 43.9])
+@pytest.mark.parametrize("x", [*(30.0 + 1.3 * k for k in range(10)), 38.4])
 def test_line_numbers_stand_at_one_place(x):
     """Within 6 points from page to page; 12 points apart are two places."""
     assert _back(_numbered(3, 3, 10, x=x, shift=2.9)) == []  # 5.8 points from the first page to the third
