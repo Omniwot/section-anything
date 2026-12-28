@@ -492,17 +492,6 @@ def _in_edge_band(ln: Line, oy: float, h: float, whole: bool) -> bool:
     return (ln.y1 - oy) > h * (1 - EDGE_BAND) or (ln.y0 - oy) < h * EDGE_BAND
 
 
-def height_bands(y0: float, oy: float) -> set[int]:
-    """The 12 pt bands that a line's height above its page's lower edge (`oy`) may lie in, to tell whether two lines stand
-    at about the same height: one, but for a line on the edge of two of them on a page whose box starts at a height with
-    more than two decimals. `y0` is stored to 0.01 with `oy` in it, so there the height at zero is one of two neighbours,
-    0.01 apart, and the line counts in the band of each: it is not missed among its likes on pages whose boxes differ."""
-    if round(oy, 2) == oy:
-        return {round(round(y0 - oy, 2) / 12)}  # to 0.01, as heights are stored, so no tie falls either way
-    below = math.floor((y0 - oy) * 100)
-    return {round(round(n / 100, 2) / 12) for n in (below, below + 1)}
-
-
 def _furniture(ext: Extraction, whole_boxes: bool = False) -> set[int]:
     """The page furniture of `ext` (`_furniture_parts`, first part)."""
     return _furniture_parts(ext, whole_boxes)[0]
@@ -537,31 +526,30 @@ def _furniture_parts(ext: Extraction, whole_boxes: bool = False) -> tuple[set[in
     headings = hints.headers if hints is not None else set()
     seen: dict[tuple[str, int], set[int]] = {}
     exact: dict[tuple[str, int], set[int]] = {}
-    keys: list[tuple[str, str, set[int]]] = []  # per line: digits masked, stripped, height bands (worked out once)
+    keys: list[tuple[str, str, int]] = []  # per line: digits masked, stripped, height band (worked out once)
     heights = {p.n: (p.origin_y, p.height) for p in ext.pages}
     for ln in ext.lines:
-        bands = height_bands(ln.y0, heights[ln.page][0])  # from the page's own foot, wherever its box starts
+        # From the page's own foot, wherever its box starts; to 0.01, as heights are stored, so no tie falls either way.
+        band = round(round(ln.y0 - heights[ln.page][0], 2) / 12)
         lower = ln.text.lower()
-        key = (_DIGITS.sub("#", lower), ln.text.strip().lower(), bands)
+        key = (_DIGITS.sub("#", lower), ln.text.strip().lower(), band)
         keys.append(key)
-        for band in bands:
-            seen.setdefault((key[0], band), set()).add(ln.page)
-            exact.setdefault((key[1], band), set()).add(ln.page)
+        seen.setdefault((key[0], band), set()).add(ln.page)
+        exact.setdefault((key[1], band), set()).add(ln.page)
     threshold = max(3, int(len(ext.pages) * 0.3))
     repeated = {k for k, pages in seen.items() if len(pages) >= threshold}
     in_a_row = {k for k, pages in exact.items() if len(pages) >= 3 and any(p + 1 in pages and p + 2 in pages for p in pages)}
     body = ext.body_size()
     out = set()
     band_only = set()  # lines that only the band test puts here
-    for ln, (masked, stripped, bands) in zip(ext.lines, keys, strict=True):
+    for ln, (masked, stripped, band) in zip(ext.lines, keys, strict=True):
         oy, h = heights[ln.page]
         # Running headers whose wording changes per section ("10.1 • Cell
         # Division") don't repeat, but they sit in the margin in small type.
         in_margin = _in_edge_band(ln, oy, h, whole=False)
         if whole_boxes and ln.i not in headings:
             in_margin = _in_edge_band(ln, oy, h, whole=True) or (in_margin and bool(ROMAN_FOLIO.fullmatch(ln.text)))
-        if (any((masked, band) in repeated or (stripped, band) in in_a_row for band in bands)
-                or _PAGE_NUMBER_ONLY.fullmatch(masked)):
+        if (masked, band) in repeated or (stripped, band) in in_a_row or _PAGE_NUMBER_ONLY.fullmatch(masked):
             out.add(ln.i)
         elif in_margin and ln.size <= body:
             out.add(ln.i)

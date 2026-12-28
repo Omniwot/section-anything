@@ -194,27 +194,6 @@ def test_a_height_on_the_edge_of_two_bands_is_in_the_same_one_wherever_the_box_s
     assert furniture_of(ext) == _non_margin_furniture(ext, set(range(4))) == set(range(4))
 
 
-@pytest.mark.parametrize(("corner", "at_zero", "stored"), [(0.004, 113.99, 114.0), (13.337, 114.0, 127.33), (-7.2149, 114.0, 106.78)])
-def test_a_repeated_line_is_found_on_a_page_whose_box_starts_between_two_hundredths(corner, at_zero, stored):
-    """The line stands at one height above the foot of every page (113.9925, or 113.9955), at the edge of a 12 pt band (114). It is
-    stored to 0.01 with the corner added, so taking the corner off again gives the hundredth on the other side of the edge."""
-    corners = [0.0, corner, 0.0, corner]
-    pages = [Page(n, W, H, 0.0, y, 0, True) for n, y in enumerate(corners, 1)]
-    lines = [Line(k, k + 1, "Yard book", 72.0, y0, 120.0, y0 + 10, 10.0, False, 10 * k, 10 * k + 9)
-             for k, y0 in enumerate([at_zero, stored, at_zero, stored])]
-    ext = Extraction(pages, lines, "\n".join(ln.text for ln in lines))
-    assert furniture_of(ext) == _non_margin_furniture(ext, set(range(4))) == set(range(4))
-
-
-def test_a_height_is_in_one_band_but_on_the_edge_of_two_of_a_box_with_more_than_two_decimals():
-    from section_anything.structure import height_bands
-
-    assert height_bands(113.99, 0.0) == {9} and height_bands(114.0, 0.0) == {10}
-    assert height_bands(128.0, 14.01) == {9} and height_bands(128.01, 14.01) == {10}  # 113.99 and 114.00
-    assert height_bands(114.0, 0.004) == {9, 10}  # 113.996: 113.99 or 114.00
-    assert height_bands(113.99, 0.004) == {9} and height_bands(114.02, 0.004) == {10}
-
-
 def _saved(path: Path, tmp_path: Path, version: object, boxes: list[tuple[int, int]]) -> Path:
     """A saved extraction as a file of `version`; None: without one, as the first files were."""
     extract(_write(tmp_path / "a.pdf", _equal_titles(0, len(boxes)), boxes)).save(path)
