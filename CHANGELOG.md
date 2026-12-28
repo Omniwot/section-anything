@@ -9,29 +9,37 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
 - **Lines of figures inside the page stay in the section text of a PDF.** A line that holds only digits, dots, dashes
   or bars was left out as a page number wherever it stood, and other lines of figures when they came back at the same
-  height from page to page. Most such lines are cells of tables. They now stay in the section bodies, the Markdown
-  body, the chunks, the exports and the loaders in two cases:
-  - A line of figures (a digit and no letter, or one to three dashes alone) stays when it stands further than 18% of
-    the page's height from the top and the bottom edge, or when two or more other lines of figures stand beside it.
-  - Any other line that was left out, such as the name of a row or "..", stays when three or more lines of figures stand
-    beside it.
-- **More than tables comes back:** line numbers of code listings, figures of charts, parts of formulas, page numbers in
-  contents lists, and numbers of lists and exercises.
-- **What stays out:** page numbers near the edges, running heads that are known by their words, lines that a tagged PDF
-  marks as running heads or page numbers, pages whose text is set sideways and read one character a line, and line
-  numbers in the margin when they form a regular column on enough pages. In the outer 18% of the page, a table row with
-  only one or two lines of figures still loses them. The [known limits](docs/LIMITS.md#what-is-read) say more.
-- **The sections do not change:** their titles, numbers, levels, starts and ends, `tree.text`, the possible misses and
-  saved files are as in 0.1.28. A Docling document passed as the input does not change either.
+  height from page to page. In the development documents, most such lines are cells of tables. A line of figures (a digit
+  and no letter, or one to three dashes alone) now stays in the section bodies, the Markdown body, the chunks, the
+  exports and the loaders when it stands further than 18% of the page's height from the top and the bottom edge, or
+  when two or more other lines of figures stand beside it.
+- **More than tables comes back:** line numbers of code listings, figures of charts, parts of formulas, footnote marks
+  on a line of their own, page numbers in contents lists, and numbers of lists and exercises.
+- **What stays out, as in 0.1.28:**
+  - page numbers near the edges, and numbers that go up by one with the pages at one place on three pages in a row or
+    more, wherever they stand;
+  - lines of figures in the outer 6% of the page, unless they are larger than the body text, and in the outer 18% those
+    of a table row with only one or two of them;
+  - lines that are no figures: a row's name or a header word that repeats from page to page, "..", a bar;
+  - lines that a tagged PDF marks as running heads or page numbers;
+  - the figures of a page set sideways, when the page has 50 lines or more and more than 80% of them are one character
+    long;
+  - line numbers in the margin, when enough pages show a regular column of them. The
+    [known limits](docs/LIMITS.md#what-is-read) say when this fails.
+- **The sections do not change:** their titles, numbers, levels, starts and ends, the lines and boxes of their headings,
+  `tree.text`, the possible misses and saved files are as in 0.1.28. A Docling document passed as the input does not
+  change either.
 - **The chunks of such documents change:** their text, and often their number and where they are cut. An index built from
-  chunks needs building again to have the figures. In a few sections, the lines taken as the printed heading change too.
+  chunks needs building again to have the figures.
 - Tables of a PDF are still not structured. Their figures come in the order in which the reader gives them, which can be
   column by column, so a figure can stand far from the name of its row.
-- These figures come from the 242 development PDFs (36,529 pages) that the rule was fitted to. No test on new documents
-  has run. 299,101 lines with 359,589 words come back, in 213 of the documents; the section text grows by 1.9%, and the
-  default chunks go from 72,772 to 73,624. No section differs in any of the 242, and no line that 0.1.28 prints is lost.
-  Of 29,908 lines found to count up with the pages, 232 come back; 40 of these were read, and all 40 were figures of a
-  table or a formula. The margin line numbers were tried on made-up pages only.
+- These figures come from documents that the rule was fitted to. No test on new documents has run. In 242 development
+  PDFs (36,529 pages), 283,080 lines with 338,172 words come back, in 213 of the documents; the section text grows by
+  1.7%, and the default chunks go from 72,772 to 73,545. No section differs in any of the 242, and no line that 0.1.28
+  prints is lost. Of 29,908 lines found to count up with the pages, 223 come back; 40 of the 223 were read, and all 40
+  were figures of a table or a formula. In 13 public PDFs with line numbers in the margin, from which the rule for them
+  was made, none of the 8,679 margin numbers that 0.1.28 leaves out comes back, and 12 numbers of tables stay out with
+  them.
 
 ## 0.1.28 (2026-12-26)
 

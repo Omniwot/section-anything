@@ -21,22 +21,28 @@ more detail in that release's entry of the [changelog](../CHANGELOG.md). None of
 - **Lines of figures in a PDF can be taken for page numbers, and the other way round.** Sections are found without a
   line that holds only digits, dots, dashes or bars. The section text, the Markdown body and the chunks keep a line of
   figures (a digit and no letter, or one to three dashes alone) that stands further than 18% of the page's height from
-  the top and the bottom edge, or beside two or more other lines of figures; any other line that looks like a page
-  number or repeats from page to page stays beside three or more. The limits were set on development documents, and no
-  test on new documents has run.
-  - Still left out: in the outer 18% of the page, the figures of a table row that has only one or two such lines; a
-    table's header row of words that repeats at the same height; a row read as one line of words and figures that
-    repeats in the same way; dots or bars alone; and all lines like these on a page whose text is set sideways and read
-    one character a line. `tree.text` has them.
-  - In the text although they are no table: line numbers of code listings, figures of charts, parts of formulas, page
-    numbers in contents lists, a page number further in than 18%, and the parts of a running foot that holds three or
-    more figures side by side and no letters (a date, a page number and a version, say).
-  - Line numbers in the margin of a draft stay out when they form a column of ten or more that goes up by one, or of
-    five or more that goes up by five, with no text on their side of it, at one place on at least three pages and 30%
-    of the pages. Others can stand in the middle of a sentence: those of a short last page, those of a column in which
-    the reader joined some numbers to their lines, and those between two columns of text. So can a number that the
-    reader gives right before the words of its line, as in earlier versions. A table's first column that is numbered in
-    the same way, on as many pages, is left out with them.
+  the top and the bottom edge, or beside two or more other lines of figures. The limits were set on development
+  documents, and no test on new documents has run.
+  - Still left out of the text (`tree.text` has them): in the outer 18% of the page, the figures of a table row that has
+    only one or two such lines; in the outer 6%, all figures of body size or smaller; a row's name or a table's header
+    word that repeats at the same height from page to page, and a row read as one line of words and figures that repeats
+    in the same way; dots or bars alone (".." for an empty cell); a cell that goes up by one with the pages at one place
+    on three pages in a row; and the figures of a page of 50 lines or more of which over 80% are one character long, as
+    the reader gives text set sideways.
+  - In the text although they are no table: line numbers of code listings, figures of charts, parts of formulas, footnote
+    marks on a line of their own, page numbers in contents lists; a page number further in than 18% that does not stand
+    at one place on three pages in a row (left and right in turn on facing pages, say); between 6% and 18% from the edge,
+    the parts of a running foot that holds three or more figures side by side and no letters (a date, a page number and a
+    version, say), but for a number that goes up with the pages; and loose digits of text set sideways on a page with
+    fewer lines than 50, or with a fifth or more of its lines longer than one character.
+  - Line numbers in the margin of a draft stay out when on at least three pages, and on 30% of the pages, ten or more
+    stand in one column at one place and go up by one, or five or more go up by five, with no other text on their side
+    of the page. Then all numbers of such a column stay out, also on pages with few of them or with gaps. They stay in
+    the text, often in the middle of a sentence, in a draft with line numbers on fewer than three pages or on under 30%
+    of its pages; where gaps, or numbers that the reader joins to their text line, leave no run of ten on enough pages;
+    and where they stand between two columns of text. A number joined to its text line, or given right before the words
+    of its line, was in the text before and still is. Numbers of a table that stand at the place of the line numbers
+    are left out with them.
 - **At most 5,000 bookmarks** are read from one PDF. A longer outline is cut there, with a logged warning and a
   note in `tree.warnings`; sections on the pages after the cut can be missing.
 - **Turned pages and unusual page boxes in a PDF.** On a page turned by `/Rotate`, a bookmark can land on the wrong one
