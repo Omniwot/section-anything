@@ -262,11 +262,13 @@ def _grid(rows: list[list[tuple[dict, str]]]) -> list[tuple[str, ...]] | None:
     if not 2 <= len(columns) <= MAX_COLUMNS:
         return None
     at = {col: n for n, col in enumerate(columns)}
-    grid = [[""] * len(columns) for _row in rows]
-    for cells, row in zip(grid, texts, strict=True):
+    grid = []
+    for row in texts:
+        cells: list[list[str]] = [[] for _col in columns]
         for col, piece in row:
-            cells[at[col]] = f"{cells[at[col]]} {piece}".strip()
-    return [tuple(cells) for cells in grid]
+            cells[at[col]].append(piece)
+        grid.append(tuple(" ".join(pieces) for pieces in cells))  # joined once: a cell's text is not copied for each piece
+    return grid
 
 
 def _header_rows(rows: list[list[tuple[dict, str]]]) -> int:
@@ -449,37 +451,45 @@ def _inline_text(d: dict, group: dict, seen: set[str], read: bool = True,
         stack[-1][3].append(left_text)
 
 
-def _holds_table_picture_or_heading(d: dict, ref: str) -> bool:
-    """The item at `ref`, or an item under it, is a table, a picture or a heading of the body layer."""
+def _holds_table_picture_or_heading(d: dict, ref: str, known: dict[str, bool]) -> bool:
+    """The item at `ref`, or an item under it, is a table, a picture or a heading of the body layer. `known`: the answers
+    so far for items of this document. This walk adds its own, so many cells that share a group do not walk it again."""
     stack, seen = [ref], set()
+    parent: dict[str, str] = {}  # the item that each item was first met under
     while stack:
         r = stack.pop()
-        if r in seen:
+        if r in seen or known.get(r) is False:
             continue
         seen.add(r)
         it = _resolve(d, r)
-        if r.startswith(("#/tables/", "#/pictures/")) or "table_cells" in (it.get("data") or {}):
+        if (known.get(r) or r.startswith(("#/tables/", "#/pictures/")) or "table_cells" in (it.get("data") or {})
+                or it.get("label") in ("picture", "chart") or (it.get("label") in HEADING and _in_body(it))):
+            while r != ref:
+                known[r] = True
+                r = parent[r]
+            known[ref] = True
             return True
-        if it.get("label") in ("picture", "chart") or (it.get("label") in HEADING and _in_body(it)):
-            return True
-        stack.extend(c["$ref"] for c in it.get("children") or [])
+        for c in it.get("children") or []:
+            stack.append(c["$ref"])
+            parent.setdefault(c["$ref"], r)
+    known.update(dict.fromkeys(seen, False))
     return False
 
 
-def _cell_group(d: dict, cell: Mapping[str, Any], kids: set[str]) -> str | None:
+def _cell_group(d: dict, cell: Mapping[str, Any], kids: set[str], known: dict[str, bool]) -> str | None:
     """The group under the table (`kids`: the table's children) that a cell is read from, or None: the cell is read from
     its own text. A cell is read from its group when its own text is blank, or when the group holds a table, a picture
-    or a heading."""
+    or a heading (`known`: as `_holds_table_picture_or_heading` takes it, one for the cells of a table)."""
     ref = (cell.get("ref") or {}).get("$ref")
-    if ref in kids and (not (cell.get("text") or "").strip() or _holds_table_picture_or_heading(d, ref)):
+    if ref in kids and (not (cell.get("text") or "").strip() or _holds_table_picture_or_heading(d, ref, known)):
         return ref
     return None
 
 
-def _gives_text(d: dict, ref: str) -> bool:
-    """The item at `ref`, or an item under it, has text: its own, a cell's or a caption's. A picture without a caption
-    and an empty group have none."""
-    stack, seen = [ref], set()
+def _gives_text(d: dict, refs: Iterable[str]) -> bool:
+    """One of the items at `refs`, or an item under one, has text: its own, a cell's or a caption's. A picture without a
+    caption and an empty group have none."""
+    stack, seen = list(refs), set()
     while stack:
         r = stack.pop()
         if r in seen:
@@ -499,8 +509,9 @@ def _holds_blocks(d: dict, item: dict) -> bool:
     printed as words (a table used for layout is one such). True as well when the JSON of such a cell cannot be read."""
     try:
         kids = {c["$ref"] for c in item.get("children") or []}
-        groups = {_cell_group(d, c, kids) for c in (item.get("data") or {}).get("table_cells", [])}
-        return any(_gives_text(d, g) for g in groups if g is not None)
+        known: dict[str, bool] = {}
+        groups = {_cell_group(d, c, kids, known) for c in (item.get("data") or {}).get("table_cells", [])}
+        return _gives_text(d, groups - {None})
     except (KeyError, IndexError, TypeError, ValueError, AttributeError):
         return True
 
@@ -516,9 +527,10 @@ def _rows_and_groups(d: dict, item: dict, kids: set[str]) -> tuple[list[tuple[st
     column order; a cell that spans rows or columns is one cell, in its first row)."""
     cells: dict[int, list[tuple[int, str, str | None, dict]]] = {}
     from_text: set[str] = set()
+    known: dict[str, bool] = {}
     for c in (item.get("data") or {}).get("table_cells", []):
         ref = (c.get("ref") or {}).get("$ref")
-        group = _cell_group(d, c, kids)
+        group = _cell_group(d, c, kids, known)
         if ref in kids and group is None:
             from_text.add(ref)
         cells.setdefault(c.get("start_row_offset_idx", 0) or 0, []).append(

@@ -50,8 +50,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      # docling: docling-core alone (not Docling), for the tests of the export to its document type, which skip without it.
       - name: Install
-        run: pip install -e ".[test]" ruff build twine
+        run: pip install -e ".[test,docling]" ruff build twine
       - name: Lint
         run: ruff check src tests
       - name: Test

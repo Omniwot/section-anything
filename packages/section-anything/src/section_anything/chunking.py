@@ -40,6 +40,8 @@ PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n+")
 MARKDOWN_TABLE = re.compile(r"\A\|[^\n]*\|\n\|(?: ?:?-{3,}:? ?\|)+(?:\n\|[^\n]*\|)*\Z")
 # In a table row, a character of a cell's text: no space and no bar, or a bar with the backslash that says it is text
 CELL_TEXT = re.compile(r"\\\||[^\s|]")
+# A bar that is text with all the backslashes before it: two for each that is text itself, and the bar's own
+TEXT_BAR = re.compile(r"(?<!\\)\\+\|")
 # In a table row, the end of a sentence (as `SENTENCE_BREAK` finds it), with the bar after it when it ends its cell
 ROW_SENTENCE_END = re.compile(r"[.!?](?:\s*\||(?=\s))")
 SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+(?=\S)")
@@ -973,7 +975,7 @@ def _table_units(table: str, at: int, budget: int, length: Length, header: int =
         a, b = data.pop(0)
         n = _sentence_end(table, a, b)
         if length(table[:n]) > budget:
-            n = head if under(table[a:n]) <= budget else _row_cut(table, 0, a, n, budget, length)
+            n = head if under(table[a:n]) <= budget else _row_cut(table, 0, a, n, budget, length, _text_bars(table, a, b))
         if n <= a:  # no room for text of the row
             n = head
         words = (m.end() for m in re.finditer(r"\s", table[:n]) if m.end() >= a)
@@ -1001,6 +1003,7 @@ def _row_parts(table: str, a: int, b: int, budget: int, length: Length, inside: 
     a sentence, as in running text, or a piece of one that is over the budget itself (`_row_cut`). Every part has text:
     empty cells between two parts are in neither, and at the row's end only when they fit."""
     parts: list[tuple[int, int, None]] = []
+    bars = _text_bars(table, a, b)
     end = a  # of the sentence that the next text stands in
     while (text := CELL_TEXT.search(table, a, b)) is not None:
         bar = table.rfind("|", a, text.start())  # the bar that opens the cell of that text; -1 inside the cell
@@ -1012,25 +1015,31 @@ def _row_parts(table: str, a: int, b: int, budget: int, length: Length, inside: 
         elif end < b and length(table[a:end]) <= budget:
             n = end
         else:
-            n = _row_cut(table, a, a, end, budget, length)
+            n = _row_cut(table, a, a, end, budget, length, bars)
         if n > a:
             parts.append((a, n, None))
             a = n
         elif max(bar, text.start()) > a:  # no text within the budget: on to that bar, then to the text itself
             a = bar if bar > a else text.start()
-        else:  # a budget too small for a backslash and its bar: the bar alone
+        else:  # a budget too small for a backslash and its bar (or the backslash it stands for): the text alone
             parts.append((a + 1, a + 2, None))
             a += 2
     return parts
 
 
-def _row_cut(table: str, start: int, a: int, b: int, budget: int, length: Length) -> int:
+def _text_bars(table: str, a: int, b: int) -> list[tuple[int, int]]:
+    """Where the bars that are text (`TEXT_BAR`) stand in the row that `table[a:b]` is, or is the rest of."""
+    return [m.span() for m in TEXT_BAR.finditer(table, table.rfind("\n", 0, a) + 1, b)]
+
+
+def _row_cut(table: str, start: int, a: int, b: int, budget: int, length: Length, bars: list[tuple[int, int]]) -> int:
     """Where to end a part that starts at `start` (`a`, or the header row above it) and takes in the piece `table[a:b]` of a row
     as far as the budget goes: after the last cell that ends in the second half of what fits of that piece, else after the last
     text before the place `_cut_place` gives, with the bar that closes its cell; `start` when there is none. Never between a
-    backslash and the bar it says is text."""
+    backslash and the bar, or the backslash before a bar, that it says is text (`bars`: the row's, `_text_bars`)."""
     n = start + _cut_place(table[start:b], budget, length)
-    n -= table[n - 1:n + 1] == "\\|"
+    lo, hi = bars[k - 1] if (k := bisect.bisect_left(bars, (n,))) else (n, n)
+    n -= (hi - n) % 2 if n < hi else 0  # inside such a bar: it is made of pairs, counted from its end
     cell = table.rfind(" |", a + 1 + (n - a) // 2, n)
     n = cell + 2 if cell >= 0 else n
     end = max((m.end() for m in CELL_TEXT.finditer(table, start, n)), default=start)

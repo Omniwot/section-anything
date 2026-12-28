@@ -83,11 +83,13 @@ All run in Free mode, with no API key.
 
 ## Why
 
-PDF converters mostly infer headings from how a line looks, so paper titles, author names,
+PDF converters often infer headings from how a line looks, so paper titles, author names,
 captions and theorem statements can come out as sections, and real subsections can get the wrong
-level. Anything that chunks or navigates by headings inherits those mistakes. Section Anything
-combines the PDF's own outline (bookmarks) and printed table of contents, typography and numbering
-rules, and optionally a model that reviews or reads the text.
+level. Anything that chunks or navigates by headings inherits those mistakes. Some tools can also read
+the PDF's bookmarks: Docling and OpenDataLoader with an option turned on, PageIndex by default (their
+documentation or source, read on 27 December 2026). Section Anything combines the PDF's own outline
+(bookmarks) and printed table of contents, typography and numbering rules, and optionally a model that
+reviews or reads the text.
 
 ## Results
 
@@ -102,7 +104,8 @@ method, run end to end from the PDFs with release 0.1.11 on 13 November 2026 (on
 | Section Anything `quick` (gpt-6-luna) | 905 | **69.9** |
 | Section Anything `standard` (gpt-6-luna) | 905 | 68.0 |
 | Section Anything `free` (no model) | 905 | 61.7 |
-| Docling 2.140 (heading hierarchy on; measured October 2026; newer version below) | 905 | 49.4 |
+| Docling 2.158.0 (heading hierarchy on; measured December 2026; details below) | 905 | 56.0 |
+| Docling 2.140 (heading hierarchy on; measured October 2026) | 905 | 49.4 |
 
 On these papers `quick` is 1.9 points ahead of `standard` (95% CI +1.2 to +2.6), and `standard` is 1.9
 lower than its October run (95% CI −2.5 to −1.3). The cause is how 0.1.11 reads section titles from the
@@ -121,7 +124,7 @@ settings (heading hierarchy off, so every section heading comes out at one level
 `standard` outputs (gpt-6-luna, 21 October 2026, the run behind the earlier 70.0; saved outputs, not re-run;
 not release 0.1.11 in the table and not the current release) score 70.0, 14.0 above Docling 2.158.0 with
 the option (95% CI +12.9 to +15.1; higher on 730 papers, lower on 128). `free` and `quick` were not
-scored in this re-check, and the table's rows were not re-run. As above, only the heading tree is
+scored in this re-check, and the table's other rows were not re-run. As above, only the heading tree is
 compared; Docling also does layout, tables and OCR.
 
 **`free` in 0.1.18.** 0.1.18 matches many more PDFs' bookmarks to their heading lines (with the section
@@ -171,7 +174,9 @@ version), the outline check improved `free` by +5.7 (95% CI +0.4 to +12.2; 43.1 
 level with Docling (76.3 against 75.2; +1.1, 95% CI −0.0 to +2.2), five points below our own `free`
 there. On the 905 held-out papers Docling scored higher than `quick` on 79 papers and lower on 774 (by
 more than 0.5 points). On the 161 of those papers whose PDFs have no bookmarks, `free` is weaker than
-Docling: 48.7 against 51.1 (heading-tree TEDS; release 0.1.11, Docling 2.140 from October; `quick` 68.2,
+Docling 2.158.0 with its heading hierarchy option on: 48.7 against 56.0 (heading-tree TEDS; paired
+difference −7.4, 95% CI −10.5 to −4.2, from the saved per-paper scores of the two runs: release 0.1.11 of
+13 November 2026 and Docling of 13 to 19 December 2026; Docling 2.140 in October: 51.1; `quick` 68.2,
 `standard` 64.4). Nougat, an OCR model trained on arXiv, has the highest published READoc arXiv score
 (88.5 in the READoc paper, older tool versions; we have not run it). Docling and MinerU also read
 scanned pages with OCR; Section Anything needs a text layer. Better headings improved RAG retrieval in our
@@ -180,8 +185,13 @@ scanned pages with OCR; Section Anything needs a text layer. Better headings imp
 Three smaller benchmarks come with their scripts and saved results, with Section Anything in Free mode at
 no cost ([`benchmarks/`](benchmarks/)): on 20 public long documents, an outline plus one section is a median 18.4x
 fewer tokens than the full text (token counts only, no accuracy test); on 40 documents in four families,
-Free's section tree scores section F1 0.792 against 0.686 for PageIndex Flash's model-free tree (not a
-held-out test for Section Anything: its rules were developed on these families); and given the sections
+Free's section tree scores section F1 0.792 against 0.686 for the model-free tree of PageIndex 0.5.3
+(Flash), both without the PDFs' bookmarks (release 0.1.10, 11 November 2026; not a held-out test for
+Section Anything: its rules were developed on these families). That lead rests mainly on one family, UK
+public documents (10 documents, 0.746 against 0.466); on the other 30 (RFCs, theses and GNU manuals;
+pooled afterwards) it is 0.807 against 0.759, a difference whose 95% CI, −0.010 to +0.109,
+includes zero, so no lead is shown there. PageIndex has since reached 0.8.13, which was not tested.
+Given the sections
 that RFC errata name (plain section numbers such as "4.1", not written instructions), the
 [section lookup](packages/section-anything/README.md#looking-a-section-up-from-an-instruction)
 in 0.1.15 returns the named section with its printed number and title for all 440 held-out targets whose
