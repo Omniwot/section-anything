@@ -1123,7 +1123,8 @@ The table is release 0.1.11, run end to end from the PDFs on 13 November 2026 (o
 | Section Anything `quick` (gpt-6-luna) | 905 | **69.9** |
 | Section Anything `standard` (gpt-6-luna) | 905 | 68.0 |
 | Section Anything `free` | 905 | 61.7 |
-| Docling 2.140 (heading hierarchy on; measured October 2026; newer version below) | 905 | 49.4 |
+| Docling 2.158.0 (heading hierarchy on; measured December 2026; details below) | 905 | 56.0 |
+| Docling 2.140 (heading hierarchy on; measured October 2026) | 905 | 49.4 |
 
 On these papers `quick` is 1.9 points ahead of `standard` (95% CI +1.2 to +2.6), and `standard` is 1.9
 lower than its October run (95% CI −2.5 to −1.3). The cause is how 0.1.11 reads section titles from the
@@ -1142,7 +1143,7 @@ settings (heading hierarchy off, so every section heading comes out at one level
 `standard` outputs (gpt-6-luna, 21 October 2026, the run behind the earlier 70.0; saved outputs, not re-run;
 not release 0.1.11 in the table and not the current release) score 70.0, 14.0 above Docling 2.158.0 with
 the option (95% CI 12.9 to 15.1; higher on 730 papers, lower on 128). `free` and `quick` were not
-scored in this re-check, and the table's rows were not re-run. As above, only the heading tree is
+scored in this re-check, and the table's other rows were not re-run. As above, only the heading tree is
 compared; Docling also does layout, tables and OCR.
 
 **`free` in 0.1.18.** 0.1.18 matches many more PDFs' bookmarks to their heading lines (with the section
@@ -1192,7 +1193,9 @@ Where others win: on the 1,124 held-out READoc READMEs our `quick` and `standard
 with Docling (76.3 against 75.2; +1.1, 95% CI −0.0 to 2.2), five points below our own `free` there;
 on the 905 held-out papers Docling scored higher than `quick` on 79 papers and lower on 774 (by more
 than 0.5 points); on the 161 of those papers whose PDFs have no bookmarks, `free` is weaker than
-Docling: 48.7 against 51.1 (heading-tree TEDS; release 0.1.11, Docling 2.140 from October; `quick` 68.2,
+Docling 2.158.0 with its heading hierarchy option on: 48.7 against 56.0 (heading-tree TEDS; paired
+difference −7.4, 95% CI −10.5 to −4.2, from the saved per-paper scores of the two runs: release 0.1.11 of
+13 November 2026 and Docling of 13 to 19 December 2026; Docling 2.140 in October: 51.1; `quick` 68.2,
 `standard` 64.4); Nougat, an OCR model trained on arXiv, has the highest
 published READoc arXiv score (88.5 in the READoc paper, older tool versions; we have not run it).
 Docling and MinerU also read scanned pages with OCR; Section Anything needs a text layer.
