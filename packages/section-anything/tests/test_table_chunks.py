@@ -1,9 +1,9 @@
 """Chunks of a section with a Markdown table, and the places they come from.
 
 A printed table row has characters its line in the document text does not have: bars, the spaces beside them, empty cells, a
-backslash before a bar in a cell, and the rule line under the first row. So every place in the document text that a chunk, a
-note or an export gives has to be read off the row's cells, not counted along the printed row. The checks here do not use the
-library's own map: they know the cells and find them in the text.
+backslash before a bar in a cell and before each backslash that stands right before one, and the rule line under the first row.
+So every place in the document text that a chunk, a note or an export gives has to be read off the row's cells, not counted
+along the printed row. The checks here do not use the library's own map: they know the cells and find them in the text.
 Docling JSON built by hand; no Docling run."""
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ NOON = "The readings were taken at noon. "
 
 def markdown(rows: list[list[str]]) -> list[str]:
     """The lines of a printed table: header row, rule line, rows."""
-    lines = ["| " + " | ".join(cell.replace("|", "\\|") for cell in row) + " |" for row in rows]
+    lines = ["| " + " | ".join(re.sub(r"\\*\|", lambda m: "".join(f"\\{c}" for c in m[0]), cell) for cell in row) + " |" for row in rows]
     return [lines[0], "|" + " --- |" * len(rows[0]), *lines[1:]]
 
 
@@ -111,6 +111,20 @@ def test_a_cut_does_not_part_a_backslash_from_the_bar_it_stands_before():
         chunks = section_of(rows).chunks(max_chars=cap, min_chars=0)
         assert not any(c.text.endswith("\\") or c.text.startswith("|b") for c in chunks)
         assert "".join(re.sub(r"\s|(?<!\\)\||---|\\", "", c.text) for c in chunks) == "SignUse1" + "a|b" * 60
+
+
+def test_a_cut_keeps_a_backslash_with_the_one_that_says_it_is_text():
+    """The cell is a backslash and a bar, 40 times; printed, each of the two has a backslash before it. A cut may fall between
+    the two pairs, not inside one."""
+    rows = [["No", "Sign"], ["1", "\\|" * 40]]
+    for cap in range(30, 80):
+        tree = section_of(rows)
+        chunks = tree.chunks(max_chars=cap, min_chars=0)
+        signs = [re.sub(r"^\| No \| Sign \|\n\| --- \| --- \|\n|^\| 1 \| ?|^\| | \|$", "", c.text) for c in chunks]
+        assert all(len(c.text) <= cap for c in chunks) and len(chunks) > 2
+        assert all(re.fullmatch(r"(?:\\\\|\\\|)*", sign) for sign in signs[1:])
+        assert "".join(re.sub(r"[^\\|]", "", sign) for sign in signs[1:]).endswith("\\\\\\|" * 20)
+        assert "".join(tree.text[c.start:c.end] for c in chunks[1:]).endswith("\\|" * 20)
 
 
 def jobs(rows: int, sentences: int) -> list[list[str]]:
@@ -583,7 +597,7 @@ def random_document(rnd: random.Random) -> tuple[Builder, list[str], list[list[s
 def text_of(chunk: str, rules: set[str]) -> str:
     """The characters of a chunk's text without white space and without what the printing of a table adds."""
     kept = "\n".join(line for line in chunk.split("\n") if line not in rules)
-    return re.sub(r"\s", "", re.sub(r"(?<!\\)\||\\(?=\|)", "", kept))
+    return re.sub(r"\s", "", re.sub(r"\\([\\|])|\|", lambda m: m[1] or "", kept))
 
 
 @pytest.mark.parametrize("seed", range(120))

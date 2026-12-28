@@ -13,7 +13,7 @@ import math
 import re
 import statistics
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from itertools import groupby
 from typing import Any
@@ -329,20 +329,35 @@ def _text_edges(ext: Any) -> dict[int, tuple[list[tuple[float, float, bool]], fl
 
 
 def table_row(cells: tuple[str, ...]) -> tuple[str, Runs]:
-    """One row of a Markdown table, "| a | b |", with its `Paragraph.runs`. A bar inside a cell is written "\\|". The
+    """One row of a Markdown table, "| a | b |", with its `Paragraph.runs`. A bar inside a cell is written "\\|", and a
+    backslash right before one "\\\\": Markdown would else read the two as one mark and drop the cell's own backslash. The
     row's line in the document text is the cells with text joined by a space (`docling_input._grid`)."""
     out, runs = "|", []
     at = 0  # where the cell stands in the line
     for cell in cells:
         out += " "
-        for part in filter(None, re.split(r"(?=\|)", cell)):  # "a|b": "a", then "|b" after a backslash
-            out += "\\" if part.startswith("|") else ""
+        for escaped, part in _bar_parts(cell):
+            out += "\\" if escaped else ""
             runs.append((len(out), len(out) + len(part), at))
             out += part
             at += len(part)
         out += " |"
         at += 1 if cell else 0
     return out, runs
+
+
+def _bar_parts(cell: str) -> Iterator[tuple[bool, str]]:
+    """A cell's text in parts, each with whether it is printed after a backslash: "a|b" is "a", then "|b" after one; of
+    "a\\|b" the backslash is a part of its own, after one too."""
+    *before_bars, last = re.split(r"(?=\|)", cell)
+    for part in before_bars:
+        text = part.rstrip("\\")
+        if text:
+            yield text[0] == "|", text
+        for mark in part[len(text):]:
+            yield True, mark
+    if last:
+        yield last[0] == "|", last
 
 
 def table_rule(width: int) -> str:

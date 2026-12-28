@@ -132,6 +132,19 @@ def test_a_bar_inside_a_cell_is_escaped_and_an_empty_cell_stays_a_cell(paged):
 
 
 @BOTH
+@pytest.mark.parametrize(("cell", "printed"), [
+    (r"a\|b", r"a\\\|b"), (r"\|", r"\\\|"), (r"a\\|b", r"a\\\\\|b"), (r"|\|", r"\|\\\|"), (r"a|\ b\|", r"a\|\ b\\\|"),
+    ("a||b", r"a\|\|b"), (r"c:\new\dir", r"c:\new\dir"), (r"a\\b", r"a\\b"), ("end\\", "end\\")])
+def test_a_backslash_right_before_a_bar_is_printed_twice(cell, printed, paged):
+    """A Markdown reader takes "\\|" for a bar and then "\\\\" for a backslash, so it reads the cell's own text. Every other
+    backslash is printed as it is."""
+    b, _ref = one_table([["Sign", "Use"], [cell, "either"]], paged)
+    assert last_paragraphs(b) == [f"| Sign | Use |\n| --- | --- |\n| {printed} | either |"]
+
+
+
+
+@BOTH
 def test_a_cell_over_several_columns_or_rows_is_printed_once_in_its_first_place(paged):
     b, ref = one_table([["Name", "Week", ""], ["Ann", "Mon", "Tue"], ["", "Wed", "Thu"]], paged)
     cells = cells_of(b, ref)
