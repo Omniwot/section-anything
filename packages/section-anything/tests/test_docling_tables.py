@@ -143,6 +143,13 @@ def test_a_backslash_right_before_a_bar_is_printed_twice(cell, printed, paged):
 
 
 @BOTH
+def test_a_backslash_before_a_bar_in_backticks_is_printed_twice_too(paged):
+    """Inside a code span a Markdown reader shows both backslashes (a known limit); a bar alone there is shown right."""
+    b, _ref = one_table([["Sign", "Use"], [r"`p\|q`", r"`x|y`"]], paged)
+    assert last_paragraphs(b) == ["| Sign | Use |\n| --- | --- |\n| `p\\\\\\|q` | `x\\|y` |"]
+
+
+@BOTH
 def test_cells_that_start_in_one_place_are_joined_by_a_space_and_none_is_lost(paged):
     """Docling writes one cell for each place; JSON edited by hand may hold more."""
     b, ref = one_table([["Jars", "Lids"], ["12 red", "15 red"]], paged)
