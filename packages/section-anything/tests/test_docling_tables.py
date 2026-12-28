@@ -9,12 +9,14 @@ from __future__ import annotations
 import copy
 import pickle
 import sys
+import time
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
 
 import section_anything
+from section_anything import docling_input
 from section_anything.chunking import MARKDOWN_TABLE
 
 from test_docling_no_pages import Builder, outline
@@ -310,6 +312,58 @@ def test_printed_tables_count_toward_max_chars():
 
 
 # -- JSON that Docling does not write --------------------------------------------------------------
+
+
+def test_the_time_for_cells_in_one_place_grows_with_their_number_only():
+    """Against as many cells, each in its own row: the time for both grows with their number."""
+
+    def best(rows: list[list[tuple[dict[str, Any], str]]]) -> float:
+        times = []
+        for _run in range(3):
+            start = time.perf_counter()
+            assert docling_input._grid(rows) is not None
+            times.append(time.perf_counter() - start)
+        return min(times)
+
+    def cell(row: int, column: int) -> tuple[dict[str, Any], str]:
+        return {"start_row_offset_idx": row, "start_col_offset_idx": column}, "a jar of plum jam"
+
+    n = 60_000
+    apart = best([[cell(row, 0), cell(row, 1)] for row in range(n // 2)])
+    assert best([[cell(0, 0) for _ in range(n)], [cell(1, 0), cell(1, 1)]]) < 5 * apart
+
+
+@BOTH
+@pytest.mark.parametrize("groups", [1, 400], ids=["one group", "groups that share one"])
+@pytest.mark.parametrize("heading", [False, True], ids=["empty", "with a heading"])
+def test_a_group_that_many_cells_share_is_read_once_for_a_table(monkeypatch, paged, groups, heading):
+    """400 cells and a group of 400 items: reading the group for each cell would be 160,000 reads."""
+    b, ref = one_table([["Jar", f"No {k}"] for k in range(200)], paged)
+    shared = b.group(ref)
+    if heading:
+        b.heading("Shelf two", 2, parent=shared)
+    for _ in range(400):
+        b.group(shared)
+    if groups == 1:
+        of_cell = [shared] * 400
+    else:
+        of_cell = [b.group(ref) for _ in range(400)]
+        for one in of_cell:
+            b._node(one)["children"].append({"$ref": shared})
+    for c, group in zip(cells_of(b, ref), of_cell, strict=True):
+        c["ref"] = {"$ref": group}
+    reads = 0
+    resolve = docling_input._resolve
+
+    def counting(d: dict, item: str) -> dict:
+        nonlocal reads
+        reads += 1
+        return resolve(d, item)
+
+    monkeypatch.setattr(docling_input, "_resolve", counting)
+    body = section_anything.section(b.d).to_markdown(body=True)
+    assert reads < 8_000
+    assert ("| Jar | No 0 |\n| --- | --- |\n| Jar | No 1 |\n" in body) == (not heading)
 
 
 @BOTH
