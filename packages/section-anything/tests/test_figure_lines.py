@@ -262,7 +262,7 @@ def test_numbers_with_text_on_both_sides_are_no_line_numbers():
     assert "5" not in _back(ext)
 
 
-@pytest.mark.parametrize("gap, back", [(0.0, 0), (-0.9, 0), (-1.1, 30)])
+@pytest.mark.parametrize("gap, back", [(0.0, 0), (-0.9, 0), (-1.0, 0), (-1.1, 30)])
 def test_the_text_beside_line_numbers_can_touch_them(gap, back):
     """The text starts at x = 100; the numbers end there, or up to one point further in."""
     ext = _numbered(3, 3, 10, start=10, x=90.0 - gap)
