@@ -1194,12 +1194,135 @@ def _edge_body_lines(ext: Extraction) -> set[int]:
     return out
 
 
+# Lines of figures (`_figure_lines`). A page number stands near the page's edge: in the development documents the
+# deepest ones, in two series of books, stood 16% to 17% of the page's height in. A line of figures further in than
+# `PAGE_NUMBER_DEPTH` belongs to the page's text. Nearer to the edge it does when others stand beside it: a page number
+# stands alone or beside a running head's words, a table's row holds several figures. "Beside" allows for cells set in
+# another size or a little higher than their row.
+PAGE_NUMBER_DEPTH = 0.18
+BESIDE_SHARE, BESIDE_MIN = 0.35, 2.0  # of the line's own height; points
+BESIDE_FIGURES, BESIDE_OTHERS = 2, 3  # lines of figures beside a line of figures; beside any other line
+# A page set sideways without /Rotate is read one character a line, so its figures are loose digits.
+TURNED_LINES, TURNED_SHARE = 50, 0.8
+# Line numbers in the margin of a draft: how many in a column when they go up by one, and when they go up by five, and
+# on how many pages the column comes back.
+LINE_NUMBERS = {1: 10, 5: 5}
+LINE_NUMBER_PAGES, LINE_NUMBER_SHARE = 3, 0.3
+LINE_NUMBER_DIGITS = 5
+_DASHES = re.compile(r"\s*[-–—]{1,3}\s*")
+
+
+def _is_figures(text: str) -> bool:
+    """A line of figures: a digit and no letter, or one to three dashes and nothing else (an empty cell)."""
+    if any(map(str.isalpha, text)):
+        return False
+    return any(map(str.isdigit, text)) or _DASHES.fullmatch(text) is not None
+
+
+def _is_turned(on_page: list[Line]) -> bool:
+    """The page's text is set sideways: nearly all of its many lines are one character long."""
+    return len(on_page) >= TURNED_LINES and sum(len(ln.text.strip()) == 1 for ln in on_page) > TURNED_SHARE * len(on_page)
+
+
+def _windows(x: float, width: float) -> tuple[int, int]:
+    """The two windows of `width` points that hold `x`; they start every half width, so two places up to half a width
+    apart are always in one window."""
+    k = math.floor(x / (width / 2))
+    return k, k - 1
+
+
+def _counting_runs(column: list[tuple[int, Line]]) -> list[list[Line]]:
+    """The runs of a column of numbers, from the top, that go up by one step of `LINE_NUMBERS` and are long enough."""
+    runs, a = [], 0
+    while a + 1 < len(column):
+        step, b = column[a + 1][0] - column[a][0], a + 1
+        if step in LINE_NUMBERS:
+            while b + 1 < len(column) and column[b + 1][0] - column[b][0] == step:
+                b += 1
+            if b - a + 1 >= LINE_NUMBERS[step]:
+                runs.append([ln for _n, ln in column[a:b + 1]])
+        a = b
+    return runs
+
+
+def _margin_line_numbers(ext: Extraction, on_page: dict[int, list[Line]]) -> set[int]:
+    """The line numbers in a document's margin: whole numbers in one column, flush left or right, that go up line by
+    line (`LINE_NUMBERS`), with no other text on their side of the page in those rows, at one place on three pages or
+    more and on three in ten of the document's pages. A column of a table that is numbered in this way on that many
+    pages is read as line numbers too."""
+    pages: dict[tuple[bool, str, int], set[int]] = {}  # (left margin, the flush edge, its window) -> pages
+    held: dict[tuple[bool, str, int], set[int]] = {}
+    for n, on in on_page.items():
+        whole = [(int(t), ln) for ln in on if len(t := ln.text.strip()) <= LINE_NUMBER_DIGITS and t.isdecimal()]
+        if len(whole) < min(LINE_NUMBERS.values()):
+            continue
+        whole.sort(key=lambda x: -x[1].y0)
+        for side in ("x0", "x1"):
+            columns: dict[int, list[tuple[int, Line]]] = {}
+            for number, ln in whole:
+                for w in _windows(getattr(ln, side), 6.0):
+                    columns.setdefault(w, []).append((number, ln))
+            for run in (r for column in columns.values() for r in _counting_runs(column)):
+                ids = {ln.i for ln in run}
+                rows = [ln for ln in on if run[-1].y0 <= (ln.y0 + ln.y1) / 2 <= run[0].y1 and ln.i not in ids]
+                after, before = min(ln.x1 for ln in run) - 1, max(ln.x0 for ln in run) + 1
+                left = all(ln.x0 >= after for ln in rows)
+                if rows and (left or all(ln.x1 <= before for ln in rows)):
+                    for w in _windows(getattr(run[0], side), 12.0):
+                        pages.setdefault((left, side, w), set()).add(n)
+                        held.setdefault((left, side, w), set()).update(ids)
+    least = max(LINE_NUMBER_PAGES, LINE_NUMBER_SHARE * len(ext.pages))
+    return {i for place, ns in pages.items() if len(ns) >= least for i in held[place]}
+
+
+def _figure_lines(ext: Extraction) -> set[int]:
+    """The lines of figures, and the other lines of rows of figures, that look like page numbers or repeat from page to
+    page and yet belong to the page's text: most are rows of tables.
+
+    A line of figures (`_is_figures`) comes back when it stands further than `PAGE_NUMBER_DEPTH` of the page's height
+    from its top and its foot, or when `BESIDE_FIGURES` other lines of figures stand beside it: their middles within
+    `BESIDE_SHARE` of its height of its own, and within `BESIDE_MIN` points at the least. Any other line (a row's name,
+    "..") comes back beside `BESIDE_OTHERS` lines of figures.
+
+    What is furniture by more than its place, its shape or a repeat never comes back (the third part of
+    `_furniture_parts`), nor does a line of a page set sideways (`_is_turned`) or a line number in the margin
+    (`_margin_line_numbers`)."""
+    furniture, _band_only, known = _parts_of(ext)
+    left_out = furniture - known
+    if not left_out:
+        return set()
+    heights = {p.n: (p.origin_y, p.height) for p in ext.pages}
+    on_page: dict[int, list[Line]] = {}
+    for ln in ext.lines:
+        on_page.setdefault(ln.page, []).append(ln)
+    back: set[int] = set()
+    for n, on in on_page.items():
+        out = [ln for ln in on if ln.i in left_out]
+        if not out or _is_turned(on):
+            continue
+        figures = {ln.i: (ln.y0 + ln.y1) / 2 for ln in on if _is_figures(ln.text)}
+        middles = sorted(figures.values())
+        oy, h = heights[n]
+        for ln in out:
+            is_figures = ln.i in figures
+            if is_figures and min(oy + h - ln.y1, ln.y0 - oy) > PAGE_NUMBER_DEPTH * h:
+                back.add(ln.i)
+                continue
+            middle, reach = (ln.y0 + ln.y1) / 2, max(BESIDE_MIN, BESIDE_SHARE * (ln.y1 - ln.y0))
+            beside = bisect.bisect_right(middles, middle + reach) - bisect.bisect_left(middles, middle - reach)
+            if beside - is_figures >= (BESIDE_FIGURES if is_figures else BESIDE_OTHERS):
+                back.add(ln.i)
+    return back - _margin_line_numbers(ext, on_page) if back else back
+
+
 def text_furniture_of(ext: Extraction) -> set[int]:
     """The lines the text exports leave out (the bodies behind chunks, `to_markdown(body=True)` and the interop and
     MCP exports). For a PDF's own lines, with or without Docling hints, the set of `furniture_of` without the lines of
     the body column that reach into the page's top or bottom band (`_edge_body_lines`): they come back in the text of
     the section they fall in and change no heading, level or page range, since the sections are still found without
-    them. Running heads, footers and page numbers stay out.
+    them. So do the lines of figures inside the page and the rows of figures near its edge (`_figure_lines`), most of
+    them rows of tables, which the page-number test and the repeat tests take for page numbers and running heads.
+    Running heads, footers and page numbers stay out.
 
     When the lines are a Docling document's, each line is a whole box: a paragraph, a list item, or a table row that
     carries the whole table's box, so the band test of `furniture_of` drops a paragraph or table that merely reaches
@@ -1219,7 +1342,7 @@ def text_furniture_of(ext: Extraction) -> set[int]:
     its table, not a page number or a running head."""
     hints = ext._derived.get("docling")
     if hints is None or not hints.lines_from_docling:
-        return _cached("text_furniture", ext, lambda e: furniture_of(e) - _edge_body_lines(e))
+        return _cached("text_furniture", ext, lambda e: furniture_of(e) - _edge_body_lines(e) - _figure_lines(e))
     return _cached("docling_text", ext, lambda e: _docling_text(e, hints))[0]
 
 
