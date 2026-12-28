@@ -130,8 +130,8 @@ at a time.
 
 These are the prompts measured in our tests: a model read the full text of two to five sample
 documents of one type and wrote the sheet (at most about 1,400 words). Measured with
-`standard` and the default `keep_strong`, section F1 against hand-checked section keys (research
-findings F069 and F075, pre-registered):
+`standard` and the default `keep_strong`, section F1 against hand-checked section keys
+(pre-registered):
 
 - Claude Haiku 5.5 with sheets it wrote itself: +0.081 (95% CI +0.037 to +0.127) on 39 held-out
   documents of four types (UK public documents, RFCs, theses, GNU manuals); gpt-6-luna with its own sheets:
@@ -489,7 +489,7 @@ section-anything report.json --separate-footnotes --format json
 - `tree.possible_misses` (also in `to_dict()`): lines with heading evidence that the result does not
   have as headings, best first, with page, text, the evidence in words and a score from 0 to 1, at
   most one per 5 pages. It is a short list to check by eye: on held-out documents it held 1% to 4% of
-  the headings `free` missed, at 0.2 to 0.5 wrong entries per 10 pages (research finding F057).
+  the headings `free` missed, at 0.2 to 0.5 wrong entries per 10 pages.
 - `tree.warnings` (also in `to_dict()` and the JSON output, and logged as warnings): what the run
   could not read, in plain words. "no readable text on 3 of 40 pages (pages 2, 17-18)" names the
   pages that gave no text while others did: blank pages, images or scans (which need OCR first), or
@@ -667,7 +667,7 @@ partial link to the section above it), and text placed in the wrong section reso
 references from there.
 
 Measured on xref-bench, text-only track (link-stripped PDFs, references and targets from the
-publishers' source markup; RFCs and GNU manuals only; research finding F095), test split, one
+publishers' source markup; RFCs and GNU manuals only), test split, one
 pre-registered run of release 0.1.12's resolver with `free` sections and no model: 130 documents
 (116 RFCs, 14 GNU manuals), 8,242 scored references, end-to-end F1 (found and resolved correctly)
 0.905 against 0.709 for the benchmark's regex baseline (+0.197, 95% interval +0.152 to +0.253).
@@ -1128,8 +1128,8 @@ The table is release 0.1.11, run end to end from the PDFs on 13 November 2026 (o
 
 On these papers `quick` is 1.9 points ahead of `standard` (95% CI +1.2 to +2.6), and `standard` is 1.9
 lower than its October run (95% CI −2.5 to −1.3). The cause is how 0.1.11 reads section titles from the
-printed line (paragraph text left in run-in titles, wrapped titles cut, ligatures, number dots; research
-finding F145). 0.1.12 fixes the first three: re-scored at no cost on the saved outputs, `standard` gains 0.83
+printed line (paragraph text left in run-in titles, wrapped titles cut, ligatures, number dots).
+0.1.12 fixes the first three: re-scored at no cost on the saved outputs, `standard` gains 0.83
 on these papers (95% CI +0.64 to +1.03). The scores above are 0.1.11's.
 
 **Docling 2.158 (re-checked December 2026).** Docling's heading levels have improved since the October
