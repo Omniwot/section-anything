@@ -497,7 +497,7 @@ def _furniture(ext: Extraction, whole_boxes: bool = False) -> set[int]:
     return _furniture_parts(ext, whole_boxes)[0]
 
 
-def _furniture_parts(ext: Extraction, whole_boxes: bool = False) -> tuple[set[int], set[int]]:
+def _furniture_parts(ext: Extraction, whole_boxes: bool = False) -> tuple[set[int], set[int], set[int]]:
     """Running headers/footers and page numbers: text that repeats (digits
     masked) at about the same height on many pages, or the same text at the
     same height on three pages in a row (a header that changes with each part,
@@ -516,12 +516,13 @@ def _furniture_parts(ext: Extraction, whole_boxes: bool = False) -> tuple[set[in
     by: every rule here is off, and its furniture is what Docling labels a page header or footer or
     puts outside the body layer.
 
-    Returns the furniture and, as a part of it, the lines that only the band test puts there: no other
-    rule here, no running head of `_zone_heads`, no Docling label and no artifact mark
-    (`text_furniture_of` reads them again)."""
+    Returns the furniture; as a part of it, the lines that only the band test puts there: no other
+    rule here, no running head of `_zone_heads`, no Docling label and no artifact mark; and the lines of
+    those three, which are furniture by more than their place, their shape or a repeat
+    (`text_furniture_of` reads the last two again)."""
     hints = ext._derived.get("docling")  # Docling's page headers and footers (docling_input)
     if hints is not None and hints.no_pages:
-        return set(hints.furniture), set()
+        return set(hints.furniture), set(), set(hints.furniture)
     whole_boxes = whole_boxes and hints is not None and hints.lines_from_docling
     headings = hints.headers if hints is not None else set()
     seen: dict[tuple[str, int], set[int]] = {}
@@ -561,8 +562,13 @@ def _furniture_parts(ext: Extraction, whole_boxes: bool = False) -> tuple[set[in
     out = {i for i in out if i + 1 in out or not split_number(ext, ext.lines[i])}
     out = out | hints.furniture if hints is not None else out
     marked = _marked_furniture(ext, out)
-    band_only = (band_only & out) - zone - marked - (hints.furniture if hints is not None else set())
-    return out | marked, band_only
+    known = zone | marked | (hints.furniture if hints is not None else set())
+    return out | marked, (band_only & out) - known, known
+
+
+def _parts_of(ext: Extraction) -> tuple[set[int], set[int], set[int]]:
+    """`_furniture_parts` with the plain tests, worked out once per extraction."""
+    return _cached("furniture_parts", ext, _furniture_parts)
 
 
 # A tagged PDF's own marks (F236): the artifact types read as furniture, and the share of a page's or the document's
@@ -1091,7 +1097,7 @@ def furniture_of(ext: Extraction) -> set[int]:
     """The lines left out when sections are found: running heads and footers, page numbers, and lines of body size
     whose box reaches into the page's top or bottom band (`_furniture`). Headings, contents, levels, possible misses
     and heading boxes all read the document without these lines, for every kind of input."""
-    return _cached("furniture", ext, _furniture)
+    return _cached("furniture", ext, lambda e: _parts_of(e)[0])
 
 
 # Body lines in the edge bands (`_edge_body_lines`). Both numbers are in body sizes or pages, not tuned to a document.
@@ -1131,7 +1137,7 @@ def _edge_body_lines(ext: Extraction) -> set[int]:
     or a list). A line whose text, digits masked, also reaches into the same band on another page never comes back:
     that is a running head or footer, whatever its spacing. With no lines at the step on three pages at an edge,
     nothing comes back there."""
-    band_only = _cached("band_only", ext, lambda e: _furniture_parts(e)[1])
+    band_only = _parts_of(ext)[1]
     if not band_only:
         return set()
     body = ext.body_size()
@@ -1230,7 +1236,7 @@ def _docling_text(ext: Extraction, hints: DoclingHints) -> tuple[set[int], set[i
     """For a Docling document's own lines: (`text_furniture_of`, `table_rows_kept`). The line rules leave out what
     `furniture_of` holds minus the lines the whole-box test brings back, except those inside a picture; the rows of a
     table printed as a Markdown table are left out only with their whole table."""
-    furniture, band_only = _furniture_parts(ext, whole_boxes=True)
+    furniture, band_only, _known = _furniture_parts(ext, whole_boxes=True)
     out = furniture_of(ext) & (furniture | hints.in_picture)
     if not hints.rows or hints.no_pages:
         return out, set()
