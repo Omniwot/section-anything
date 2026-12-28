@@ -757,6 +757,34 @@ def test_a_page_head_set_as_a_table_on_two_pages_only_is_not_known_as_one():
     assert text.count("| Bakery handbook | Copy 4 |\n| --- | --- |\n| Kitchen | Page ") == 2
 
 
+def test_two_cells_that_share_a_group_with_a_heading_are_both_read_from_it():
+    """Both cells are printed empty, and what the group holds follows the first one's row, once."""
+    b, ref = one_table([["Jar", "Lid"], ["plum", "red"], ["pear", "blue"]], False)
+    group = b.group(ref)
+    b.heading("Inside", 3, parent=group)
+    b.para("Kept on the top shelf.", parent=group)
+    for cell in (cells_of(b, ref)[2], cells_of(b, ref)[4]):  # "plum" and "pear"
+        cell["ref"] = {"$ref": group}
+    tree = section_anything.section(b.d)
+    assert [s["title"] for s in tree.sections] == ["Shelf", "Inside"]
+    assert tree.section_bodies() == [
+        ["The jars on the shelf were counted at noon and again in the evening.", "Jar Lid red"], ["Kept on the top shelf.", "blue"]]
+
+
+@pytest.mark.parametrize(("paged", "with_text", "expected"), [
+    (False, 0, ["Jar Lid red", "Kept on the top shelf.", "blue"]), (False, 1, ["Jar Lid red blue", "Kept on the top shelf."]),
+    (True, 0, ["Jar Lid red blue Kept on the top shelf."]), (True, 1, ["Jar Lid red blue Kept on the top shelf."])])
+def test_a_table_with_two_cell_groups_stays_words_whichever_of_them_has_text(paged, with_text, expected):
+    """The other group is empty. The order in which the groups are looked at can change with Python's hash seed, so each of them
+    is once the one with text."""
+    b, ref = one_table([["Jar", "Lid"], ["", "red"], ["", "blue"]], paged)
+    groups = [b.group(ref), b.group(ref)]
+    b.para("Kept on the top shelf.", parent=groups[with_text])
+    for cell, group in zip((cells_of(b, ref)[2], cells_of(b, ref)[4]), groups, strict=True):
+        cell["ref"] = {"$ref": group}
+    assert last_paragraphs(b) == expected
+
+
 def test_a_foot_table_that_the_line_rules_leave_out_only_in_part_is_printed_whole():
     """On three of twenty pages, near the foot: the row of numbers alone is left out as a page number would be, the row of words
     is not. So the table is data, although its words come back."""
