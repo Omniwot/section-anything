@@ -16,7 +16,8 @@ from typing import Any
 #
 # PRIVATE library names. section-anything has no public block-level interface yet (per section: heading, level,
 # body paragraphs and one box per page), so this module uses names its docs/STABILITY.md does not promise:
-# `section_anything.export.heading_lines`, `heading_text` and `reflow`, the resolved sections' `first_line` and
+# `section_anything.export.heading_lines`, `heading_text` and `reflow`, `section_anything.structure.returned_figures`
+# (when the release has it) and `text_furniture_of`, the resolved sections' `first_line` and
 # `title_from_text` keys, and the extraction's lines (`i`, `page`, `text`, `x0`, `x1`, `y0`, `y1`, `size`). The
 # pin in pyproject.toml stops below 1.1 for that reason. Move to public names when the library has them.
 from section_anything.export import heading_lines as _heading_lines
@@ -34,12 +35,25 @@ def _positions(lines: list[Any]) -> list[dict]:
     return [{"type": "bbox", "anchor": str(p), "range": [round(v, 2) for v in r]} for p, r in sorted(pages.items())]
 
 
+def _returned_figures(ext: Any, furniture: set[int]) -> set[int]:
+    """The lines of figures (cells of tables, most of them) that the section text has and the sections were found
+    without: no heading line is among them. None with a release of section-anything that does not name them, and none
+    when `furniture` is not what the library's section text leaves out."""
+    from section_anything import structure
+
+    returned = getattr(structure, "returned_figures", None)
+    if returned is None or getattr(ext, "_derived", None) is None or not structure.text_furniture_of(ext).issubset(furniture):
+        return set()
+    return returned(ext)
+
+
 def build_blocks(ext: Any, sections: list[dict], furniture: set[int] | None = None,
                  synthetic_titles: bool = False) -> tuple[list[dict], str]:
     """Returns (blocks, document title). Each block: content, heading, level, parent_headings,
     session_type, is_title_block, positions."""
     from lightrag.parser._markdown import render_heading_line
 
+    figures = _returned_figures(ext, furniture) if furniture is not None else set()
     furniture = furniture or set()
     lines = ext.lines
     body = [s for s in sections if "front_matter" not in s.get("flags", [])]
@@ -67,12 +81,13 @@ def build_blocks(ext: Any, sections: list[dict], furniture: set[int] | None = No
         head = heading_text(sec)
         is_title = "doc_title" in sec.get("flags", [])
         level = 0 if is_title else max(1, int(sec["level"]))
-        n_head = _heading_lines(seg, head)
+        named = [ln for ln in seg if ln.i not in figures]
+        printed = {ln.i for ln in named[:_heading_lines(named, head)]}  # the lines that print the heading
         if not is_title:
             stack = [(lv, h) for lv, h in stack if lv < level]
         parents = [h for _lv, h in stack]
         heading_line = render_heading_line(max(level, 1), head)
-        paras = _reflow(seg[n_head:])
+        paras = _reflow([ln for ln in seg if ln.i not in printed])
         blocks.append({"content": "\n".join([heading_line, *paras]), "heading": head, "level": level,
                        "parent_headings": parents, "session_type": "body", "is_title_block": is_title,
                        "positions": _positions(seg)})
