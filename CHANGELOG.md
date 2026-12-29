@@ -3,6 +3,17 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Added
+
+- **`tree.warnings` names the pages whose text comes out as single letters.** Text printed sideways on an upright page
+  (a wide table turned by 90 degrees, for example) is read as one letter per line, and nothing said so. Now a run on a PDF
+  with such pages adds one line to `tree.warnings`, to `warnings` in `to_dict()` and the JSON output, and to the log:
+  "text on 5 of 90 pages (pages 67-70, 81) comes out as single letters, one per line: ...". A page is named from 150 such
+  letters on. The text is still not repaired: the sections, the text, the chunks, the exports and saved files are as in
+  0.1.29. A Docling document never gets this line. [Known limits](docs/LIMITS.md#what-is-read) says what is not named.
+
 ## 0.1.29 (2026-12-28)
 
 Small repairs to what 0.1.28 added. The sections found for a document are the same as in 0.1.28, and so are the files that
