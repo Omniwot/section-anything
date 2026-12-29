@@ -452,9 +452,9 @@ def _is_abstract(sec: dict) -> bool:
 
 def mark_title_on_tie(sections: list[dict], ext: Extraction) -> None:
     """Quick and Standard: flag the first heading as the document's title (`doc_title`) also when it is only as large as
-    the largest other heading, if an Abstract is among the next `ABSTRACT_WITHIN` headings. Many papers set their title
-    in the size of the section headings, where `mark_doc_title` flags nothing; a heading right before an abstract is
-    the title all the same. The other conditions are `mark_doc_title`'s. Not for Docling's own lines."""
+    the largest other heading, if an Abstract is among the next `ABSTRACT_WITHIN` headings. Some papers set their title
+    in the size of the section headings, where `mark_doc_title` flags nothing; the abstract soon after it is the sign
+    used instead of the size. The other conditions are `mark_doc_title`'s. Not for Docling's own lines."""
     body = [s for s in sections if "front_matter" not in s["flags"]]
     if (not _docling_lines(ext) and not any("doc_title" in s["flags"] for s in body)
             and any(_is_abstract(s) for s in body[1:1 + ABSTRACT_WITHIN])
@@ -464,8 +464,8 @@ def mark_title_on_tie(sections: list[dict], ext: Extraction) -> None:
 
 def _named_by_bookmark(heads: list[dict], items: list[Anchored], ext: Extraction) -> dict[int, int]:
     """The level of each heading that a bookmark names, by the heading's id(): the heading starts on the bookmark's line,
-    or on the line above it when its number or label stands there alone ("2" or "CHAPTER 2" over the title) and its
-    title is the bookmark's or that line's."""
+    or on the line above it, on the same page, when no heading starts on the bookmark's line and its title is the
+    bookmark's or that line's (a number or label over the title: "2" or "CHAPTER 2")."""
     at = {a.line: a for a in items}
     starts = {s["first_line"] for s in heads}
     out = {}
@@ -482,14 +482,18 @@ def _named_by_bookmark(heads: list[dict], items: list[Anchored], ext: Extraction
 
 
 def levels_from_bookmarks(sections: list[dict], ext: Extraction) -> tuple[list[dict], int]:
-    """Quick and Standard: where the PDF has usable bookmarks (`outline_backbone`), a heading that a bookmark names
-    (`_named_by_bookmark`) takes the bookmark's level, as `free` reads it. A heading that no bookmark names keeps its
-    place: it moves by as many levels as the nearest named heading before it, or as the first named one when it stands
-    before all of them. The document's title and the front matter stand outside the hierarchy and take no part.
+    """Quick and Standard, only with the setting `bookmark_levels` (off by default): where the PDF has usable bookmarks
+    (`outline_backbone`), a heading that a bookmark names (`_named_by_bookmark`) takes the bookmark's level, as `free`
+    reads it. A heading that no bookmark names moves by as many levels as the nearest named heading before it, or as
+    the first named one when it stands before all of them, but never above level 1. The document's title and the front
+    matter stand outside the hierarchy and take no part.
 
-    Bookmarks only: a printed contents page gives titles and page numbers, and its levels are read from its layout,
-    less surely than a model reads them from the document. Not for Docling's own lines either, whose outline is
-    Docling's levels. Returns the sections, with their spans, and how many headings changed level."""
+    Known to go wrong: a chapter whose label and title the answer lists as two headings (the title moves up beside its
+    label), an unnamed heading after a deeper named one (it takes that one's move), and an outline with one level
+    whose entries' labels and numbers do not show the levels (every named heading goes to level 1).
+
+    Bookmarks only: a printed contents page is not used. Nor are Docling's own lines, whose outline is Docling's
+    levels. Returns the sections, with their spans, and how many headings changed level."""
     heads = [s for s in sections if not {"front_matter", "doc_title"} & set(s["flags"])]
     if not heads or not ext.outline or _docling_lines(ext):
         return sections, 0

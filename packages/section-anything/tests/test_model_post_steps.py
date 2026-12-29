@@ -1,5 +1,5 @@
-"""Quick and Standard after the model has answered: levels from the PDF's bookmarks (`bookmark_levels`) and the title
-flag on a size tie (`title_on_tie`). Fake model only."""
+"""Quick and Standard after the model has answered: levels from the PDF's bookmarks (`bookmark_levels`, off by default) and the title
+flag on a size tie (`title_on_tie`, on by default). Fake model only."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from test_modes import _fake
 
 BODY = "Plain text of this part runs on in the regular face at body size, as paragraphs do."
 OFF = {"bookmark_levels": False, "title_on_tie": False}
+ON = {"bookmark_levels": True, "title_on_tie": True}
 # (text, size, the bookmark's level or None): one page for each group
 TREE = [[("Harbour Handbook", 20, None)],
         [("1 Boats", 14, 1), ("1.1 Rowing", 12, 2)],
@@ -78,7 +79,7 @@ def test_named_headings_take_the_bookmarks_levels_and_the_others_keep_their_plac
     ext, at = _doc(TREE)
     answer = {at["Harbour Handbook"]: 1, at["1 Boats"]: 1, at["1.1 Rowing"]: 1, at["1.2 Sailing"]: 1, at["Knots"]: 2,
               at["2 Weather"]: 2, at["2.1 Wind"]: 2}
-    sections, metrics, _ = _run(monkeypatch, ext, answer, mode)
+    sections, metrics, _ = _run(monkeypatch, ext, answer, mode, bookmark_levels=True)
     assert _levels(sections) == {"Harbour Handbook": 1, "1 Boats": 1, "1.1 Rowing": 2, "1.2 Sailing": 2, "Knots": 3,
                                  "2 Weather": 1, "2.1 Wind": 2}
     assert metrics["levels_from_bookmarks"] == 4
@@ -98,11 +99,26 @@ def test_headings_before_the_first_named_one_move_with_it(monkeypatch):
                     [("3 Tides", 14, 2)]])
     answer = {at["Harbour Handbook"]: 1, at["1 Boats"]: 1, at["2 Weather"]: 1, at["2.1 Wind"]: 2, at["3 Tides"]: 1}
     want = {"Harbour Handbook": 1, "1 Boats": 1, "2 Weather": 1, "2.1 Wind": 2, "3 Tides": 1}
-    sections, _, _ = _run(monkeypatch, ext, answer)
+    sections, _, _ = _run(monkeypatch, ext, answer, bookmark_levels=True)
     assert _levels(sections) == want  # beside the title, as every mode sets them
     assert "doc_title" in sections[0]["flags"]
     got, changed = pipeline.levels_from_bookmarks([_sec(i, lv, ext) for i, lv in list(answer.items())[1:]], ext)
     assert [s["level"] for s in got] == [2, 2, 3, 2] and changed == 4
+
+
+def test_before_the_first_named_heading_the_first_ones_move_counts():
+    ext, at = _doc([[("Foreword", 14, None), ("1 Boats", 14, 2)], [("1.1 Rowing", 12, 4), ("2 Weather", 14, 2)]])
+    secs = [_sec(i, 1, ext) for i in at.values()]  # moves: none of its own, +1, +3, +1
+    assert [s["level"] for s in pipeline.levels_from_bookmarks(secs, ext)[0]] == [2, 2, 4, 2]
+    secs = [_sec(at["Foreword"], 1, ext), _sec(at["1 Boats"], 2, ext), _sec(at["1.1 Rowing"], 2, ext), _sec(at["2 Weather"], 1, ext)]
+    assert [s["level"] for s in pipeline.levels_from_bookmarks(secs, ext)[0]] == [1, 2, 4, 2]  # 0, +2, +1
+
+
+def test_levels_that_already_agree_give_the_same_sections_back():
+    ext, at = _doc(TREE[1:])
+    secs = [_sec(i, lv, ext) for i, lv in zip(at.values(), (1, 2, 2, 3, 1, 2), strict=True)]
+    got, changed = pipeline.levels_from_bookmarks(secs, ext)
+    assert got is secs and changed == 0
 
 
 def test_no_heading_goes_above_level_1():
@@ -120,6 +136,8 @@ def test_the_title_and_the_front_matter_take_no_part():
     got, changed = pipeline.levels_from_bookmarks(secs, ext)
     assert [s["level"] for s in got] == [2, 3, 2, 3, 3] and changed == 3
     assert [s["level"] for s in secs] == [1, 3, 1, 1, 1]  # the sections passed in are left as they were
+    secs[1]["level"] = 1  # the front matter goes to the smallest level there is, the title's counted
+    assert [s["level"] for s in pipeline.levels_from_bookmarks(secs, ext)[0]] == [1, 1, 2, 3, 3]
 
 
 @pytest.mark.parametrize("above", ["2", "CHAPTER TWO"])
@@ -133,6 +151,24 @@ def test_a_number_or_label_alone_above_the_bookmarks_line_starts_the_same_headin
     assert [s["level"] for s in pipeline.levels_from_bookmarks(other, ext)[0]] == [1, 2, 2]
     both = [*secs, _sec(at["Weather"], 1, ext)]
     assert [s["level"] for s in pipeline.levels_from_bookmarks(both, ext)[0]] == [1, 2, 2, 1]
+
+
+@pytest.mark.parametrize("title", ["Weather along the northern", "Weather along the northern coast"])
+def test_the_line_above_is_named_by_the_bookmarks_title_or_by_the_lines_text(title):
+    # The bookmark leaves out the last word of the printed title.
+    line = "Weather along the northern coast"
+    ext, at = _doc([[("1 Boats", 14, 1), ("1.1 Rowing", 12, 2)], [("2", 14, None), (line, 14, 1)], [("Tides", 14, 1)]], per=0)
+    ext.outline[2].title = "Weather along the northern"
+    assert [a.title for a in pipeline.outline_backbone(ext)[0]][2] == ext.outline[2].title
+    secs = [_sec(at["1 Boats"], 1, ext), _sec(at["1.1 Rowing"], 1, ext), _sec(at["2"], 1, ext, title, "2")]
+    assert [s["level"] for s in pipeline.levels_from_bookmarks(secs, ext)[0]] == [1, 2, 1]
+
+
+def test_a_label_on_the_page_before_the_bookmarks_line_is_not_named():
+    ext, at = _doc([[("1 Boats", 14, 1), ("1.1 Rowing", 12, 2), ("CHAPTER TWO", 14, None)], [("Weather", 14, 1), ("Tides", 14, 1)]], per=0)
+    assert at["Weather"] == at["CHAPTER TWO"] + 1
+    secs = [_sec(at["1 Boats"], 1, ext), _sec(at["1.1 Rowing"], 1, ext), _sec(at["CHAPTER TWO"], 1, ext, "Weather", "CHAPTER TWO")]
+    assert [s["level"] for s in pipeline.levels_from_bookmarks(secs, ext)[0]] == [1, 2, 2]
 
 
 def test_a_one_level_outline_takes_the_levels_of_its_labels():
@@ -265,7 +301,21 @@ def test_the_title_is_on_page_1_and_not_doclings():
     assert _flagged(secs, ext) == []
     ext._derived["docling"] = DoclingHints()
     assert _flagged(secs, ext) == [0]
-    assert _flagged(secs[:1], ext) == [0] and _flagged([], ext) == []
+
+
+def test_one_heading_alone_is_not_flagged():
+    for rule in (pipeline.mark_doc_title, pipeline.mark_title_on_tie):
+        for count in (0, 1):
+            secs, ext = _paper()
+            rule(secs[:count], ext)
+            assert not any(s["flags"] for s in secs)
+
+
+@pytest.mark.parametrize(("size", "want"), [(15, ["doc_title"]), (14.9, []), (14.5, []), (14, []), (20, ["doc_title"])])
+def test_the_rule_free_uses_wants_a_first_heading_1_pt_larger(size, want):
+    secs, ext = _paper({0: ("Notes on small boats", size, None)})  # the largest other heading is 14 pt
+    pipeline.mark_doc_title(secs, ext)
+    assert secs[0]["flags"] == want and not any(s["flags"] for s in secs[1:])
 
 
 def test_front_matter_is_not_the_first_heading():
@@ -286,19 +336,39 @@ def test_the_parts_stand_beside_a_title_flagged_on_a_tie(monkeypatch, mode):
 
 # --- Switches, requests, free ----------------------------------------------------------------------------------------
 
-def test_both_are_on_by_default_and_each_has_a_switch(monkeypatch):
-    assert Settings().bookmark_levels is True and Settings().title_on_tie is True
-    monkeypatch.setenv("SECTIONANY_BOOKMARK_LEVELS", "false")
-    assert (Settings().bookmark_levels, Settings().title_on_tie) == (False, True)
+def test_the_defaults_and_a_switch_for_each(monkeypatch):
+    assert Settings().bookmark_levels is False and Settings().title_on_tie is True
+    monkeypatch.setenv("SECTIONANY_BOOKMARK_LEVELS", "true")
+    assert (Settings().bookmark_levels, Settings().title_on_tie) == (True, True)
     monkeypatch.setenv("SECTIONANY_TITLE_ON_TIE", "0")
-    assert (Settings().bookmark_levels, Settings().title_on_tie) == (False, False)
+    assert (Settings().bookmark_levels, Settings().title_on_tie) == (True, False)
+
+
+@pytest.mark.parametrize("mode", ["quick", "standard"])
+def test_bookmarks_set_no_level_unless_asked(monkeypatch, mode):
+    ext, at = _doc(TREE)
+    answer = dict.fromkeys(at.values(), 1)
+    sections, metrics, _ = _run(monkeypatch, ext, answer, mode)
+    assert [s["level"] for s in sections] == [1] * 7 and "levels_from_bookmarks" not in metrics
+    asked, _, _ = _run(monkeypatch, ext, answer, mode, bookmark_levels=True)
+    assert [s["level"] for s in asked] == [1, 1, 2, 2, 2, 1, 2]
+    monkeypatch.setenv("SECTIONANY_BOOKMARK_LEVELS", "true")
+    assert _run(monkeypatch, ext, answer, mode)[0] == asked
+
+
+def test_the_title_is_flagged_before_the_bookmarks_set_levels(monkeypatch):
+    # The bookmarks name the title (level 1) and the parts (level 2), not the abstract. Taken for a part, the title would
+    # hold the abstract at its own level, above the parts.
+    ext, at = _doc([[("Notes on small boats", 14, 1), ("Abstract", 12, None), ("1 Introduction", 14, 2)], [("2 Hulls", 14, 2)]])
+    sections, _, _ = _run(monkeypatch, ext, dict.fromkeys(at.values(), 1), bookmark_levels=True)
+    assert sections[0]["flags"] == ["doc_title"] and [s["level"] for s in sections] == [1, 1, 1, 1]
 
 
 @pytest.mark.parametrize("mode", ["quick", "standard"])
 def test_the_requests_are_the_same_with_both_on_and_off(monkeypatch, mode):
     ext, at = _doc(TREE)
     answer = {i: 1 for t, i in at.items() if t != "1.1 Rowing"}  # one is left out: the put-back step works too
-    on = _run(monkeypatch, _doc(TREE)[0], answer, mode, keep_strong="restore")
+    on = _run(monkeypatch, _doc(TREE)[0], answer, mode, keep_strong="restore", **ON)
     off = _run(monkeypatch, ext, answer, mode, keep_strong="restore", **OFF)
     assert on[2] == off[2] and len(on[2]) == 1
     back = next(s for s in on[0] if s["title"] == "Rowing")
@@ -308,13 +378,13 @@ def test_the_requests_are_the_same_with_both_on_and_off(monkeypatch, mode):
 def test_free_does_not_change():
     for groups in (TREE, [PAPER[:3], PAPER[3:]]):
         run = lambda s: asyncio.run(pipeline.run(_doc(groups)[0], "rules", "", 0.0, settings=s))[1:]  # noqa: B023, E731
-        (on, m_on), (off, m_off) = run(Settings()), run(Settings(**OFF))
+        (on, m_on), (off, m_off) = run(Settings(**ON)), run(Settings(**OFF))
         assert on == off and {**m_on, "seconds": 0} == {**m_off, "seconds": 0}
         assert "levels_from_bookmarks" not in m_on
 
 
 def test_through_the_library(paper_pdf, monkeypatch):
     fake = _fake(monkeypatch)
-    trees = [section_anything.section(paper_pdf, "standard", settings=Settings(api_key="sk-test", **s)) for s in ({}, OFF)]
+    trees = [section_anything.section(paper_pdf, "standard", settings=Settings(api_key="sk-test", **s)) for s in (ON, OFF)]
     assert trees[0].sections == trees[1].sections  # no bookmarks and no abstract: nothing to do
     assert fake.requests[0]["messages"] == fake.requests[1]["messages"]
