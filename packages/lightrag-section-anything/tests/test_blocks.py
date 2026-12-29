@@ -1,4 +1,10 @@
+import sys
 from dataclasses import dataclass
+from types import ModuleType
+
+import pytest
+from section_anything import structure
+from section_anything.extract import Extraction, Line, Page
 
 from lightrag_section_anything.blocks import _heading_lines, _reflow, build_blocks
 
@@ -63,6 +69,47 @@ def test_preface_and_wrapped_heading():
 def test_run_in_heading_keeps_its_line():
     ext = _ext(["Short title. This Act may be cited as the Example Act."])
     assert _heading_lines(ext.lines, "Short title.") == 0
+
+
+@pytest.fixture
+def heading_line(monkeypatch):
+    """The one function that `build_blocks` takes from LightRAG, so that these tests run without it."""
+    for name in ("lightrag", "lightrag.parser", "lightrag.parser._markdown"):
+        monkeypatch.setitem(sys.modules, name, ModuleType(name))
+    sys.modules["lightrag.parser._markdown"].render_heading_line = lambda level, text: "#" * level + " " + text
+
+
+def _figures_ext():
+    """A heading on two lines with a figure between them, a figure in the text and a page number."""
+    rows = [(72.0, 600.0, "The beds of the"), (400.0, 595.0, "17"), (72.0, 584.0, "lower garden"), (72.0, 560.0, "Roses and peas grow here."),
+            (400.0, 540.0, "18"), (300.0, 30.0, "1")]
+    lines = [Line(i, 1, t, x, y, x + 5.0 * len(t), y + 10.0, 10.0, False, 0, len(t)) for i, (x, y, t) in enumerate(rows)]
+    return Extraction([Page(1, 612.0, 792.0, 0.0, 0.0, 0, True)], lines, "\n".join(ln.text for ln in lines))
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_figures_of_the_text_are_no_heading_lines(heading_line, monkeypatch, known):
+    """The section text has figures that the sections were found without. Between a heading's lines they go to the
+    block's text. A release of the library that does not name them works as before."""
+    ext = _figures_ext()
+    hidden = structure.text_furniture_of(ext)
+    assert hidden == {5}
+    if not known:
+        monkeypatch.delattr(structure, "returned_figures")
+    [block], _ = build_blocks(ext, [sec(0, 1, "The beds of the lower garden")], hidden)
+    text = " ".join(block["content"].split("\n")[1:])
+    assert text == ("17 Roses and peas grow here. 18" if known else "17 lower garden Roses and peas grow here. 18")
+    assert block["positions"] == [{"type": "bbox", "anchor": "1", "range": [72.0, 610.0, 410.0, 540.0]}]
+
+
+def test_blocks_of_a_set_that_is_not_the_texts(heading_line):
+    ext = _figures_ext()
+    heading = [sec(0, 1, "The beds of the lower garden")]
+    for furniture in (None, set()):  # every line is kept, and may be a heading's
+        [block], _ = build_blocks(ext, heading, furniture)
+        assert "lower garden" in " ".join(block["content"].split("\n")[1:])
+    [block], _ = build_blocks(ext, heading, structure.furniture_of(ext))
+    assert block["content"].split("\n")[1:] == ["Roses and peas grow here."]
 
 
 def test_reflow_joins_lines_and_dehyphenates():
