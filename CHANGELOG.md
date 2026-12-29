@@ -3,6 +3,25 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+Two small steps for the modes that ask a model (`quick`, `standard`, `local`, and `auto` when it goes on to `quick`). Both
+work on the model's answer after it has come back: the requests, the number of calls and the cost do not change. `free`
+gives the same output as before for every document, and so does `Extraction.save`.
+
+### Changed
+
+- **Levels from the PDF's bookmarks.** When a PDF has usable bookmarks (at least three, and at least 60 in 100 of them, are
+  found in its text), a heading that a bookmark names takes the bookmark's level. The headings that no bookmark names move by
+  as many levels as the named heading before them, so they keep their place below it. Before, bookmarks did not set levels in these modes.
+  Which sections are found, their titles and where they start do not change; `level`, `parent` and `heading_path` can. A
+  printed contents page is never used for this, and nothing changes for a PDF without usable bookmarks or for a Docling
+  document as the input. Bookmarks with wrong levels give wrong levels. `SECTIONANY_BOOKMARK_LEVELS=false` or
+  `Settings(bookmark_levels=False)` turns it off.
+- **A paper's title set as large as its headings gets the flag `doc_title`** when an Abstract is among the next five headings.
+  Before, only a first heading at least 1 pt larger than every other heading got the flag. The other headings then stand
+  beside the title, as for every flagged title. `SECTIONANY_TITLE_ON_TIE=false` or `Settings(title_on_tie=False)` turns it off.
+
 ## 0.1.29 (2026-12-28)
 
 Small repairs to what 0.1.28 added. The sections found for a document are the same as in 0.1.28, and so are the files that
