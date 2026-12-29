@@ -27,7 +27,7 @@ HEAD = [(72, 700, "1 Shelves", 14, UPRIGHT), *((72, 670 - 14 * k, BODY[k], 10, U
 
 def said(which: str) -> str:
     return (f"text on {which} comes out as single letters, one per line: it is printed sideways, or set from top to bottom; "
-            "words printed that way cannot be found, and some of the letters can be missing from the sections")
+            "words printed that way cannot be found, and some of the letters can be missing from the section bodies and the chunks")
 
 
 # Capital letters as wide as they are high, as fonts for text set from top to bottom have them.
@@ -135,13 +135,14 @@ def test_a_docling_document_never_gets_the_line():
 
 
 def lines(*runs: tuple[int, int], dx: float = 0.0, dy: float = 10.0, width: float = 10.0, pages: int = 40) -> Extraction:
-    """An extraction of runs of single letters, (page, letters) each: a line `dx` further right and `dy` lower than the
-    one before; a line of words ends each run."""
+    """An extraction of runs of single characters, (page, characters) each: a line `dx` further right and `dy` lower than
+    the one before; a line of words ends each run. Letters, digits and signs take turns, and so do three heights and three
+    widths, the least of them `width`: where a gap is too wide for that one only, the runs are three characters long."""
     made: list[Line] = []
     for page, letters in runs:
         for k in range(letters + 1):
-            text, x, y = ("x", 100 + dx * k, 5000 - dy * k) if k < letters else ("two words", 100.0, 40.0)
-            made.append(Line(len(made), page, text, x, y, x + width, y + 8, 10.0, False, 0, 0))
+            text, x, y = ("a7-Q.3%"[k % 7], 100 + dx * k, 5000 - dy * k) if k < letters else ("two words", 100.0, 40.0)
+            made.append(Line(len(made), page, text, x, y, x + width * (1, 1.2, 1.1)[k % 3], y + (8, 5, 9)[k % 3], 10.0, False, 0, 0))
     return Extraction([Page(n, 612, 792, 0, 0, 0, True) for n in range(1, pages + 1)], made, "\n".join(ln.text for ln in made))
 
 
@@ -152,6 +153,17 @@ def test_150_characters_in_runs_of_four_or_more_are_needed():
     assert _extraction_warnings(lines((3, 100), (4, 50))) == []
     assert _extraction_warnings(lines(*[(3, 4)] * 38)) == [said("1 of 40 pages (page 3)")]  # 152 characters
     assert _extraction_warnings(lines(*[(3, 3)] * 60)) == []
+
+
+def test_an_extraction_without_lines_gets_no_line():
+    assert lines().lines == [] and _extraction_warnings(lines()) == []
+
+
+def test_a_line_of_two_characters_ends_a_run_and_does_not_count():
+    for letters, named in ((150, []), (151, [said("1 of 40 pages (page 3)")])):  # one of them becomes two characters
+        ext = lines((3, letters))
+        ext.lines[74].text = "ab"
+        assert _extraction_warnings(ext) == named
 
 
 def test_a_run_ends_with_the_document_or_with_a_longer_line():
@@ -173,8 +185,10 @@ def test_a_run_ends_with_its_page():
 
 
 @pytest.mark.parametrize(("dx", "dy", "width", "named"), [
-    (2.9, 10, 10, True), (-2.9, 10, 10, True), (3.1, 10, 10, False), (-3.1, 10, 10, False),  # less than 0.3 of the width to the side
-    (0, 14.9, 10, True), (0, -14.9, 10, True), (0, 15.1, 10, False), (0, -15.1, 10, False),  # less than 1.5 of the width up or down
+    # less than 0.3 of the width to the side
+    (2.9, 10, 10, True), (-2.9, 10, 10, True), (3, 10, 10, False), (-3, 10, 10, False), (3.1, 10, 10, False), (-3.1, 10, 10, False),
+    # less than 1.5 of the width up or down
+    (0, 14.9, 10, True), (0, -14.9, 10, True), (0, 15, 10, False), (0, -15, 10, False), (0, 15.1, 10, False), (0, -15.1, 10, False),
     (0, 0, 10, False),  # letters at one height are not one over the other
     (0.25, 1.4, 0.2, True), (0.35, 1.4, 0.2, False), (0, 1.6, 0.2, False),  # a width under 1 pt counts as 1 pt
 ])
@@ -182,10 +196,23 @@ def test_how_close_two_letters_must_stand(dx, dy, width, named):
     assert _extraction_warnings(lines((1, 200), dx=dx, dy=dy, width=width)) == ([said("1 of 40 pages (page 1)")] if named else [])
 
 
+def test_the_gap_is_measured_between_left_and_lower_edges_against_the_first_width():
+    ext, y = lines((1, 200)), 9000.0
+    for k, ln in enumerate(ext.lines[:200]):  # 10 wide and 4 high, with 14 to the next one; then 20 wide and 12 high, with 28
+        wide = k % 2
+        ln.y0, ln.x1, ln.y1 = y, ln.x0 + (20 if wide else 10), y + (12 if wide else 4)
+        y -= 28 if wide else 14
+    assert _extraction_warnings(ext) == [said("1 of 40 pages (page 1)")]
+    for ln in ext.lines[:200]:  # the same with the right edges in line, not the left ones
+        ln.x0, ln.x1 = 200 - (ln.x1 - ln.x0), 200.0
+    assert _extraction_warnings(ext) == []
+
+
 @pytest.mark.parametrize(("pages", "which"), [
     ([7], "1 of 40 pages (page 7)"),
     ([7, 8, 9, 10], "4 of 40 pages (pages 7-10)"),
     ([2, 7, 8, 9, 12, 13], "6 of 40 pages (pages 2, 7-9, 12-13)"),
+    ([9, 2, 8], "3 of 40 pages (pages 2, 8-9)"),  # in order, whatever the order of the lines
     (list(range(1, 30, 2)), "15 of 40 pages (pages 1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23 and 3 more)"),
 ])
 def test_how_the_pages_are_listed(pages, which):
