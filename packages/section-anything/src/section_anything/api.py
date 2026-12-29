@@ -679,9 +679,32 @@ def _page_list(pages: list[int], limit: int = 12) -> str:
     return f"{shown} and {rest} more" if rest else shown
 
 
+# Pages of tables with columns of single letters or digits, but no sideways text, had at most 111 such characters in the
+# documents this was measured on.
+STACKED_MIN = 150
+
+
+def _stacked_pages(ext: Extraction) -> list[int]:
+    """Pages with `STACKED_MIN` or more characters that stand one over the other, each a line of its own: text printed
+    sideways, or set from top to bottom. Counted in runs of four or more lines of one character, each at the same place
+    across as the one before it and right above or below it."""
+    counts: dict[int, int] = {}
+    run = 1
+    for a, b in zip(ext.lines, [*ext.lines[1:], None], strict=True):
+        if b is not None and len(a.text) == 1 == len(b.text) and a.page == b.page:
+            width = max(a.x1 - a.x0, 1.0)
+            if abs(a.x0 - b.x0) < 0.3 * width and 0 < abs(a.y0 - b.y0) < 1.5 * width:
+                run += 1
+                continue
+        if run >= 4:
+            counts[a.page] = counts.get(a.page, 0) + run
+        run = 1
+    return sorted(n for n, count in counts.items() if count >= STACKED_MIN)
+
+
 def _extraction_warnings(ext: Extraction) -> list[str]:
     """What the extraction could not read, for `SectionTree.warnings`. Uses only what the extraction
-    already records, so it costs one pass over the page list. Never quotes document text."""
+    already records, so it costs one pass over the pages and one over the lines. Never quotes document text."""
     from section_anything.docling_input import hints_of
 
     hints = hints_of(ext)
@@ -699,6 +722,12 @@ def _extraction_warnings(ext: Extraction) -> list[str]:
             f"no readable text on {len(empty)} of {len(ext.pages)} pages (page{'s' if len(empty) > 1 else ''} "
             f"{_page_list(empty)}): blank pages, images or scans (which need OCR first), or text stored in a way "
             "this library does not read; nothing on those pages is in the sections")
+    stacked = [] if hints is not None and hints.lines_from_docling else _stacked_pages(ext)
+    if stacked:
+        out.append(
+            f"text on {len(stacked)} of {len(ext.pages)} pages (page{'s' if len(stacked) > 1 else ''} "
+            f"{_page_list(stacked)}) comes out as single letters, one per line: it is printed sideways, or set from top "
+            "to bottom; words printed that way cannot be found, and some of the letters can be missing from the sections")
     if ext.outline_cut:
         read, last = len(ext.outline), max((o.page for o in ext.outline), default=0)
         out.append(

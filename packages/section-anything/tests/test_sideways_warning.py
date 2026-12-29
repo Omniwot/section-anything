@@ -1,0 +1,242 @@
+"""Pages whose text comes out as single letters, one per line (printed sideways, or set from top to bottom), are named in
+`SectionTree.warnings`. Nothing else changes. The PDFs and the Docling JSON are written by hand."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from pathlib import Path
+
+import pytest
+
+from section_anything import Settings, asection, section
+from section_anything.api import _extraction_warnings
+from section_anything.docling_input import DoclingHints
+from section_anything.extract import Extraction, Line, Page
+
+from conftest import BODY
+from test_docling_no_pages import Builder
+from test_docling_tables import Paged
+
+IN_PROCESS = Settings(isolate_extraction=False)
+UPRIGHT, UP, DOWN = (1, 0, 0, 1), (0, 1, -1, 0), (0, -1, 1, 0)
+WORDS = "The jars on the lower shelf were counted at noon and again in the evening by two people"  # 70 letters
+HEAD = [(72, 700, "1 Shelves", 14, UPRIGHT), *((72, 670 - 14 * k, BODY[k], 10, UPRIGHT) for k in range(4))]
+
+
+def said(which: str) -> str:
+    return (f"text on {which} comes out as single letters, one per line: it is printed sideways, or set from top to bottom; "
+            "words printed that way cannot be found, and some of the letters can be missing from the sections")
+
+
+# Capital letters as wide as they are high, as fonts for text set from top to bottom have them.
+CMAP = (b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Wide def 1 begincodespacerange <0000> <FFFF> "
+        b"endcodespacerange 1 beginbfrange <0041> <005A> <FF21> endbfrange endcmap end end")
+WIDE = [b"<< /Type /Font /Subtype /Type0 /BaseFont /Wide /Encoding /%s /DescendantFonts [5 0 R] /ToUnicode 7 0 R >>",
+        b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Wide /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) "
+        b"/Supplement 0 >> /DW 1000 /FontDescriptor 6 0 R >>",
+        b"<< /Type /FontDescriptor /FontName /Wide /Flags 4 /FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 "
+        b"/Descent -200 /CapHeight 700 /StemV 80 >>", b"<< /Length %d >>\nstream\n%s\nendstream" % (len(CMAP), CMAP)]
+
+
+def write(path: Path, pages: list[list[tuple]], rotate: int = 0, wide: bytes = b"") -> Path:
+    """Pages of (x, y, text, size, turn) lines; `rotate`: every page's /Rotate; `wide`: the pages after the first are set
+    in the font `WIDE` with this encoding."""
+    objects = [b"", b"", b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"]
+    objects += [WIDE[0] % wide, *WIDE[1:]] if wide else []
+    kids: list[int] = []
+    for lines in pages:
+        coded = bool(wide and kids)
+        ops = "\n".join("BT /F1 {} Tf {} {} {} {} {} {} Tm {} Tj ET".format(
+            size, *turn, x, y, f"<{text.encode('utf-16-be').hex()}>" if coded else f"({text})")
+            for x, y, text, size, turn in lines).encode()
+        objects.append(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(ops), ops))
+        objects.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Rotate %d /Resources << /Font << /F1 %d 0 R >> >>"
+                       b" /Contents %d 0 R >>" % (rotate, 4 if coded else 3, len(objects)))
+        kids.append(len(objects))
+    objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    objects[1] = b"<< /Type /Pages /Kids [%s] /Count %d >>" % (b" ".join(b"%d 0 R" % k for k in kids), len(kids))
+    out, offsets = bytearray(b"%PDF-1.4\n"), []
+    for n, obj in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (n, obj)
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1) + b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+    path.write_bytes(out)
+    return path
+
+
+def sideways(turn: tuple[int, int, int, int], lines: int = 4) -> list[tuple]:
+    """Lines of `WORDS` turned by 90 degrees, side by side on an upright page."""
+    return [(150 + 40 * k, 150 if turn == UP else 640, WORDS, 10, turn) for k in range(lines)]
+
+
+def column(letters: int, x: int = 300, size: int = 10) -> list[tuple]:
+    """Upright letters one under the other."""
+    return [(x, 700 - (size + 2) * k, "ABCDEFGHKLMNOPRSTUVWXYZ"[k % 23], size, UPRIGHT) for k in range(letters)]
+
+
+@pytest.mark.parametrize("turn", [UP, DOWN])
+def test_a_page_printed_sideways_is_named_and_logged(tmp_path, caplog, turn):
+    with caplog.at_level(logging.WARNING, logger="section_anything.api"):
+        tree = section(write(tmp_path / "side.pdf", [HEAD, sideways(turn)]))  # through the worker process, as by default
+    assert tree.warnings == [said("1 of 2 pages (page 2)")]
+    assert [r.getMessage() for r in caplog.records if r.name == "section_anything.api"] == tree.warnings
+    assert tree.to_dict()["warnings"] == json.loads(tree.to_json())["warnings"] == tree.warnings
+    assert "shelf" not in tree.text.split(BODY[3])[1]  # the words are not there
+
+
+def test_a_column_of_single_letters_is_not_named(tmp_path):
+    tree = section(write(tmp_path / "column.pdf", [HEAD, column(50) + column(50, x=400)]), settings=IN_PROCESS)
+    assert sum(len(ln.text) == 1 for ln in tree.extraction.lines) == 100
+    assert tree.warnings == []
+
+
+COLUMNS = (100, 200, 300, 400)
+
+
+@pytest.mark.parametrize(("encoding", "page"), [
+    (b"Identity-H", [c for x in COLUMNS for c in column(50, x=x)]),  # each letter placed by itself
+    (b"Identity-V", [(x, 700, "ABCDEFGHKL" * 5, 10, UPRIGHT) for x in COLUMNS]),  # a font that writes downwards
+])
+def test_upright_text_set_from_top_to_bottom_is_named(tmp_path, encoding, page):
+    tree = section(write(tmp_path / "down.pdf", [HEAD, page], wide=encoding), settings=IN_PROCESS)
+    assert [ln.text for ln in tree.extraction.lines if ln.page == 2][:3] == ["\uff21", "\uff22", "\uff23"]
+    assert tree.warnings == [said("1 of 2 pages (page 2)")]
+
+
+def test_narrow_letters_set_from_top_to_bottom_are_not_named(tmp_path):
+    """docs/LIMITS.md: the gap between them is over 1.5 times their width."""
+    tree = section(write(tmp_path / "narrow.pdf", [HEAD, [c for x in COLUMNS for c in column(50, x=x)]]), settings=IN_PROCESS)
+    assert sum(len(ln.text) == 1 for ln in tree.extraction.lines) == 200 and tree.warnings == []
+
+
+@pytest.mark.parametrize(("rotate", "turn"), [(90, UP), (270, DOWN)])
+def test_a_page_stored_with_rotate_that_reads_upright_is_not_named(tmp_path, rotate, turn):
+    tree = section(write(tmp_path / "rotate.pdf", [sideways(turn)], rotate=rotate), settings=IN_PROCESS)
+    assert tree.text.split("\n") == [WORDS] * 4
+    assert not any("single letters" in w for w in tree.warnings)
+
+
+def test_a_docling_document_never_gets_the_line():
+    for b in (Paged(), Builder()):
+        if isinstance(b, Paged):
+            b.on(1, 0.02, 0.04)
+        b.heading("Shelves", 1)
+        for k in range(200):
+            if isinstance(b, Paged):
+                b.on(1, 0.05 + 0.004 * k, 0.053 + 0.004 * k)
+            b.para("ABCDEFGHKLMNOPRSTUVWXYZ"[k % 23])
+        tree = section(b.d)
+        assert sum(len(ln.text) == 1 for ln in tree.extraction.lines) == 200
+        assert not any("single letters" in w for w in tree.warnings)
+
+
+def lines(*runs: tuple[int, int], dx: float = 0.0, dy: float = 10.0, width: float = 10.0, pages: int = 40) -> Extraction:
+    """An extraction of runs of single letters, (page, letters) each: a line `dx` further right and `dy` lower than the
+    one before; a line of words ends each run."""
+    made: list[Line] = []
+    for page, letters in runs:
+        for k in range(letters + 1):
+            text, x, y = ("x", 100 + dx * k, 5000 - dy * k) if k < letters else ("two words", 100.0, 40.0)
+            made.append(Line(len(made), page, text, x, y, x + width, y + 8, 10.0, False, 0, 0))
+    return Extraction([Page(n, 612, 792, 0, 0, 0, True) for n in range(1, pages + 1)], made, "\n".join(ln.text for ln in made))
+
+
+def test_150_characters_in_runs_of_four_or_more_are_needed():
+    assert _extraction_warnings(lines((3, 149))) == []
+    assert _extraction_warnings(lines((3, 150))) == [said("1 of 40 pages (page 3)")]
+    assert _extraction_warnings(lines((3, 100), (3, 50))) == [said("1 of 40 pages (page 3)")]  # all runs of a page together
+    assert _extraction_warnings(lines((3, 100), (4, 50))) == []
+    assert _extraction_warnings(lines(*[(3, 4)] * 38)) == [said("1 of 40 pages (page 3)")]  # 152 characters
+    assert _extraction_warnings(lines(*[(3, 3)] * 60)) == []
+
+
+def test_a_run_ends_with_the_document_or_with_a_longer_line():
+    ext = lines((3, 150))
+    last = ext.lines.pop()
+    assert _extraction_warnings(ext) == [said("1 of 40 pages (page 3)")]
+    last.y0 = ext.lines.pop().y0  # a line of words in the place of the last letter is not counted
+    ext.lines.append(last)
+    last.x0 = ext.lines[0].x0
+    assert _extraction_warnings(ext) == []
+
+
+def test_a_run_ends_with_its_page():
+    ext = lines((3, 100), (4, 60))
+    del ext.lines[100]  # the words between the two: the letters of page 4 follow those of page 3, at the same place across
+    for ln, y in zip(ext.lines[100:160], range(60), strict=True):
+        ln.y0 = ext.lines[99].y0 - 10 * (y + 1)
+    assert _extraction_warnings(ext) == []
+
+
+@pytest.mark.parametrize(("dx", "dy", "width", "named"), [
+    (2.9, 10, 10, True), (-2.9, 10, 10, True), (3.1, 10, 10, False), (-3.1, 10, 10, False),  # less than 0.3 of the width to the side
+    (0, 14.9, 10, True), (0, -14.9, 10, True), (0, 15.1, 10, False), (0, -15.1, 10, False),  # less than 1.5 of the width up or down
+    (0, 0, 10, False),  # letters at one height are not one over the other
+    (0.25, 1.4, 0.2, True), (0.35, 1.4, 0.2, False), (0, 1.6, 0.2, False),  # a width under 1 pt counts as 1 pt
+])
+def test_how_close_two_letters_must_stand(dx, dy, width, named):
+    assert _extraction_warnings(lines((1, 200), dx=dx, dy=dy, width=width)) == ([said("1 of 40 pages (page 1)")] if named else [])
+
+
+@pytest.mark.parametrize(("pages", "which"), [
+    ([7], "1 of 40 pages (page 7)"),
+    ([7, 8, 9, 10], "4 of 40 pages (pages 7-10)"),
+    ([2, 7, 8, 9, 12, 13], "6 of 40 pages (pages 2, 7-9, 12-13)"),
+    (list(range(1, 30, 2)), "15 of 40 pages (pages 1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23 and 3 more)"),
+])
+def test_how_the_pages_are_listed(pages, which):
+    assert _extraction_warnings(lines(*((n, 160) for n in pages))) == [said(which)]
+
+
+def test_docling_labels_on_a_pdf_do_not_hide_the_line():
+    ext = lines((3, 200))
+    ext._derived["docling"] = DoclingHints()
+    assert _extraction_warnings(ext) == [said("1 of 40 pages (page 3)")]
+    ext._derived["docling"] = DoclingHints(lines_from_docling=True)
+    assert _extraction_warnings(ext) == []
+
+
+def test_the_line_stands_between_the_other_two():
+    ext = lines((3, 200))
+    ext.pages[0].has_text, ext.outline_cut = False, True
+    first, second, third = _extraction_warnings(ext)
+    assert first.startswith("no readable text on 1 of 40 pages") and third.startswith("the PDF has more than")
+    assert second == said("1 of 40 pages (page 3)")
+
+
+def test_a_tree_from_a_saved_file_says_the_same(tmp_path):
+    pdf = write(tmp_path / "side.pdf", [HEAD, sideways(UP), sideways(DOWN)])
+    tree = section(pdf, settings=IN_PROCESS)
+    tree.extraction.save(tmp_path / "saved.json")
+    saved = json.loads((tmp_path / "saved.json").read_text())
+    assert set(saved) == {"version", "pages", "lines", "outline"} and saved["version"] == 10  # as 0.1.29 writes it
+    assert set(saved["lines"][0]) == {"i", "page", "text", "x0", "y0", "x1", "y1", "size", "bold", "start", "end", "words", "italic"}
+
+    async def from_file(_extract, *_args, **_kwargs):
+        return Extraction.load(tmp_path / "saved.json")
+
+    again = asyncio.run(asection(pdf, _extract=from_file))
+    assert again.warnings == tree.warnings == [said("2 of 3 pages (pages 2-3)")]
+    assert again.sections == tree.sections and again.text == tree.text
+
+
+def test_nothing_but_the_warnings_changes(tmp_path, monkeypatch):
+    pdf = write(tmp_path / "side.pdf", [HEAD, sideways(UP)])
+    tree = section(pdf, settings=IN_PROCESS)
+    tree.extraction.save(tmp_path / "with.json")
+    monkeypatch.setattr("section_anything.api._stacked_pages", lambda ext: [])
+    plain = section(pdf, settings=IN_PROCESS)
+    plain.extraction.save(tmp_path / "without.json")
+    assert plain.warnings == [] and tree.warnings != []
+
+    def rest(t):
+        d = t.to_dict(text=True, references=True)
+        return {k: v for k, v in d.items() if k not in ("warnings", "seconds")}
+
+    assert rest(tree) == rest(plain) and tree.to_markdown(body=True) == plain.to_markdown(body=True)
+    assert tree.chunks() == plain.chunks()
+    assert (tmp_path / "with.json").read_bytes() == (tmp_path / "without.json").read_bytes()
