@@ -104,6 +104,7 @@ Then open `https://huggingface.co/spaces/<HF_USERNAME>/section-anything` and che
    The demo went from 0.1.19 to 0.1.21: the live Free runs on the demo gave 19, 25 and 61 sections, as with 0.1.19.
    On 0.1.28 the live Free runs gave the same 19, 25 and 61 sections.
    0.1.29 does not change the sections of a PDF, so these counts hold.
+   0.1.30 does not change the sections either; the section text can hold more lines of figures.
 2. Switch Mode to Quick check and to Standard on each example. The status line starts with
    "Saved run, section-anything 0.1.11, gpt-6-luna, 2026-11-13, cost $..." and the section counts
    are 19 and 20, 29 and 20, 62 and 70. The section text box shows text. If the status line says
