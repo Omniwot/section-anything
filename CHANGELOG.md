@@ -3,7 +3,7 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## Unreleased
+## 0.1.30 (2026-12-29)
 
 ### Fixed
 
@@ -35,7 +35,18 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   chunks needs building again to have the figures.
 - Tables of a PDF are still not structured. Their figures come in the order in which the reader gives them, which can be
   column by column, so a figure can stand far from the name of its row.
-- These figures come from documents that the rule was fitted to. No test on new documents has run. In 242 development
+- **One test on new documents** (29 December 2026, against 0.1.28): 53 public PDFs that the rule was not fitted to, from
+  48 publishers, 20 of them not in English. 51 could be measured; two stop at the reader's time limit in both releases.
+  In all 51, the sections, `tree.text`, the possible misses and the saved file are the same, and every line that 0.1.28
+  prints stays, once and in order. In table areas marked before the run (27 documents, mostly tables drawn with rules),
+  61,418 of the 62,923 words that 0.1.28 leaves out come back (97.6%; middle document 99.7%). Of 3,027 page numbers, 5
+  come back, all in one thesis that prints them sideways beside turned tables; of 6,102 line numbers in the margin of 8
+  documents, none. The section text grows by 10.0% and the chunks go from 7,823 to 8,106; one document holds 27%
+  of the words that come back. Processor time over the 51 documents grows by 0.55%. The returned lines were checked on
+  samples read page by page by one AI model, with no second reader.
+- **Weak in that test:** a column of row numbers in a table of words stays out (5 of 409 words back in one document); in
+  tables without rules (marked in 8 documents) 77% of the words come back; four more documents are between 81% and 90%.
+- The rule was fitted to other documents, and these figures come from them: in 242 development
   PDFs (36,529 pages), 283,080 lines with 338,172 words come back, in 213 of the documents; the section text grows by
   1.7%, and the default chunks go from 72,772 to 73,545. No section differs in any of the 242, and no line that 0.1.28
   prints is lost. Of 29,908 lines found to count up with the pages, 223 come back; 40 of the 223 were read, and all 40
@@ -45,7 +56,7 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
 ### Loader packages
 
-- `lightrag-section-anything` builds its blocks from this section text, so they have the figures too. It now takes a
+- `lightrag-section-anything` 0.1.4 builds its blocks from this section text, so they have the figures too. It takes a
   heading's printed lines as with 0.1.28 of the library. Its release 0.1.3 does not: with this version of the library, a
   figure between the lines of a wrapped heading can change which lines count as the heading. In the 242 development
   PDFs, that is so in 11 of 61,673 blocks, and 7 lines of text are missing from them.

@@ -22,7 +22,8 @@ more detail in that release's entry of the [changelog](../CHANGELOG.md). None of
   line that holds only digits, dots, dashes or bars. The section text, the Markdown body and the chunks keep a line of
   figures (a digit and no letter, or one to three dashes alone) that stands further than 18% of the page's height from
   the top and the bottom edge, or beside two or more other lines of figures. The limits were set on development
-  documents, and no test on new documents has run.
+  documents. In one test on 53 new public PDFs (51 measured, December 2026), 61,418 of the 62,923 words that 0.1.28 left
+  out of marked table areas came back (97.6%), with 5 of 3,027 page numbers and none of 6,102 margin line numbers.
   - Still left out of the text (`tree.text` has them): in the outer 18% of the page, the figures of a table row that has
     only one or two such lines; in the outer 6%, all figures of body size or smaller; a row's name or a table's header
     word that repeats at the same height from page to page, and a row read as one line of words and figures that repeats
