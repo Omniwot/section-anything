@@ -18,6 +18,38 @@ more detail in that release's entry of the [changelog](../CHANGELOG.md). None of
   band on no other page. A body line at the edge of a short document (fewer than three such pages), or one whose
   text also sits at that edge on another page, is still left out. It stays in the full text, `tree.text`. For a Docling document with pages, the section text and chunks leave such a
   line out only when it lies wholly inside that band or holds nothing but a page number in Roman numerals.
+- **Lines of figures in a PDF can be taken for page numbers, and the other way round.** Sections are found without a
+  line that holds only digits, dots, dashes or bars. The section text, the Markdown body and the chunks keep a line of
+  figures (a digit and no letter, or one to three dashes alone) that stands further than 18% of the page's height from
+  the top and the bottom edge, or beside two or more other lines of figures. The limits were set on development
+  documents. In one test on 53 new public PDFs (51 measured, December 2026), 61,418 of the 62,923 words that 0.1.28 left
+  out of marked table areas came back (97.6%), with 5 of 3,027 page numbers and none of 6,102 margin line numbers.
+  - Still left out of the text (`tree.text` has them): in the outer 18% of the page, the figures of a table row that has
+    only one or two such lines; in the outer 6%, all figures of body size or smaller; a row's name or a table's header
+    word that repeats at the same height from page to page, and a row read as one line of words and figures that repeats
+    in the same way; dots or bars alone (".." for an empty cell); a number that goes up by one with the pages at one
+    place on three pages in a row, which loses cells of tables too (at least 63 of the 88 lines it takes in 242
+    development PDFs); and the figures of a page of 50 lines or more of which over 80% are one character long, as the
+    reader gives text set sideways.
+  - In the text although they are no table: line numbers of code listings, figures of charts, parts of formulas, footnote
+    marks on a line of their own, page numbers in contents lists; a page number further in than 18% that does not stand
+    at one place on three pages in a row (left and right in turn on facing pages, say); between 6% and 18% from the edge,
+    the parts of a running foot that holds three or more figures side by side and no letters (a date, a page number and a
+    version, say), but for a number that goes up with the pages; and loose digits of text set sideways on a page with
+    fewer lines than 50, or with a fifth or more of its lines longer than one character.
+  - A document is read as one with line numbers in its margin when on at least three pages, and on 30% of the pages, ten
+    or more numbers stand in one column at one place and go up by one, or five or more go up by five, with no other text
+    on their side of the page. Then two kinds of numbers stay out on every page: each such run, wherever it stands; and,
+    at the place of any such run, the longest series of numbers that go up down the page, also when it is short or has
+    gaps, of those with no other text further out in their row.
+  - So line numbers are still in the text, often in the middle of a sentence: in a draft with line numbers on fewer than
+    three pages or on under 30% of its pages; where gaps, or numbers that the reader joins to their text line, leave no
+    such run on enough pages; where they stand between two columns of text; and, when the numbering starts again inside a
+    page, those of a run of fewer than ten beside a longer series. A number joined to its text line, or given right
+    before the words of its line, was in the text before and still is.
+  - And in such a document some numbers are lost that are no line numbers: a column of a table, or the numbers of a list,
+    that counts in the same way, also at a place of its own; and the numbers of a table that stand at the place of the
+    line numbers and fit the series.
 - **At most 5,000 bookmarks** are read from one PDF. A longer outline is cut there, with a logged warning and a
   note in `tree.warnings`; sections on the pages after the cut can be missing.
 - **Text printed sideways in a PDF comes out as single letters.** On an upright page, a table or a page of text turned
