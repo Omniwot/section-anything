@@ -681,26 +681,28 @@ def _page_list(pages: list[int], limit: int = 12) -> str:
     return f"{shown} and {rest} more" if rest else shown
 
 
-# Pages of tables with columns of single letters or digits, but no sideways text, had at most 111 such characters in the
-# documents this was measured on.
+# Letters and digits. Pages of tables with columns of single letters or digits, but no sideways text, had at most 111 in
+# the documents this was measured on.
 STACKED_MIN = 150
 
 
 def _stacked_pages(ext: Extraction) -> list[int]:
-    """Pages with `STACKED_MIN` or more characters that stand one over the other, each a line of its own: text printed
-    sideways, or set from top to bottom. Counted in runs of four or more lines of one character, each at the same place
-    across as the one before it and right above or below it."""
+    """Pages with `STACKED_MIN` or more letters and digits that stand one over the other, each a line of its own: text
+    printed sideways, or set from top to bottom. Counted in runs of four or more lines of one character, each at the same
+    place across as the one before it and right above or below it. Signs are part of a run but do not count: a dotted rule
+    or the pieces of a tall bracket are no text."""
     counts: dict[int, int] = {}
-    run = 1
+    run = kept = 0
     for a, b in zip(ext.lines, [*ext.lines[1:], None], strict=False):
+        run += 1
+        kept += a.text.isalnum()  # letters and digits of any script
         if b is not None and len(a.text) == 1 == len(b.text) and a.page == b.page:
             width = max(a.x1 - a.x0, 1.0)
             if abs(a.x0 - b.x0) < 0.3 * width and 0 < abs(a.y0 - b.y0) < 1.5 * width:
-                run += 1
                 continue
         if run >= 4:
-            counts[a.page] = counts.get(a.page, 0) + run
-        run = 1
+            counts[a.page] = counts.get(a.page, 0) + kept
+        run = kept = 0
     return sorted(n for n, count in counts.items() if count >= STACKED_MIN)
 
 

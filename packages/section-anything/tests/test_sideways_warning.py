@@ -134,14 +134,15 @@ def test_a_docling_document_never_gets_the_line():
         assert not any("single letters" in w for w in tree.warnings)
 
 
-def lines(*runs: tuple[int, int], dx: float = 0.0, dy: float = 10.0, width: float = 10.0, pages: int = 40) -> Extraction:
+def lines(*runs: tuple[int, int], dx: float = 0.0, dy: float = 10.0, width: float = 10.0, pages: int = 40,
+          chars: str = "a7bQ34x") -> Extraction:
     """An extraction of runs of single characters, (page, characters) each: a line `dx` further right and `dy` lower than
-    the one before; a line of words ends each run. Letters, digits and signs take turns, and so do three heights and three
+    the one before; a line of words ends each run. The characters `chars` take turns, and so do three heights and three
     widths, the least of them `width`: where a gap is too wide for that one only, the runs are three characters long."""
     made: list[Line] = []
     for page, letters in runs:
         for k in range(letters + 1):
-            text, x, y = ("a7-Q.3%"[k % 7], 100 + dx * k, 5000 - dy * k) if k < letters else ("two words", 100.0, 40.0)
+            text, x, y = (chars[k % len(chars)], 100 + dx * k, 5000 - dy * k) if k < letters else ("two words", 100.0, 40.0)
             made.append(Line(len(made), page, text, x, y, x + width * (1, 1.2, 1.1)[k % 3], y + (8, 5, 9)[k % 3], 10.0, False, 0, 0))
     return Extraction([Page(n, 612, 792, 0, 0, 0, True) for n in range(1, pages + 1)], made, "\n".join(ln.text for ln in made))
 
@@ -164,6 +165,46 @@ def test_a_line_of_two_characters_ends_a_run_and_does_not_count():
         ext = lines((3, letters))
         ext.lines[74].text = "ab"
         assert _extraction_warnings(ext) == named
+
+
+@pytest.mark.parametrize("chars", [
+    ".", "\u00b7", "\u2026", ":",  # dotted rules and leader dots
+    "-", "\u2013", "_", "|", "\u2502", "\u2588",  # rules and frames
+    "\u2022", "\u25a0", "*", "+", "=", "\u2212", "\u221a", "/", "(", "}",  # bullets and signs
+    "\u239b\u239c\u239c\u239d", "\uf8eb\uf8ec\uf8ec\uf8ed", "\uf8f1\uf8f2\uf8f4\uf8f3",  # the pieces of tall brackets and braces
+])
+def test_signs_one_over_the_other_are_not_named(chars):
+    assert _extraction_warnings(lines((3, 600), chars=chars)) == []
+    assert _extraction_warnings(lines((3, 600), (3, 149), chars=chars)) == []
+
+
+def test_signs_stand_in_a_run_but_do_not_count():
+    one_in_two = lines((3, 299), chars="a.")  # 150 letters, each between two full stops: no four letters in a row
+    assert _extraction_warnings(one_in_two) == [said("1 of 40 pages (page 3)")]
+    assert _extraction_warnings(lines((3, 298), chars="a.")) == []
+    ext = lines((3, 400), (3, 149), chars=".")
+    for ln in ext.lines[401:550]:  # a dotted rule beside 149 letters
+        ln.text = "a"
+    assert _extraction_warnings(ext) == []
+    ext.lines[10].text = "a"  # and one letter more, in the dots
+    assert _extraction_warnings(ext) == [said("1 of 40 pages (page 3)")]
+
+
+@pytest.mark.parametrize("chars", [
+    "7", "a", "\u00e9\u00df\u0142",  # digits alone, letters alone, letters with marks
+    "\u0436\u0438\u0432", "\u03b1\u03b2\u03b3", "\u05d0\u05d1\u05d2", "\u0628\u062a\u062b", "\u0915\u0916\u0917", "\u0e01\u0e02\u0e04",
+    "\u6728\u6c34\u706b", "\u3042\u30ab\u30ca", "\uac00\ub098\ub2e4", "\u0661\u0662\u0663",
+])
+def test_letters_and_digits_of_every_script_count(chars):
+    assert _extraction_warnings(lines((3, 150), chars=chars)) == [said("1 of 40 pages (page 3)")]
+    assert _extraction_warnings(lines((3, 149), chars=chars)) == []
+
+
+def test_a_dotted_rule_down_the_page_is_not_named(tmp_path):
+    """A row of full stops turned by 90 degrees, between two columns."""
+    tree = section(write(tmp_path / "rule.pdf", [HEAD, [(306, 100, "." * 250, 8, UP)]]), settings=IN_PROCESS)
+    assert [ln.text for ln in tree.extraction.lines if ln.page == 2] == ["."] * 250
+    assert tree.warnings == []
 
 
 def test_a_run_ends_with_the_document_or_with_a_longer_line():
