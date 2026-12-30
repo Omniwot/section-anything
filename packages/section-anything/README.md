@@ -499,13 +499,15 @@ section-anything report.json --separate-footnotes --format json
   could not read, in plain words. "no readable text on 3 of 40 pages (pages 2, 17-18)" names the
   pages that gave no text while others did: blank pages, images or scans (which need OCR first), or
   text stored in a way this library does not read. Pages whose text comes out as single letters, one
-  per line (printed sideways, or set from top to bottom), are named too, when they hold 150 or more
-  such letters and digits. A PDF with more than 5,000 bookmarks gets a note
-  that only the first 5,000 were read. A Docling document without pages gets a note that it has no
-  page numbers, and notes when no heading was found, when footnotes or endnotes outside Docling's
-  body layer were left out, and when a web page's words before its first heading were left out
-  (with their numbers). Empty when there is nothing to say. A PDF with no text on any page is still
-  an error.
+  per line (printed sideways, or set from top to bottom), are named too, when they hold 150 or
+  more such letters and digits in runs of four or more lines. Pages with less of it are not named
+  (a form with short labels in boxes, or charts where only the axis labels or numbers are turned),
+  so no warning does not mean that a document has no sideways text. A PDF with more than 5,000
+  bookmarks gets a note that only the first 5,000 were read. A Docling document without pages gets
+  a note that it has no page numbers, and notes when no heading was found, when footnotes or
+  endnotes outside Docling's body layer were left out, and when a web page's words before its
+  first heading were left out (with their numbers). Empty when there is nothing to say. A PDF with
+  no text on any page is still an error.
 - `tree.references()`: the internal cross-references in the text, each linked to its section
   ([Cross-references](#cross-references)).
 - `tree.lookup(instruction)`: the section an instruction cites by number or title, with the

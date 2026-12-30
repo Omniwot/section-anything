@@ -55,15 +55,18 @@ more detail in that release's entry of the [changelog](../CHANGELOG.md). None of
 - **Text printed sideways in a PDF comes out as single letters.** On an upright page, a table or a page of text turned
   by 90 degrees gives one letter per line: its words cannot be found, and some of the letters can be missing from the
   section bodies and the chunks. A page stored with `/Rotate` that shows its text upright is read normally. Text set from
-  top to bottom, one letter under the other, comes out as single letters too. `tree.warnings` names the pages with 150 or
-  more such letters and digits.
-  - Not named: pages with fewer of them, as most stamps, short tables and single charts give. A page of charts whose
-    turned labels hold 150 or more is named. Nor, as a rule, is text turned by another angle.
+  top to bottom, one letter under the other, comes out as single letters too. `tree.warnings` names a page only from 150
+  such letters and digits on, counted in runs of four or more lines of one character. No warning does not mean that a
+  document has no sideways text.
+  - Not named: pages with little turned text, for example a form with short labels in boxes, or charts where only the axis
+    labels or numbers are turned (a number of three digits makes a run of three lines, which does not count). A page of
+    charts is named when its turned labels hold 150 or more in such runs. Text turned by another angle is, as a rule, not
+    named.
   - Not named: letters set from top to bottom when the step from the foot of one to the foot of the next is one and a half
     times the letter's width or more. For Latin letters, which are narrow, it usually is.
   - Counted short: turned text in which many signs come out as two characters, such as an "fi" printed as one sign, or a
-    letter and its accent given as two. Only lines of a single character count, in rows of four or more, and such a sign
-    ends the row. A page of such text can be missed.
+    letter and its accent given as two. Only lines of a single character count, and such a sign ends the run. A page
+    of such text can be missed.
   - Dots, dashes, brackets and other signs do not count when the PDF gives them as signs, so a dotted rule down the page or
     a tall bracket built from pieces does not have its page named. The signs of a symbol font that the PDF gives as letters
     or digits (a check box given as "o") do count.
@@ -72,6 +75,11 @@ more detail in that release's entry of the [changelog](../CHANGELOG.md). None of
     heights; a wide capital such as "M" is not. Chinese, Japanese and Korean characters and full-width digits are as wide
     as they are high, so tables with one of them in a cell can be named at usual row heights. The count cannot tell them
     from text set from top to bottom.
+  - How well the warning finds pages with sideways text: In one test on 100 new public PDFs (30 Dec 2026, against
+    0.1.30) it named no page wrongly (0 of 416 named pages) and named 380 of 387 such pages (110 of 117 without one
+    270-page timetable); 2 of the 32 documents with such pages got no warning, which failed the test's bar (30 of
+    32; 95 in 100 needed). Not tested in it on real documents: scans, pages set from top to bottom, running text
+    printed sideways, and dotted rules made of full stops.
 - **Turned pages and unusual page boxes in a PDF.** On a page turned by `/Rotate`, a bookmark can land on the wrong one
   of several equal lines. When a page's box (`/MediaBox`) is written from another corner than its lower left one
   (`[612 792 0 0]`), the stored positions are wrong, lines can come in another order and section text can be missing.
