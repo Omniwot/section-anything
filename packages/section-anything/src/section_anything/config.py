@@ -253,6 +253,17 @@ class Settings(BaseSettings):
     # Default "ask": on held-out READoc documents it raised Quick's heading-tree TEDS by 1.76 (CI +1.36
     # to +2.18, 980 documents) by a rule fixed before the run.
     keep_strong: Literal["off", "restore", "ask"] = "ask"
+    # Off by default. Quick and Standard (also local mode, and auto when it goes on to Quick), after the model has
+    # answered: a heading that the PDF's bookmarks name takes the bookmark's level, and one they do not name moves by
+    # as many levels as the nearest named one before it, never above level 1. Only with usable bookmarks (most of them
+    # found in the text), never from a printed contents page (`pipeline.levels_from_bookmarks`). Known to go wrong: a
+    # chapter whose label and title the model lists as two headings, a heading without a bookmark after a deeper one
+    # that has one, and an outline with one level.
+    bookmark_levels: bool = False
+    # On by default, in the same modes: the first heading counts as the document's title (flag "doc_title") also when
+    # it is only as large as the largest other heading, if an Abstract is among the next five headings
+    # (`pipeline.mark_title_on_tie`).
+    title_on_tie: bool = True
     # Contents check (opt-in): in these modes, every entry of the PDF's bookmarks (else its printed
     # table of contents) and of contents lists without page numbers that no section covers is looked
     # for in the body near its page and, when found, added as a heading flagged "from_contents"

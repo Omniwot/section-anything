@@ -137,6 +137,11 @@ These grow with the square of a count. At the default page limit (500) each stay
 - **Not run with a real model on recent releases.** From 0.1.19 on, the releases changed `free` and ran only
   `free` (and stand-in models in the unit tests); `quick`, `standard` and `auto` also change where they use
   `free`'s result (`keep_strong`, `auto`'s choice).
+- **`bookmark_levels` (off by default) can set wrong levels when it is turned on.** Where the model lists a chapter's
+  label and its title as two headings, the title can move up beside its label, with the headings under it. A heading
+  that no bookmark names takes the move of the named heading before it, also when that one is deeper. Bookmarks that
+  are all at one level put every heading they name at level 1, unless their own labels ("Part", "Chapter") or numbers
+  show the levels.
 - **`local`** uses Ollama's OpenAI-compatible endpoint, whose default context is small (4k tokens on most laptops)
   and truncates silently; give the model a larger context for long documents. Quality with local models has not
   been measured.

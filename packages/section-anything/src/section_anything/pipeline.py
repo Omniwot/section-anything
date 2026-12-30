@@ -36,13 +36,13 @@ from section_anything.config import Settings
 from section_anything.extract import Extraction
 from section_anything.llm import Usage
 from section_anything.markers import Locator, canon
-from section_anything.outline_check import demote_unlisted_headings, rebound
+from section_anything.outline_check import LETTER_SPACED, demote_unlisted_headings, rebound
 from section_anything.possible_misses import possible_misses
 from section_anything.strategies.base import Context, RawSection, Strategy
 from section_anything.strategies.llm_text import LlmReviewStrategy, LlmTextStrategy
-from section_anything.strategies.rules import (RulesStrategy, head_sources, reopened_levels, running_heads,
-                                               title_block_lines)
-from section_anything.structure import Toc, toc_of
+from section_anything.strategies.rules import (ABSTRACT_ALONE, RulesStrategy, _flat_outline_levels, head_sources,
+                                               reopened_levels, running_heads, title_block_lines)
+from section_anything.structure import Anchored, Toc, outline_backbone, toc_of
 from section_anything.titles import tidy_title
 
 FRONT_MATTER_MIN_CHARS = 300
@@ -318,6 +318,10 @@ async def run(
                 if sec["first_line"] in back:
                     sec["flags"].append(keep.FLAG)
     if strategy.uses_llm:
+        if s.title_on_tie:
+            mark_title_on_tie(sections, ext)
+        if s.bookmark_levels:
+            sections, extra["levels_from_bookmarks"] = levels_from_bookmarks(sections, ext)
         extra["levels_lifted"] = title_beside_top_level(sections)
     if MODE_OF.get(strategy_id) in s.demote_unlisted_headings:
         # Free's extra sections come from typography rules: the strict checks would measure their
@@ -415,13 +419,104 @@ def mark_doc_title(sections: list[dict], ext: Extraction) -> None:
     the other headings under it. Papers have such a title; READMEs and manuals often have
     several top-level headings of the title's size, so nothing is flagged there."""
     body = [s for s in sections if "front_matter" not in s["flags"]]
+    if _larger_first_heading(body, ext, 1.0):
+        body[0]["flags"].append("doc_title")
+
+
+def _larger_first_heading(body: list[dict], ext: Extraction, by: float) -> bool:
+    """The first of the headings `body` (front matter left out) is on page 1, unnumbered, not a generic name, and set
+    at least `by` pt larger than every other."""
     if len(body) < 2:
-        return
+        return False
     first = body[0]
     size = lambda s: ext.lines[s["first_line"]].size if 0 <= s["first_line"] < len(ext.lines) else 0.0  # noqa: E731
-    if (first["page_start"] == 1 and not (first["number"] or "").strip() and not GENERIC_FIRST.match(first["title"].strip())
-            and size(first) >= max(size(s) for s in body[1:]) + 1.0):
-        first["flags"].append("doc_title")
+    return (first["page_start"] == 1 and not (first["number"] or "").strip()
+            and not GENERIC_FIRST.match(first["title"].strip())
+            and size(first) >= max(size(s) for s in body[1:]) + by)
+
+
+TIE_TOLERANCE = 0.05  # pt: two sizes no further apart are one size
+ABSTRACT_WITHIN = 5  # headings after the first among which an abstract shows that the first is the title
+
+
+def _docling_lines(ext: Extraction) -> bool:
+    """The lines are Docling's own, not a PDF's: their sizes are made up, and their outline is Docling's levels."""
+    hints = getattr(ext, "_derived", {}).get("docling")
+    return hints is not None and hints.lines_from_docling
+
+
+def _is_abstract(sec: dict) -> bool:
+    title = sec["title"].strip()
+    return bool(ABSTRACT_ALONE.match(re.sub(r"\s+", "", title) if LETTER_SPACED.match(title) else title))
+
+
+def mark_title_on_tie(sections: list[dict], ext: Extraction) -> None:
+    """Quick and Standard: flag the first heading as the document's title (`doc_title`) also when it is only as large as
+    the largest other heading, if an Abstract is among the next `ABSTRACT_WITHIN` headings. Some papers set their title
+    in the size of the section headings, where `mark_doc_title` flags nothing; the abstract soon after it is the sign
+    used instead of the size. The other conditions are `mark_doc_title`'s. Not for Docling's own lines."""
+    body = [s for s in sections if "front_matter" not in s["flags"]]
+    if (not _docling_lines(ext) and not any("doc_title" in s["flags"] for s in body)
+            and any(_is_abstract(s) for s in body[1:1 + ABSTRACT_WITHIN])
+            and _larger_first_heading(body, ext, -TIE_TOLERANCE)):
+        body[0]["flags"].append("doc_title")
+
+
+def _named_by_bookmark(heads: list[dict], items: list[Anchored], ext: Extraction) -> dict[int, int]:
+    """The level of each heading that a bookmark names, by the heading's id(): the heading starts on the bookmark's line,
+    or on the line above it, on the same page, when no heading starts on the bookmark's line and its title is the
+    bookmark's or that line's (a number or label over the title: "2" or "CHAPTER 2")."""
+    at = {a.line: a for a in items}
+    starts = {s["first_line"] for s in heads}
+    out = {}
+    for s in heads:
+        k = s["first_line"]
+        a = at.get(k)
+        if a is None and k + 1 not in starts and (b := at.get(k + 1)) is not None:
+            title = ext.lines[k + 1]
+            if title.page == ext.lines[k].page and canon(s["title"]) in (canon(b.title), canon(title.text)):
+                a = b
+        if a is not None:
+            out[id(s)] = a.level
+    return out
+
+
+def levels_from_bookmarks(sections: list[dict], ext: Extraction) -> tuple[list[dict], int]:
+    """Quick and Standard, only with the setting `bookmark_levels` (off by default): where the PDF has usable bookmarks
+    (`outline_backbone`), a heading that a bookmark names (`_named_by_bookmark`) takes the bookmark's level, as `free`
+    reads it. A heading that no bookmark names moves by as many levels as the nearest named heading before it, or as
+    the first named one when it stands before all of them, but never above level 1. The document's title and the front
+    matter stand outside the hierarchy and take no part.
+
+    Known to go wrong: a chapter whose label and title the answer lists as two headings (the title moves up beside its
+    label), an unnamed heading after a deeper named one (it takes that one's move), and an outline with one level
+    whose entries' labels and numbers do not show the levels (every named heading goes to level 1).
+
+    Bookmarks only: a printed contents page is not used. Nor are Docling's own lines, whose outline is Docling's
+    levels. Returns the sections, with their spans, and how many headings changed level."""
+    heads = [s for s in sections if not {"front_matter", "doc_title"} & set(s["flags"])]
+    if not heads or not ext.outline or _docling_lines(ext):
+        return sections, 0
+    items, source = outline_backbone(ext)
+    if source != "bookmarks":
+        return sections, 0
+    _flat_outline_levels(items, ext.lines)
+    named = _named_by_bookmark(heads, items, ext)
+    moves = [named[id(s)] - s["level"] if id(s) in named else None for s in heads]
+    move = next((m for m in moves if m is not None), 0)
+    levels = {}
+    for s, own in zip(heads, moves, strict=True):
+        move = own if own is not None else move
+        levels[id(s)] = max(1, s["level"] + move)
+    changed = sum(levels[id(s)] != s["level"] for s in heads)
+    if not changed:
+        return sections, 0
+    out = [dict(s, level=levels.get(id(s), s["level"])) for s in sections]
+    top = min(s["level"] for s in out if "front_matter" not in s["flags"])
+    for s in out:
+        if "front_matter" in s["flags"]:
+            s["level"] = top
+    return rebound(out, ext), changed
 
 
 def title_beside_top_level(sections: list[dict]) -> int:
