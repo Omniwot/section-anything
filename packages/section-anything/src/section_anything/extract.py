@@ -336,6 +336,18 @@ def _read_outline(path: Path, max_items: int) -> list[OutlineItem]:
     return out
 
 
+def _skip_pdfminer_labels(pdf) -> None:
+    """Keep pdfminer from working out page labels of its own while it makes the pages of an open pdfplumber PDF (call before
+    the first use of `pdf.pages`). Nothing here reads them, and a label table it cannot count (a Roman numeral for 0 or 4,000,
+    a tree that holds itself) would stop the whole PDF from being read. The labels come from PDFium (`read_page_labels`)."""
+    from pdfminer.pdfdocument import PDFNoPageLabels
+
+    def none() -> Any:
+        raise PDFNoPageLabels
+
+    pdf.doc.get_page_labels = none
+
+
 LABEL_MAX = 100  # characters of a page label; a longer one is a damaged or hostile table's, and is left out
 LABEL_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")  # taken out of a label, line breaks and tabs too
 
@@ -722,6 +734,7 @@ def extract(
     # pdfplumber gets no LAParams, so its pages come back unanalysed and `_analyze` runs the layout
     # analysis with a deterministic tie-break.
     with pdfplumber.open(path) as pdf:
+        _skip_pdfminer_labels(pdf)
         _read_embedded_cmaps(pdf.rsrcmgr)
         italic_fonts = _italic_by_descriptor(pdf.rsrcmgr)
         tagged = _tagged(pdf)
@@ -877,6 +890,7 @@ def extract_part(
             count_chars(path, max_pages or 10**9, max_chars or 10**12)
         laparams = LAParams(**LAPARAMS)
         with pdfplumber.open(path, pages=part) as pdf:
+            _skip_pdfminer_labels(pdf)
             _read_embedded_cmaps(pdf.rsrcmgr)
             italic_fonts = _italic_by_descriptor(pdf.rsrcmgr, _PageAdds())
             tagged = _tagged(pdf)

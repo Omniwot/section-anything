@@ -7,7 +7,7 @@ import json
 import pytest
 from pydantic import TypeAdapter
 
-from section_anything import Extraction, Settings, chunk_sections, section
+from section_anything import Extraction, Settings, chunk_sections, extract_pdf, section
 from section_anything.api import LABEL_KEYS, SectionTree, TreeDict
 from section_anything.cli import main
 from section_anything.extract import LABEL_MAX, Line, Page, extract, page_labels, read_page_labels
@@ -67,6 +67,21 @@ def test_no_table_or_a_damaged_one_gives_no_label_and_never_the_physical_number(
     assert tree.page_labels == [] and tree.page_labels_from is None
     assert all(s["page_start_label"] is None for s in tree.sections) and tree.sections[0]["page_start"] == 1
     assert all(c.text_page_start_label is None for c in tree.chunks())
+
+
+@pytest.mark.parametrize("nums", [b"0 << /S /r /St 0 >>", b"0 << /S /R /St 4000 >>", b"0 << /S /a /St 0 >>"])
+def test_a_label_table_that_cannot_be_counted_does_not_stop_the_reading(tmp_path, nums):
+    pages = pages_of(40)
+    plain = extract(_write(tmp_path / "a.pdf", pages, [(0, 0)] * 40))
+    odd = _write(tmp_path / "b.pdf", pages, [(0, 0)] * 40, labels=b"<< /Nums [" + nums + b"] >>")
+    assert extract(odd).lines == plain.lines
+    assert extract_pdf(odd, settings=Settings(page_workers=2)).lines == plain.lines
+
+
+def test_a_label_table_that_holds_itself_gives_no_labels(tmp_path):
+    pdf = _write(tmp_path / "a.pdf", pages_of(2), [(0, 0)] * 2, labels=b"1 0 R /Kids [1 0 R]")  # the catalog, its own child
+    ext = extract(pdf)
+    assert len(ext.pages) == 2 and ext.lines and ext.page_labels == []
 
 
 def test_a_page_before_the_tables_first_entry_has_no_label(tmp_path):
