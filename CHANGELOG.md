@@ -12,10 +12,56 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   line: its words cannot be found, and some of the letters can be missing from the section bodies and the chunks.
   Nothing said so. Now a run on a PDF with such pages adds one line to `tree.warnings`, to `warnings` in `to_dict()` and
   the JSON output, and to the log: "text on 5 of 90 pages (pages 67-70, 81) comes out as single letters, one per line:
-  ...". Pages with fewer are not named; dots, dashes, brackets and other signs do not count. The text is still not
-  repaired: the sections, the text, the chunks, the exports and saved files are as in 0.1.30. A Docling document never
-  gets this line. [Known limits](docs/LIMITS.md#what-is-read) says which pages are missed and which can be named by
-  mistake.
+  ...". A Docling document never gets this line.
+- **The text is not repaired.** The sections, the text, the chunks, the exports and saved files are as in 0.1.31.
+- **No warning does not mean that a document has no sideways text.** A page is named only from 150 letters and digits
+  on, counted in runs of four or more lines of one character. So pages with little turned text are not named: a form
+  with short labels in boxes, for example, or charts where only the axis labels or numbers are turned. Dots, dashes,
+  brackets and other signs do not count when the PDF gives them as signs. [Known limits](docs/LIMITS.md#what-is-read)
+  says what else is missed and which pages can be named by mistake.
+- **How well the warning finds pages with sideways text:** In one test on 100 new public PDFs (30 Dec 2026, against
+  0.1.30) it named no page wrongly (0 of 416 named pages) and named 380 of 387 such pages (110 of 117 without one
+  270-page timetable); 2 of the 32 documents with such pages got no warning, which failed the test's bar (30 of 32; 95
+  in 100 needed). Not tested in it on real documents: scans, pages set from top to bottom, running text printed
+  sideways, and dotted rules made of full stops.
+
+## 0.1.31 (2026-12-30)
+
+Two small steps for the modes that ask a model (`quick`, `standard`, `local`, and `auto` when it goes on to `quick`): one is
+on by default, the other is a new option, off by default. Both work on the model's answer after it has come back: the
+requests, the number of calls and the cost do not change. `free` gives the same output as before for every document, and so
+does `Extraction.save`.
+
+### Changed
+
+- **A paper's title set as large as its headings gets the flag `doc_title`** when an Abstract is among the next five headings.
+  Before, only a first heading at least 1 pt larger than every other heading got the flag. The other headings then stand
+  beside the title, as for every flagged title, so `flags`, `level`, `parent` and `heading_path` can change. Not for a Docling
+  document as the input. `SECTIONANY_TITLE_ON_TIE=false` or `Settings(title_on_tie=False)` turns it off.
+- **One test on new documents** (29 and 30 December 2026): on 150 arXiv papers first submitted in December 2026 and not
+  used before (READoc-style heading-tree TEDS, Claude Haiku 5.5, one answer per paper), marking the title when it is only
+  as large as the section headings and an Abstract follows made the title the parent of the other headings on about one
+  paper in six; the score rose by 0.8 points in `standard` (95% interval +0.5 to +1.1) and 0.9 in `quick` (+0.6 to +1.4),
+  and no paper scored lower. No heading is found, lost or renamed by it.
+
+### Added
+
+- **Levels from the PDF's bookmarks, off by default** (`Settings(bookmark_levels=True)` or `SECTIONANY_BOOKMARK_LEVELS=true`).
+  When a PDF has usable bookmarks (at least three, and at least 60 in 100 of them, are found in its text), a heading that a
+  bookmark names takes the bookmark's level. A heading that no bookmark names moves by as many levels as the nearest named
+  heading before it (before the first named one: as that one), but never above level 1. Which sections are found, their titles
+  and where they start do not change; `level`, `parent`, `heading_path` and the check flag `end_mismatch` can. A printed contents
+  page is not used, and nothing changes for a PDF without usable bookmarks or for a Docling document as the input.
+  Known to go wrong when it is on:
+  - Where the model lists a chapter's label and its title as two headings ("Chapter 2", then "Methods"), the title can move up
+    beside its label, and the headings under it that no bookmark names move up with it.
+  - A heading that no bookmark names can land too deep or too high when the named heading before it is a deeper one: a chapter
+    without a bookmark takes the move of the subsection before it.
+  - Bookmarks that are all at one level put every heading they name at level 1, unless their own labels ("Part", "Chapter")
+    or numbers show the levels.
+  - Bookmarks with wrong levels give wrong levels.
+
+  No test on new documents has run for this option.
 
 ## 0.1.30 (2026-12-29)
 
