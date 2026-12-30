@@ -58,6 +58,12 @@ more detail in that release's entry of the [changelog](../CHANGELOG.md). None of
   When a page's whole text is drawn inside a form whose own box starts far below zero, or far to the left of it, the
   page comes out empty. When the boxes of a document's pages start at different heights, and one of these has more than two
   decimals (30.7187), a repeated line that stands at the same place of its pages can, rarely, stay in the text.
+- **Page labels.** The PDF's own table is taken as it is, also when it only counts 1, 2, 3 and the pages print something else. A
+  label over 100 characters is left out, and so are control characters, line breaks and tabs inside a label. A PDF without
+  a table, or with one that gives only empty labels, has no labels. A label tree that is damaged so that it holds itself or
+  is thousands of levels deep gives none.
+- **A saved extraction of 0.1.31 or earlier** has no page labels, also when the PDF has a table, and does not say that they are
+  missing: `page_labels` is then empty. Extract the PDF again for its labels.
 
 ## Sections found by `free` (PDFs)
 

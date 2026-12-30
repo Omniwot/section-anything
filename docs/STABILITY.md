@@ -99,19 +99,22 @@ Stable unless listed below:
 
 - `Section`: the 12 keys `number`, `title`, `level`, `page_start`, `page_end`, `start`, `end`, `flags`,
   `confidence`, `parent`, `heading_path`, `heading_bbox`, and `text` (with `to_dict(text=True)`) are stable;
-  `footnotes` may change.
+  `footnotes`, `page_start_label` and `page_end_label` may change.
 - `flags` values: `doc_title`, `front_matter`, `generated_title`, `kept_strong` and `from_contents` are stable; the
   check flags (`start_marker_fuzzy`, `start_marker_not_found`, `end_marker_not_found`, `end_mismatch`,
   `title_not_in_text`) may change.
 - `HeadingBox`, `AutoInfo`, `PossibleMiss`: keys stable.
-- `TreeDict` (what `to_dict()` returns and `to_json()` writes): keys stable, except `usage`, whose keys may change.
-- `Chunk` fields and `prefixed_text`: stable, except `footnotes`. `ReferencedSection`: stable.
+- `SectionTree.json_schema()` lists the keys that may change for page labels as optional: JSON written before
+  them fits it.
+- `TreeDict` (what `to_dict()` returns and `to_json()` writes): keys stable, except `usage`, whose keys may change, and
+  `page_labels` and `page_labels_from`, which may change.
+- `Chunk` fields and `prefixed_text`: stable, except `footnotes` and the four page labels. `ReferencedSection`: stable.
 - `Reference`: keys and `status` values stable; `reason` values may change.
 - `Lookup`: keys and `step` values stable.
 - `Footnote`: may change.
 - Markdown (`to_markdown()`): the heading layout is stable.
 - The command line's `--references` JSON: may change. It is not described by `SectionTree.json_schema()`.
-- MCP server: tool names and their parameters are stable; the text layout of `outline_pdf` may change.
+- MCP server: `section_pdf` leaves out the page labels. Tool names and their parameters are stable; the text layout of `outline_pdf` may change.
 
 ## Command line
 
@@ -159,7 +162,11 @@ logs a warning for a file of a version before 10 (0.1.27 or earlier) that has a 
 height zero, as its heights on that page are wrong. `Extraction.load` ignores keys
 it does not know, at the top of the file and in each page, line and bookmark, so a file written by a later release
 that adds a field still loads (the added field is left out). This holds for readers from the release after 0.1.22
-on; 0.1.22 and older refuse such a file with a `TypeError`. A file written by 0.1.22 loads as before, and saving it
+on; 0.1.22 and older refuse a file with an added page, line or bookmark field with a `TypeError`. A file written by 0.1.22 loads as before, and saving it
 again writes the same bytes. Any key it does not know is ignored, a misspelt optional key
 included (that field then takes its default); a file whose pages, lines or bookmarks are not all JSON objects is
 still refused with a `TypeError`.
+
+The labels of a PDF's own table are saved under `page_labels` at the top of the file. Releases from 0.1.22 on load such a file and
+leave the labels out. A file saved by 0.1.31 or earlier has none, and the version number does not tell: it is the same,
+as the text and the geometry are.

@@ -3,6 +3,27 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Added
+
+- **The page labels a PDF declares.** Many long documents number their pages in their own way: "iv" in the front matter,
+  "A-3" in an appendix. A PDF can hold a table of these labels, and a PDF viewer shows them. `tree.page_labels` now lists the
+  label of each physical page from that table, and `tree.page_labels_from` is then "pdf". Each section has
+  `page_start_label` and `page_end_label`; each chunk has these two and `text_page_start_label` and `text_page_end_label`.
+  - **Where they are:** also in `to_dict()`, `to_json()` and the command line's JSON, and optional in
+    `SectionTree.json_schema()`, so JSON written by 0.1.31 still fits it. The results of the MCP server do not have them, and
+    the loader packages do not pass them on yet.
+  - **What stays the same:** the sections, the text, the chunks' text, the Markdown and the exports. A saved extraction gets the
+    key `page_labels` when the PDF has labels, and is the same file as before when it has none; its version stays 10.
+  - **Limits:** a page without a label has None, never its physical number. A PDF without such a table, or with only empty
+    labels in it, has no labels (`page_labels` is empty and `page_labels_from` is None). The table is taken as it is, also
+    when the pages print something else. A label over 100 characters is left out. A file saved by 0.1.31 or earlier has no
+    labels until the PDF is extracted again. More under [What is read](docs/LIMITS.md#what-is-read).
+  - **Damaged tables:** a PDF whose label table cannot be counted (a Roman numeral for 0 or for 4,000 and more, a letter for
+    0, or a tree of labels that holds itself) was refused as a whole ("extraction failed"); it is now read.
+  - On 83 public PDFs not used before (30 Dec 2026, one pre-registered run), the page labels a PDF declares matched a second PDF reader on every page of all 22 documents that have a label table, and no existing output changed in any of the 83.
+
 ## 0.1.31 (2026-12-30)
 
 Two small steps for the modes that ask a model (`quick`, `standard`, `local`, and `auto` when it goes on to `quick`): one is
