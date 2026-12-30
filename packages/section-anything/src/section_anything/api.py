@@ -50,7 +50,7 @@ from section_anything.errors import (
     too_much_text,
 )
 from section_anything.export import escape_heading_mark, heading_boxes, heading_text, markdown_hashes, section_parts
-from section_anything.extract import Extraction
+from section_anything.extract import Extraction, page_labels
 from section_anything.footnotes import Footnote
 from section_anything.isolate import PdfInput, extract_pdf
 from section_anything.llm import Usage
@@ -71,7 +71,10 @@ STRATEGY = {"free": "rules", "quick": "llm_review", "standard": "llm_text", "loc
 DOWNGRADE = {"standard": "quick", "quick": "free", "local": None, "free": None}
 SECTION_KEYS = ("number", "title", "level", "page_start", "page_end", "start", "end", "flags", "confidence")
 LINK_KEYS = ("parent", "heading_path")  # derived from the levels by `SectionTree`
-BOX_KEYS = ("heading_bbox",)  # derived from the extraction by `SectionTree`
+BOX_KEYS = ("heading_bbox", "page_start_label", "page_end_label")  # derived from the extraction by `SectionTree`
+# Keys of a section and of the result that came with page labels (after 0.1.31). `NotRequired`, so that JSON
+# written before them still fits `SectionTree.json_schema()`; the MCP server leaves them out.
+LABEL_KEYS = frozenset({"page_start_label", "page_end_label", "page_labels", "page_labels_from"})
 
 Progress = Callable[[float, str], None]
 NOTES_NEED_DOCLING = ("separate_footnotes works on a Docling document as the input (its items labelled footnote); "
@@ -104,6 +107,9 @@ class Section(TypedDict):
     parent: int | None  # index of the nearest enclosing section, or None
     heading_path: list[str]  # headings from the outermost enclosing section down to this one
     heading_bbox: HeadingBox | None  # None: no printed heading (front matter, a model-written title) or no geometry
+    # The next two are in every result since they were added; JSON written by 0.1.31 has neither
+    page_start_label: NotRequired[str | None]  # the page's label ("iv", "A-3", "12": `SectionTree.page_labels`), or None
+    page_end_label: NotRequired[str | None]
     text: NotRequired[str]  # only from `to_dict(text=True)`: text[start:end]
     # Only with `separate_footnotes=True` on a Docling document: the notes whose referring text is in this section
     footnotes: NotRequired[list[Footnote]]
@@ -146,6 +152,9 @@ class TreeDict(TypedDict):
     usage: dict[str, Any]
     possible_misses: list[PossibleMiss]
     warnings: list[str]  # what the run could not read, in plain words; empty when there is nothing to say
+    # In every result since they were added; JSON written by 0.1.31 has neither
+    page_labels: NotRequired[list[str | None]]  # per physical page: its label or None; empty when no page has one
+    page_labels_from: NotRequired[str | None]  # "pdf" (the PDF's own table) or None
     references: NotRequired[list[Reference]]  # only from `to_dict(references=True)`
 
 
@@ -232,6 +241,11 @@ class SectionTree:
     there are no sections and the text is in `text`.
     Each is also logged as a warning (the last one when the run ends).
 
+    `page_labels` gives each physical page's label (`page_labels[0]` is page 1's; None for a page without one; empty when
+    no page has one) and `page_labels_from` where they are from: "pdf", the PDF's own label table, which a PDF viewer shows,
+    or None. A page without a label never gets its physical number instead. Each section and chunk has the labels of its
+    own pages.
+
     `separate_footnotes` is True when the tree was made with ``separate_footnotes=True`` from a
     Docling document. Then the notes (the items Docling labels ``footnote``: page footnotes and the
     notes of tables and pictures) are left out of the text that `chunks()`, `to_markdown(body=True)`
@@ -271,11 +285,15 @@ class SectionTree:
     possible_misses: list[PossibleMiss] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     separate_footnotes: bool = False
+    page_labels: list[str | None] = field(default_factory=list, repr=False)
+    page_labels_from: str | None = None
     _references: list[Reference] | None = field(default=None, init=False, repr=False, compare=False)
     _lookup_index: Any = field(default=None, init=False, repr=False, compare=False)
     _separated: Separated | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
+        if self.extraction is not None and not self.page_labels and self._paged():
+            self.page_labels, self.page_labels_from = page_labels(self.extraction)
         links = any(k not in s for s in self.sections for k in LINK_KEYS)
         boxes = any(k not in s for s in self.sections for k in BOX_KEYS)
         if links or boxes:
@@ -286,6 +304,8 @@ class SectionTree:
             found = self._heading_boxes()
             for sec, box in zip(self.sections, found, strict=True):
                 sec.setdefault("heading_bbox", box)
+                sec.setdefault("page_start_label", self._label(sec.get("page_start")))
+                sec.setdefault("page_end_label", self._label(sec.get("page_end")))
         if self.separate_footnotes:
             notes = self._notes().notes
             self.sections = [{**s, "footnotes": [dict(n) for n in found]}  # type: ignore[misc]
@@ -343,6 +363,10 @@ class SectionTree:
         from section_anything.structure import furniture_of
 
         return heading_boxes(self.extraction, self.resolved, furniture_of(self.extraction), set())  # type: ignore[return-value]
+
+    def _label(self, page: int | None) -> str | None:
+        """The label of a physical page, or None."""
+        return self.page_labels[page - 1] if page is not None and 0 < page <= len(self.page_labels) else None
 
     @property
     def text(self) -> str:
@@ -422,7 +446,8 @@ class SectionTree:
         summary.pop("section_count", None)  # `sections` below is the list itself (None: a subclass's summary())
         out: TreeDict = {"section_anything": __version__, **summary, "usage": self.usage,  # type: ignore[typeddict-item]
                          "sections": sections, "possible_misses": [dict(m) for m in self.possible_misses],
-                         "warnings": list(self.warnings)}
+                         "warnings": list(self.warnings), "page_labels": list(self.page_labels),
+                         "page_labels_from": self.page_labels_from}
         if references:
             out["references"] = [dict(r) for r in self.references()]  # type: ignore[misc]
         return out
@@ -533,7 +558,7 @@ class SectionTree:
         under `min_chars` are merged; a heading with no body is one chunk of its own. Every
         `Chunk` has `text`, `heading_path`, `section_index`, `chunk_index`, `page_start` and
         `page_end` (the pages of the chunk's sections), `text_page_start` and `text_page_end` (the
-        pages of the chunk's own text), `start` and `end` (that text's span in `self.text`), and
+        pages of the chunk's own text), `start` and `end` (that text's span in `self.text`), the pages' labels, and
         `prefixed_text` ("3 Safety > 3.2 Storage\n\n..."); with `prefix`, `text` is that. Sizes are
         in units of `length` (`len`; pass a token counter to cap by tokens).
         Off by default: with `expand_references` > 0, each chunk lists in `referenced` up to that many
@@ -579,6 +604,8 @@ class SectionTree:
         if not self._paged():  # a document without pages: no chunk has a page (`start` and `end` stay)
             for c in out:
                 c.page_start = c.page_end = c.text_page_start = c.text_page_end = None
+        for c in out:
+            c.text_page_start_label, c.text_page_end_label = self._label(c.text_page_start), self._label(c.text_page_end)
         return out
 
     @staticmethod

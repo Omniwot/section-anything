@@ -13,6 +13,8 @@ import pytest
 import section_anything
 from section_anything import evaluate, possible_misses
 from section_anything.docling_input import extraction_from_docling, has_pages, hints_of
+
+from conftest import without_labels
 from test_docling_no_pages import Builder, outline
 
 
@@ -1193,11 +1195,14 @@ PAGED_OUTLINES = {
 
 def full_output(tree) -> str:
     """sha256 of every output of a tree: sections with their text, pages, possible misses, warnings, both Markdowns,
-    the bodies, the chunks at two sizes and the Unstructured elements (the library's version left out)."""
+    the bodies, the chunks at two sizes and the Unstructured elements (the library's version left out, and the page labels,
+    which 0.1.21 had not)."""
     d = tree.to_dict(text=True)
     out = {k: d[k] for k in ("pages", "sections", "possible_misses", "warnings")}
+    out["sections"] = [without_labels(s) for s in d["sections"]]
     out.update(markdown=tree.to_markdown(), markdown_body=tree.to_markdown(body=True), bodies=tree.section_bodies(),
-               chunks=[vars(c) for c in tree.chunks()], small_chunks=[vars(c) for c in tree.chunks(max_chars=200)],
+               chunks=[without_labels(vars(c)) for c in tree.chunks()],
+               small_chunks=[without_labels(vars(c)) for c in tree.chunks(max_chars=200)],
                unstructured=tree.to_unstructured_elements())
     return hashlib.sha256(json.dumps(out, sort_keys=True, default=str).encode()).hexdigest()
 

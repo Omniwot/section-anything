@@ -69,6 +69,11 @@ def body(n: int = 4) -> list[tuple[str, float, bool]]:
     return [(BODY[k % len(BODY)], 10, False) for k in range(n)]
 
 
+def without_labels(record: dict) -> dict:
+    """A section or a chunk's fields without its page labels, for comparing with what earlier releases gave."""
+    return {k: v for k, v in record.items() if not k.endswith("_label")}
+
+
 @pytest.fixture
 def paper_pdf(tmp_path: Path) -> Path:
     """Two pages: a title, numbered sections and a subsection."""

@@ -123,6 +123,9 @@ class Chunk:
     None). `page_start` / `page_end` do not change: for a piece of a long section they can be several
     pages wider than `text_page_start` / `text_page_end`.
 
+    `page_start_label`, `page_end_label`, `text_page_start_label` and `text_page_end_label` are the labels of those
+    four pages (`SectionTree.page_labels`: "iv", "A-3", "12"), None where the page has none.
+
     `footnotes` is empty unless the chunks come from a tree made with ``separate_footnotes=True``
     (or were made with `footnotes`): then it lists the notes whose referring text the chunk holds,
     as in the section's `footnotes`; the notes are not in `text`."""
@@ -140,6 +143,10 @@ class Chunk:
     start: int | None = None
     end: int | None = None
     footnotes: list[dict[str, Any]] = field(default_factory=list)
+    page_start_label: str | None = None
+    page_end_label: str | None = None
+    text_page_start_label: str | None = None
+    text_page_end_label: str | None = None
 
     @property
     def prefixed_text(self) -> str:
@@ -208,6 +215,7 @@ def chunk_sections(sections: list[dict[str, Any]], *, max_chars: int = 2000, min
 
     The sections' `text` carries no positions, so `text_page_start`, `text_page_end`, `start` and
     `end` are None on these chunks; `SectionTree.chunks` sets them from the PDF's lines.
+    `page_start_label` and `page_end_label` are taken from the sections.
 
     `footnotes`, one list per section of (offset in the section's `text`, note) pairs, puts each
     note on the chunk that holds that place of its section's text (`Chunk.footnotes`); a note of a
@@ -435,6 +443,7 @@ def _chunk(secs: list[dict[str, Any]], bodies: list[str], *, max_chars: int, min
     its body starts), each chunk also gets the pages and the span of its own text. With `notes`, each
     note goes on the chunk that holds its place."""
     out: list[Chunk] = []
+    labels = {s.get(k): s.get(f"{k}_label") for s in secs for k in ("page_start", "page_end")}
     groups = _groups(secs, bodies, max_chars, min_chars, length)
     for group in groups:
         k = group[0]
@@ -455,7 +464,8 @@ def _chunk(secs: list[dict[str, Any]], bodies: list[str], *, max_chars: int, min
         group_at = len(out)  # the group's first chunk
         for n, (piece, at, shown, stop, header, in_row) in enumerate(pieces):
             tail = piece[_header_size(header):shown]  # the repeated end of the chunk before
-            chunk = Chunk(piece, path, k, n, page_start, page_end)
+            chunk = Chunk(piece, path, k, n, page_start, page_end, page_start_label=labels.get(page_start),
+                          page_end_label=labels.get(page_end))
             if placed is not None:
                 first, last, chunk.start, chunk.end = _place(runs, his, at, stop)
                 if first is None:  # none of its text is on a line (a heading whose section has no line of its own)
