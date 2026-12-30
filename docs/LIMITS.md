@@ -56,11 +56,22 @@ more detail in that release's entry of the [changelog](../CHANGELOG.md). None of
   by 90 degrees gives one letter per line: its words cannot be found, and some of the letters can be missing from the
   section bodies and the chunks. A page stored with `/Rotate` that shows its text upright is read normally. Text set from
   top to bottom, one letter under the other, comes out as single letters too. `tree.warnings` names the pages with 150 or
-  more such letters and digits. Dots, dashes, brackets and other signs do not count, so a dotted rule down the page or a
-  tall bracket built from pieces does not have its page named. Smaller pieces of such text (chart labels, stamps, short
-  tables) are not named, nor are letters set from top to bottom one and a half times their own width apart or more (as
-  Latin letters, which are narrow, usually are), nor, as a rule, text turned by another angle. A page of upright tables
-  with many columns of single letters or digits could be named by mistake.
+  more such letters and digits.
+  - Not named: pages with fewer of them, as most stamps, short tables and single charts give. A page of charts whose
+    turned labels hold 150 or more is named. Nor, as a rule, is text turned by another angle.
+  - Not named: letters set from top to bottom when the step from the foot of one to the foot of the next is one and a half
+    times the letter's width or more. For Latin letters, which are narrow, it usually is.
+  - Counted short: turned text in which many signs come out as two characters, such as an "fi" printed as one sign, or a
+    letter and its accent given as two. Only lines of a single character count, in rows of four or more, and such a sign
+    ends the row. A page of such text can be missed.
+  - Dots, dashes, brackets and other signs do not count when the PDF gives them as signs, so a dotted rule down the page or
+    a tall bracket built from pieces does not have its page named. The signs of a symbol font that the PDF gives as letters
+    or digits (a check box given as "o") do count.
+  - Named by mistake: a page of upright tables with 150 or more cells of one letter or digit, when the rows are less than
+    one and a half times the character's width apart. Most Latin letters and digits are too narrow for this at usual row
+    heights; a wide capital such as "M" is not. Chinese, Japanese and Korean characters and full-width digits are as wide
+    as they are high, so tables with one of them in a cell can be named at usual row heights. The count cannot tell them
+    from text set from top to bottom.
 - **Turned pages and unusual page boxes in a PDF.** On a page turned by `/Rotate`, a bookmark can land on the wrong one
   of several equal lines. When a page's box (`/MediaBox`) is written from another corner than its lower left one
   (`[612 792 0 0]`), the stored positions are wrong, lines can come in another order and section text can be missing.

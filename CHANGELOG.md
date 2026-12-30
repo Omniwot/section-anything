@@ -7,14 +7,15 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
 ### Added
 
-- **`tree.warnings` names the pages whose text comes out as single letters.** Text printed sideways on an upright page
-  (a wide table turned by 90 degrees, for example) is read as one letter per line: its words cannot be found, and some of
-  the letters can be missing from the section bodies and the chunks. Nothing said so. Now a run on a PDF with such pages
-  adds one line to `tree.warnings`, to `warnings` in `to_dict()` and the JSON output, and to the log:
-  "text on 5 of 90 pages (pages 67-70, 81) comes out as single letters, one per line: ...". A page is named from 150 such
-  letters and digits on; dots, dashes, brackets and other signs do not count. The text is still not repaired: the
-  sections, the text, the chunks, the exports and saved files are as in 0.1.30. A Docling document never gets this line.
-  [Known limits](docs/LIMITS.md#what-is-read) says what is not named.
+- **`tree.warnings` names pages on which 150 or more letters and digits come out one per line, one over the other.**
+  Text printed sideways on an upright page (a wide table turned by 90 degrees, for example) is read as one letter per
+  line: its words cannot be found, and some of the letters can be missing from the section bodies and the chunks.
+  Nothing said so. Now a run on a PDF with such pages adds one line to `tree.warnings`, to `warnings` in `to_dict()` and
+  the JSON output, and to the log: "text on 5 of 90 pages (pages 67-70, 81) comes out as single letters, one per line:
+  ...". Pages with fewer are not named; dots, dashes, brackets and other signs do not count. The text is still not
+  repaired: the sections, the text, the chunks, the exports and saved files are as in 0.1.30. A Docling document never
+  gets this line. [Known limits](docs/LIMITS.md#what-is-read) says which pages are missed and which can be named by
+  mistake.
 
 ## 0.1.30 (2026-12-29)
 
