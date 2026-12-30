@@ -297,17 +297,18 @@ def test_lines_without_the_ends_of_the_character_are_measured_by_their_box():
     assert _extraction_warnings(lines((3, 200), width=5.6, dy=12, space=2.8, words=False)) == [said("1 of 40 pages (page 3)")]
 
 
-def test_the_gap_is_measured_between_left_and_lower_edges_against_the_first_width():
+@pytest.mark.parametrize("words", [True, False])  # False: lines without the ends of the character, measured by their box
+def test_the_gap_is_measured_between_left_and_lower_edges_against_the_first_width(words):
     ext, y = lines((1, 200)), 9000.0
     for k, ln in enumerate(ext.lines[:200]):  # 10 wide and 4 high, with 14 to the next one; then 20 wide and 12 high, with 28
         wide = k % 2
         ln.y0, ln.x1, ln.y1 = y, ln.x0 + (20 if wide else 10), y + (12 if wide else 4)
-        ln.words = [0, 1, ln.x0, ln.x1]
+        ln.words = [0, 1, ln.x0, ln.x1] if words else []
         y -= 28 if wide else 14
     assert _extraction_warnings(ext) == [said("1 of 40 pages (page 1)")]
     for ln in ext.lines[:200]:  # the same with the right edges in line, not the left ones
         ln.x0, ln.x1 = 200 - (ln.x1 - ln.x0), 200.0
-        ln.words = [0, 1, ln.x0, ln.x1]
+        ln.words = [0, 1, ln.x0, ln.x1] if words else []
     assert _extraction_warnings(ext) == []
 
 
