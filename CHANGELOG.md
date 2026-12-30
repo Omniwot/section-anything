@@ -3,7 +3,7 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## Unreleased
+## 0.1.31 (2026-12-30)
 
 Two small steps for the modes that ask a model (`quick`, `standard`, `local`, and `auto` when it goes on to `quick`): one is
 on by default, the other is a new option, off by default. Both work on the model's answer after it has come back: the
@@ -16,6 +16,11 @@ does `Extraction.save`.
   Before, only a first heading at least 1 pt larger than every other heading got the flag. The other headings then stand
   beside the title, as for every flagged title, so `flags`, `level`, `parent` and `heading_path` can change. Not for a Docling
   document as the input. `SECTIONANY_TITLE_ON_TIE=false` or `Settings(title_on_tie=False)` turns it off.
+- **One test on new documents** (29 and 30 December 2026): on 150 arXiv papers first submitted in December 2026 and not
+  used before (READoc-style heading-tree TEDS, Claude Haiku 5.5, one answer per paper), marking the title when it is only
+  as large as the section headings and an Abstract follows made the title the parent of the other headings on about one
+  paper in six; the score rose by 0.8 points in `standard` (95% interval +0.5 to +1.1) and 0.9 in `quick` (+0.6 to +1.4),
+  and no paper scored lower. No heading is found, lost or renamed by it.
 
 ### Added
 
@@ -33,6 +38,8 @@ does `Extraction.save`.
   - Bookmarks that are all at one level put every heading they name at level 1, unless their own labels ("Part", "Chapter")
     or numbers show the levels.
   - Bookmarks with wrong levels give wrong levels.
+
+  No test on new documents has run for this option.
 
 ## 0.1.30 (2026-12-29)
 
