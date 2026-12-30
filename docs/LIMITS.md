@@ -56,10 +56,11 @@ more detail in that release's entry of the [changelog](../CHANGELOG.md). None of
   by 90 degrees gives one letter per line: its words cannot be found, and some of the letters can be missing from the
   section bodies and the chunks. A page stored with `/Rotate` that shows its text upright is read normally. Text set from
   top to bottom, one letter under the other, comes out as single letters too. `tree.warnings` names the pages with 150 or
-  more such letters.
-  Smaller pieces of such text (chart labels, stamps, short tables) are not named, nor are letters set from top to bottom
-  one and a half times their own width apart or more (as Latin letters, which are narrow, usually are), nor, as a rule,
-  text turned by another angle.
+  more such letters and digits. Dots, dashes, brackets and other signs do not count, so a dotted rule down the page or a
+  tall bracket built from pieces does not have its page named. Smaller pieces of such text (chart labels, stamps, short
+  tables) are not named, nor are letters set from top to bottom one and a half times their own width apart or more (as
+  Latin letters, which are narrow, usually are), nor, as a rule, text turned by another angle. A page of upright tables
+  with many columns of single letters or digits could be named by mistake.
 - **Turned pages and unusual page boxes in a PDF.** On a page turned by `/Rotate`, a bookmark can land on the wrong one
   of several equal lines. When a page's box (`/MediaBox`) is written from another corner than its lower left one
   (`[612 792 0 0]`), the stored positions are wrong, lines can come in another order and section text can be missing.

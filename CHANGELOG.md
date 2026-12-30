@@ -12,8 +12,9 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   the letters can be missing from the section bodies and the chunks. Nothing said so. Now a run on a PDF with such pages
   adds one line to `tree.warnings`, to `warnings` in `to_dict()` and the JSON output, and to the log:
   "text on 5 of 90 pages (pages 67-70, 81) comes out as single letters, one per line: ...". A page is named from 150 such
-  letters on. The text is still not repaired: the sections, the text, the chunks, the exports and saved files are as in
-  0.1.30. A Docling document never gets this line. [Known limits](docs/LIMITS.md#what-is-read) says what is not named.
+  letters and digits on; dots, dashes, brackets and other signs do not count. The text is still not repaired: the
+  sections, the text, the chunks, the exports and saved files are as in 0.1.30. A Docling document never gets this line.
+  [Known limits](docs/LIMITS.md#what-is-read) says what is not named.
 
 ## 0.1.30 (2026-12-29)
 

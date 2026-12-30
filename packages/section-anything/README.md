@@ -495,7 +495,7 @@ section-anything report.json --separate-footnotes --format json
   pages that gave no text while others did: blank pages, images or scans (which need OCR first), or
   text stored in a way this library does not read. Pages whose text comes out as single letters, one
   per line (printed sideways, or set from top to bottom), are named too, when they hold 150 or more
-  such letters. A PDF with more than 5,000 bookmarks gets a note
+  such letters and digits. A PDF with more than 5,000 bookmarks gets a note
   that only the first 5,000 were read. A Docling document without pages gets a note that it has no
   page numbers, and notes when no heading was found, when footnotes or endnotes outside Docling's
   body layer were left out, and when a web page's words before its first heading were left out
