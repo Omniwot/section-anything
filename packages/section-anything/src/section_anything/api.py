@@ -681,8 +681,7 @@ def _page_list(pages: list[int], limit: int = 12) -> str:
     return f"{shown} and {rest} more" if rest else shown
 
 
-# Letters and digits. Pages of tables with columns of single letters or digits, but no sideways text, had at most 111 in
-# the documents this was measured on.
+# Letters and digits. Most tables with columns of single ones, and most chart labels, stay under it.
 STACKED_MIN = 150
 
 
@@ -697,7 +696,8 @@ def _stacked_pages(ext: Extraction) -> list[int]:
         run += 1
         kept += a.text.isalnum()  # letters and digits of any script
         if b is not None and len(a.text) == 1 == len(b.text) and a.page == b.page:
-            width = max(a.x1 - a.x0, 1.0)
+            # The character's own width: the line's box also takes in a space printed after it, as in many table cells.
+            width = max(a.words[3] - a.words[2] if len(a.words) >= 4 else a.x1 - a.x0, 1.0)
             if abs(a.x0 - b.x0) < 0.3 * width and 0 < abs(a.y0 - b.y0) < 1.5 * width:
                 continue
         if run >= 4:

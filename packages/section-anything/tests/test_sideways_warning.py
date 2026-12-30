@@ -30,9 +30,11 @@ def said(which: str) -> str:
             "words printed that way cannot be found, and some of the letters can be missing from the section bodies and the chunks")
 
 
-# Capital letters as wide as they are high, as fonts for text set from top to bottom have them.
+# Characters as wide as they are high, as fonts for text set from top to bottom have them: full-width capitals and digits,
+# two characters of a table, a box that comes out as "o", and an "f" that comes out as the two letters "fi".
 CMAP = (b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Wide def 1 begincodespacerange <0000> <FFFF> "
-        b"endcodespacerange 1 beginbfrange <0041> <005A> <FF21> endbfrange endcmap end end")
+        b"endcodespacerange 5 beginbfrange <0041> <005A> <FF21> <0030> <0039> <FF10> <6709> <6709> <6709> <7121> <7121> <7121> "
+        b"<006F> <006F> <006F> endbfrange 1 beginbfchar <0066> <00660069> endbfchar endcmap end end")
 WIDE = [b"<< /Type /Font /Subtype /Type0 /BaseFont /Wide /Encoding /%s /DescendantFonts [5 0 R] /ToUnicode 7 0 R >>",
         b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Wide /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) "
         b"/Supplement 0 >> /DW 1000 /FontDescriptor 6 0 R >>",
@@ -135,15 +137,19 @@ def test_a_docling_document_never_gets_the_line():
 
 
 def lines(*runs: tuple[int, int], dx: float = 0.0, dy: float = 10.0, width: float = 10.0, pages: int = 40,
-          chars: str = "a7bQ34x") -> Extraction:
+          chars: str = "a7bQ34x", words: bool = True, space: float = 0.0) -> Extraction:
     """An extraction of runs of single characters, (page, characters) each: a line `dx` further right and `dy` lower than
     the one before; a line of words ends each run. The characters `chars` take turns, and so do three heights and three
-    widths, the least of them `width`: where a gap is too wide for that one only, the runs are three characters long."""
+    widths, the least of them `width`: where a gap is too wide for that one only, the runs are three characters long.
+    `space`: the width of a space printed after each, which only the line's box takes in; `words`: whether the lines hold
+    the ends of the character itself."""
     made: list[Line] = []
     for page, letters in runs:
         for k in range(letters + 1):
             text, x, y = (chars[k % len(chars)], 100 + dx * k, 5000 - dy * k) if k < letters else ("two words", 100.0, 40.0)
-            made.append(Line(len(made), page, text, x, y, x + width * (1, 1.2, 1.1)[k % 3], y + (8, 5, 9)[k % 3], 10.0, False, 0, 0))
+            end = x + width * (1, 1.2, 1.1)[k % 3]
+            made.append(Line(len(made), page, text, x, y, end + space, y + (8, 5, 9)[k % 3], 10.0, False, 0, 0,
+                             [0, len(text), x, end] if words else []))
     return Extraction([Page(n, 612, 792, 0, 0, 0, True) for n in range(1, pages + 1)], made, "\n".join(ln.text for ln in made))
 
 
@@ -154,6 +160,7 @@ def test_150_characters_in_runs_of_four_or_more_are_needed():
     assert _extraction_warnings(lines((3, 100), (4, 50))) == []
     assert _extraction_warnings(lines(*[(3, 4)] * 38)) == [said("1 of 40 pages (page 3)")]  # 152 characters
     assert _extraction_warnings(lines(*[(3, 3)] * 60)) == []
+    assert _extraction_warnings(lines((3, 1200), (4, 20000))) == [said("2 of 40 pages (pages 3-4)")]  # there is no upper limit
 
 
 def test_an_extraction_without_lines_gets_no_line():
@@ -192,12 +199,49 @@ def test_signs_stand_in_a_run_but_do_not_count():
 
 @pytest.mark.parametrize("chars", [
     "7", "a", "\u00e9\u00df\u0142",  # digits alone, letters alone, letters with marks
+    "\u00b2", "\u00bd", "\u2460", "\u2163", "\u3007",  # numerals: superscript, fraction, circled, Roman, the CJK zero
     "\u0436\u0438\u0432", "\u03b1\u03b2\u03b3", "\u05d0\u05d1\u05d2", "\u0628\u062a\u062b", "\u0915\u0916\u0917", "\u0e01\u0e02\u0e04",
     "\u6728\u6c34\u706b", "\u3042\u30ab\u30ca", "\uac00\ub098\ub2e4", "\u0661\u0662\u0663",
 ])
 def test_letters_and_digits_of_every_script_count(chars):
     assert _extraction_warnings(lines((3, 150), chars=chars)) == [said("1 of 40 pages (page 3)")]
     assert _extraction_warnings(lines((3, 149), chars=chars)) == []
+
+
+def table(cells: str, step: float, after: str = "", size: float = 10) -> list[tuple]:
+    """An upright table of 4 columns and 45 rows, one character in each cell, the rows `step` apart."""
+    return [(x, 720 - step * k, cells[(k + n) % len(cells)] + after, size, UPRIGHT) for n, x in enumerate(COLUMNS) for k in range(45)]
+
+
+@pytest.mark.parametrize(("page", "wide", "named"), [
+    (table("01", 12), False, False), (table("01", 12, " "), False, False),  # with and without a space after the digit
+    (table("YN", 12), False, False), (table("YN", 12, " "), False, False),
+    (table("M", 12), False, True),  # wide capitals in close rows
+    (table("\u6709\u7121", 12), True, True), (table("\u6709\u7121", 14), True, True), (table("\u6709\u7121", 15), True, False),
+    (table("123", 14), True, True), (table("123", 15), True, False),  # full-width digits
+    (table("o", 12), True, True),  # check boxes given as letters
+])
+def test_upright_tables_with_one_character_in_a_cell(tmp_path, page, wide, named):
+    """docs/LIMITS.md: characters as wide as the rows are high are named by mistake; digits and most Latin letters are not."""
+    pdf = write(tmp_path / "table.pdf", [HEAD, page], wide=b"Identity-H" if wide else b"")
+    tree = section(pdf, settings=IN_PROCESS)
+    assert sum(len(ln.text) == 1 for ln in tree.extraction.lines if ln.page == 2) == 180
+    assert tree.warnings == ([said("1 of 2 pages (page 2)")] if named else [])
+
+
+@pytest.mark.parametrize(("labels", "named"), [(51, True), (30, False)])
+def test_turned_chart_labels_are_named_from_150_characters_on(tmp_path, labels, named):
+    years = [(90 + 30 * (k % 17), 600 - 200 * (k // 17), str(2001 + k), 8, UP) for k in range(labels)]
+    tree = section(write(tmp_path / "chart.pdf", [HEAD, years]), settings=IN_PROCESS)
+    assert tree.warnings == ([said("1 of 2 pages (page 2)")] if named else [])
+
+
+@pytest.mark.parametrize(("text", "named"), [("ABCD" * 13, True), ("ABCf" * 13, False)])
+def test_turned_text_with_characters_that_come_out_as_two_is_counted_short(tmp_path, text, named):
+    page = [(150 + 40 * k, 100, text, 10, UP) for k in range(4)]
+    tree = section(write(tmp_path / "two.pdf", [HEAD, page], wide=b"Identity-H"), settings=IN_PROCESS)
+    assert ("fi" in [ln.text for ln in tree.extraction.lines]) is not named
+    assert tree.warnings == ([said("1 of 2 pages (page 2)")] if named else [])
 
 
 def test_a_dotted_rule_down_the_page_is_not_named(tmp_path):
@@ -225,6 +269,7 @@ def test_a_run_ends_with_its_page():
     assert _extraction_warnings(ext) == []
 
 
+@pytest.mark.parametrize("words", [True, False])
 @pytest.mark.parametrize(("dx", "dy", "width", "named"), [
     # less than 0.3 of the width to the side
     (2.9, 10, 10, True), (-2.9, 10, 10, True), (3, 10, 10, False), (-3, 10, 10, False), (3.1, 10, 10, False), (-3.1, 10, 10, False),
@@ -233,8 +278,23 @@ def test_a_run_ends_with_its_page():
     (0, 0, 10, False),  # letters at one height are not one over the other
     (0.25, 1.4, 0.2, True), (0.35, 1.4, 0.2, False), (0, 1.6, 0.2, False),  # a width under 1 pt counts as 1 pt
 ])
-def test_how_close_two_letters_must_stand(dx, dy, width, named):
-    assert _extraction_warnings(lines((1, 200), dx=dx, dy=dy, width=width)) == ([said("1 of 40 pages (page 1)")] if named else [])
+def test_how_close_two_letters_must_stand(dx, dy, width, named, words):
+    ext = lines((1, 200), dx=dx, dy=dy, width=width, words=words)
+    assert _extraction_warnings(ext) == ([said("1 of 40 pages (page 1)")] if named else [])
+
+
+def test_a_space_after_the_character_does_not_make_it_wider():
+    cells = {"width": 5.6, "dy": 12.0}  # a digit of 10 pt, rows of 12 pt
+    assert _extraction_warnings(lines((3, 200), **cells)) == _extraction_warnings(lines((3, 200), **cells, space=2.8)) == []
+    near = {"width": 5.6, "dy": 8.3}
+    assert _extraction_warnings(lines((3, 200), **near, space=2.8)) == [said("1 of 40 pages (page 3)")]
+    assert _extraction_warnings(lines((3, 200), width=5.6, dx=2, dy=5, space=2.8)) == []  # nor to the side
+
+
+def test_lines_without_the_ends_of_the_character_are_measured_by_their_box():
+    """A saved file older than the first release: a table of digits with a space after them is named there."""
+    assert _extraction_warnings(lines((3, 200), width=5.6, dy=12, words=False)) == []
+    assert _extraction_warnings(lines((3, 200), width=5.6, dy=12, space=2.8, words=False)) == [said("1 of 40 pages (page 3)")]
 
 
 def test_the_gap_is_measured_between_left_and_lower_edges_against_the_first_width():
@@ -242,10 +302,12 @@ def test_the_gap_is_measured_between_left_and_lower_edges_against_the_first_widt
     for k, ln in enumerate(ext.lines[:200]):  # 10 wide and 4 high, with 14 to the next one; then 20 wide and 12 high, with 28
         wide = k % 2
         ln.y0, ln.x1, ln.y1 = y, ln.x0 + (20 if wide else 10), y + (12 if wide else 4)
+        ln.words = [0, 1, ln.x0, ln.x1]
         y -= 28 if wide else 14
     assert _extraction_warnings(ext) == [said("1 of 40 pages (page 1)")]
     for ln in ext.lines[:200]:  # the same with the right edges in line, not the left ones
         ln.x0, ln.x1 = 200 - (ln.x1 - ln.x0), 200.0
+        ln.words = [0, 1, ln.x0, ln.x1]
     assert _extraction_warnings(ext) == []
 
 
