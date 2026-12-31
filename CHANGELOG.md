@@ -26,6 +26,23 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   - On 83 public PDFs not used before (30 Dec 2026, one pre-registered run), the page labels a PDF declares matched a
     second PDF reader on every page of all 22 documents that have a label table, and no existing output changed in any
     of the 83.
+- **`tree.warnings` names pages on which 150 or more letters and digits come out one per line, one over the other.**
+  Text printed sideways on an upright page (a wide table turned by 90 degrees, for example) is read as one letter per
+  line: its words cannot be found, and some of the letters can be missing from the section bodies and the chunks.
+  Nothing said so. Now a run on a PDF with such pages adds one line to `tree.warnings`, to `warnings` in `to_dict()` and
+  the JSON output, and to the log: "text on 5 of 90 pages (pages 67-70, 81) comes out as single letters, one per line:
+  ...". A Docling document never gets this line.
+- **The text is not repaired.** The sections, the text, the chunks, the exports and saved files are as in 0.1.31.
+- **No warning does not mean that a document has no sideways text.** A page is named only from 150 letters and digits
+  on, counted in runs of four or more lines of one character. So pages with little turned text are not named: a form
+  with short labels in boxes, for example, or charts where only the axis labels or numbers are turned. Dots, dashes,
+  brackets and other signs do not count when the PDF gives them as signs. [Known limits](docs/LIMITS.md#what-is-read)
+  says what else is missed and which pages can be named by mistake.
+- **How well the warning finds pages with sideways text:** In one test on 100 new public PDFs (30 Dec 2026, against
+  0.1.30) it named no page wrongly (0 of 416 named pages) and named 380 of 387 such pages (110 of 117 without one
+  270-page timetable); 2 of the 32 documents with such pages got no warning, which failed the test's bar (30 of 32; 95
+  in 100 needed). Not tested in it on real documents: scans, pages set from top to bottom, running text printed
+  sideways, and dotted rules made of full stops.
 
 ## 0.1.31 (2026-12-30)
 
