@@ -21,8 +21,11 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
     when the pages print something else. A label over 100 characters is left out. A file saved by 0.1.31 or earlier has no
     labels until the PDF is extracted again. More under [What is read](docs/LIMITS.md#what-is-read).
   - **Damaged tables:** a PDF whose label table cannot be counted (a Roman numeral for 0 or for 4,000 and more, a letter for
-    0, or a tree of labels that holds itself) was refused as a whole ("extraction failed"); it is now read.
-  - On 83 public PDFs not used before (30 Dec 2026, one pre-registered run), the page labels a PDF declares matched a second PDF reader on every page of all 22 documents that have a label table, and no existing output changed in any of the 83.
+    0, or a tree of labels that holds itself or is thousands of levels deep) was refused as a whole ("extraction failed"); it
+    is now read. This was seen on made-up PDFs only: none of the 83 documents below has such a table.
+  - On 83 public PDFs not used before (30 Dec 2026, one pre-registered run), the page labels a PDF declares matched a
+    second PDF reader on every page of all 22 documents that have a label table, and no existing output changed in any
+    of the 83.
 
 ## 0.1.31 (2026-12-30)
 
