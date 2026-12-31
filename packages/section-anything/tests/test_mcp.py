@@ -80,7 +80,14 @@ def test_section_pdf_leaves_out_page_labels(tmp_path):
     for part in (whole, whole["$defs"]["Section"]):
         for key in LABEL_KEYS & set(part["properties"]):
             del part["properties"][key]
-    assert declared == whole
+
+    def untitled(schema):
+        # The "title" notes on a schema: some releases of the MCP package leave them out of the declared schema.
+        if isinstance(schema, dict):
+            return {k: untitled(v) for k, v in schema.items() if not (k == "title" and isinstance(v, str))}
+        return [untitled(v) for v in schema] if isinstance(schema, list) else schema
+
+    assert untitled(declared) == untitled(whole)
 
 
 def test_bad_requests_come_back_as_tool_errors(paper_pdf, tmp_path):
