@@ -47,8 +47,8 @@ and 20 MB: no key needed; do not upload anything confidential.
 
 - Long PDFs with a text layer, such as papers, manuals and theses. Best with bookmarks or a printed table of contents.
 - Retrieval over whole sections, or an agent that reads the outline first and then only the sections it needs.
-- Repeatable results without a model: `free` gives the same sections every time for the same file, release and
-  installed packages.
+- Repeatable results without a model: `free` gives the same sections every time for the same file, release,
+  Python version and installed packages.
 - Documents you already convert with Docling: its output can be the input ([how](packages/section-anything/README.md#use-with-docling)).
 
 **Not a fit**
@@ -71,9 +71,10 @@ Quick mode's output can vary between runs. Try it on that paper in the [Colab no
 (Free mode, no key needed), or in the browser on the [Hugging Face Space](https://huggingface.co/spaces/Omniwot/section-anything) (Free mode
 on any PDF, plus saved Quick check and Standard runs on three example papers; don't upload confidential documents).
 
-> **Version 1.0.** The names, options, flags, environment variables and output keys that are listed as stable stay
-> the same in every 1.x release. The sections found for a document are not part of that promise, as the rules can still
-> improve. What is stable and what may change: [Stability](docs/STABILITY.md).
+> **Version 1.0.** The names, options, flags, environment variables and output keys that the Stability page lists as
+> stable are not removed, renamed or given another meaning in any 1.x release. Not part of that promise: the sections
+> found for a document, as the rules can still improve, and default values other than the default mode, `free`. What is
+> stable and what may change: [Stability](docs/STABILITY.md).
 
 **Website:** https://omniwot.github.io/section-anything/ (how it works, benchmarks, examples)
 
@@ -209,9 +210,9 @@ numbered sections: +2.1 to `free` (95% CI +1.7 to +2.4; 136 papers better, 4 wor
 pre-registered test on these papers (0.1.4: 57.9); READMEs unchanged.
 `standard` uses none of these. See the [changelog](CHANGELOG.md).
 
-On the same 905 papers with MinerU's cloud (3.4.4, VLM; measured October 2026): our `quick` 69.9, our
+On the same 905 papers with MinerU's cloud (3.4.4, VLM; measured October 2026): Section Anything's `quick` 69.9, its
 `standard` 68.0, MinerU + its own LLM title levels (gpt-6.1-sol) 64.8 (paired difference: `quick` +5.1,
-95% CI +4.1 to +6.1, or +3.0, 95% CI +1.9 to +4.0, without the 154 papers where that step, run by us on
+95% CI +4.1 to +6.1, or +3.0, 95% CI +1.9 to +4.0, without the 154 papers where that step, which I ran on
 gpt-6.1-sol, returned no parsable levels and kept MinerU's raw levels; `standard` +3.2, 95% CI +2.2 to
 +4.2, but about level without those papers: +1.0, 95% CI +0.0 to +1.9),
 MinerU alone 53.9, Docling 2.140 (October) 49.4.
@@ -219,14 +220,14 @@ MinerU alone 53.9, Docling 2.140 (October) 49.4.
 On GitHub READMEs, `free` scores higher than Docling: on the 1,124 READoc READMEs not used in
 development, 81.4 against 75.2 (+6.2, 95% CI +5.2 to +7.1; release 0.1.11, Docling 2.140 from October).
 In October, on the 1,112 of them that had bookmarks, `free` scored 81.9 against 75.5, and Docling reached
-79.7 with the opt-in outline check we proposed upstream
+79.7 with the opt-in outline check I proposed upstream
 ([docling#5002](https://github.com/docling-project/docling/issues/5002)), the same idea as `free`'s
 outline check.
 On 27 UK government reports never used in development (answer keys from each report's HTML
 version), the outline check improved `free` by +5.7 (95% CI +0.4 to +12.2; 43.1 → 48.8; measured on 0.1.0).
 
-**Where others win:** on the 1,124 held-out READoc READMEs our `quick` and `standard` are only about
-level with Docling (76.3 against 75.2; +1.1, 95% CI −0.0 to +2.2), five points below our own `free`
+**Where others win:** on the 1,124 held-out READoc READMEs `quick` and `standard` are only about
+level with Docling (76.3 against 75.2; +1.1, 95% CI −0.0 to +2.2), five points below `free`
 there. On the 905 held-out papers Docling 2.140 (heading hierarchy on; measured October 2026) scored
 higher than `quick` (release 0.1.11) on 79 papers and lower on 774 (heading-tree TEDS, by more than 0.5
 points); Docling 2.158.0 was not compared paper by paper with `quick`. On the 161 of
@@ -235,8 +236,8 @@ Docling 2.158.0 with its heading hierarchy option on: 48.7 against 56.0 (heading
 difference −7.4, 95% CI −10.5 to −4.2, from the saved per-paper scores of the two runs: release 0.1.11 of
 13 November 2026 and Docling of 13 to 19 December 2026; Docling 2.140 in October: 51.1; `quick` 68.2,
 `standard` 64.4). Nougat, an OCR model trained on arXiv, has the highest published READoc arXiv score
-(88.5 in the READoc paper, older tool versions; we have not run it). Docling and MinerU also read
-scanned pages with OCR; Section Anything needs a text layer. Better headings improved RAG retrieval in our
+(88.5 in the READoc paper, older tool versions; I have not run it). Docling and MinerU also read
+scanned pages with OCR; Section Anything needs a text layer. Better headings improved RAG retrieval in a
 [Qasper test](docs/rag-qasper.md) but not answer quality.
 
 Three smaller benchmarks come with their scripts and saved results, with Section Anything in Free mode at
@@ -425,7 +426,7 @@ plain-text file that Docling converted (no page numbers there; known gaps in the
   `quick`, one document, the same request sent 10 times) the answers held 16 to 37 sections.
   Compare several runs before concluding that a release changed a document's sections, and use `free`
   when a repeatable result is needed: it calls no model and gives the same sections every time for the
-  same file and version ([Known limits](docs/LIMITS.md#the-model-modes-quick-standard-auto-and-local)).
+  same file, release, Python version and installed packages ([Known limits](docs/LIMITS.md#the-model-modes-quick-standard-auto-and-local)).
 
 ## Repository
 
@@ -438,7 +439,7 @@ plain-text file that Docling converted (no page numbers there; known gaps in the
 | `packages/lightrag-section-anything/` | LightRAG parser plugin |
 | `backend/`, `frontend/` | a demo web app: upload a PDF, see the sections highlighted ([docs/app.md](docs/app.md)) |
 | `site/` | project website and benchmark tables (`site/data/results.js`) |
-| `corpus/` | our test corpus: answer keys, results and the tools that rebuild it (no PDFs stored) |
+| `corpus/` | the test corpus: answer keys, results and the tools that rebuild it (no PDFs stored) |
 | `benchmarks/` | benchmarks you can rerun at no cost, with their scripts and saved results (no PDFs stored, except eight small generated ones) |
 | `docs/` | write-ups: [RAG on Qasper](docs/rag-qasper.md), [the Docling contribution](docs/docling-pr/), plans and a paper draft |
 

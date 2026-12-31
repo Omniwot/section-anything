@@ -167,7 +167,7 @@ These grow with the square of a count. At the default page limit (500) each stay
 
   Other models were not measured. Differences between runs are expected: before concluding that a release changed
   a document's sections, compare several runs of each. `free` calls no model and gives the same sections every time
-  for the same file, release and installed packages; use it when a repeatable result is needed.
+  for the same file, release, Python version and installed packages; use it when a repeatable result is needed.
 - **Little tested with a real model on recent releases.** 1.0.0 comes without a new test of the model modes. The
   published `quick` and `standard` scores with the default model, `gpt-6-luna`, date from 0.1.11, and `auto` was last
   scored with 0.1.18 on Claude Haiku 5.5. Later releases changed `free`, and `quick`, `standard` and `auto` also
