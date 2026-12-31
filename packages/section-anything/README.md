@@ -396,7 +396,7 @@ section-anything scanned.json                        # the Docling document itse
   keep their levels beside the titles). Text before the first heading is a front-matter section;
   when no heading is found, all the text is one, with a warning. Nothing about pages is made up:
   `tree.pages` is 0; `page_start`, `page_end` and `heading_bbox` of each section, the page fields of
-  each chunk, and the `page` of each reference, note and possible miss are None; the Unstructured
+  each chunk, all page labels, and the `page` of each reference, note and possible miss are None; the Unstructured
   export has no `page_number` or `coordinates`, and `to_docling_document()` has no provenance;
   `tree.warnings` says so. The running header and footer rules need pages and are off. The page cap
   does not apply; the character cap does. Known gaps, among others: page furniture that Docling
@@ -473,6 +473,7 @@ section-anything report.json --separate-footnotes --format json
 | `parent` | index in `tree.sections` of the nearest enclosing section, or `None` |
 | `heading_path` | headings from the outermost enclosing section down to this one: `["1 Introduction", "1.1 Scope"]`. The document title's path is the title alone and front matter's is empty; neither is a parent |
 | `heading_bbox` | where the heading is printed: `{"page": 4, "x0": 65.91, "y0": 545.84, "x1": 128.24, "y1": 560.24}`, PDF points from the page's bottom-left corner (the union box when a heading wraps onto several lines; a Docling-document input keeps Docling's own box). `None` for front matter, for a title a model wrote (flag `generated_title`), which is printed nowhere, and for a Docling document without pages |
+| `page_start_label`, `page_end_label` | the labels of those two pages (`"iv"`, `"A-3"`, `"12"`), or `None` (see [Page labels](#page-labels)) |
 
 - `tree.to_markdown()`: the document title as `#`, every other heading as `#` x (level + 1),
   capped at six. `to_markdown(body=True)` adds each section's text, reflowed into paragraphs,
@@ -517,6 +518,17 @@ section-anything report.json --separate-footnotes --format json
   match none. A small set of generated PDFs with such keys is in
   [`benchmarks/section-traps`](https://github.com/Omniwot/section-anything/tree/main/benchmarks/section-traps).
 
+### Page labels
+
+`tree.page_labels` lists each physical page's label (`None` for a page without one; an empty list when no page has one), and
+`tree.page_labels_from` says where they are from:
+
+- `"pdf"`: the PDF's own label table, which a PDF viewer shows. It is taken as it is, also when it differs from the printed numbers.
+- `None`: the PDF has no such table, or one with only empty labels. A label is never made up from the physical page number, which
+  stays in `page_start` and `page_end`.
+
+Each section has the labels of its first and last page, and each chunk those of its four page fields.
+
 ### Chunks with a size cap
 
 `tree.chunks(max_chars=2000, min_chars=200, overlap_chars=0, length=len, prefix=False, lead_in=False,
@@ -524,7 +536,8 @@ repeat_table_header=True)`
 returns section-aware chunks in reading order, each a `Chunk` with `text`, `heading_path` (outermost
 heading down to the chunk's section), `section_index`, `chunk_index` (within the section),
 `page_start`, `page_end` (the pages of the chunk's sections), `text_page_start`, `text_page_end` (the pages of
-the chunk's own text), `start`, `end` (that text's character span in `tree.text`), `lead_in` ("" unless asked
+the chunk's own text), `start`, `end` (that text's character span in `tree.text`), the four pages' labels (`page_start_label`,
+`page_end_label`, `text_page_start_label`, `text_page_end_label`), `lead_in` ("" unless asked
 for, see below) and `prefixed_text` (the heading path on top: `"3 Safety > 3.2 Storage\n\n..."`).
 
 ```python

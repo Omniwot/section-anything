@@ -152,9 +152,17 @@ class Extraction:
     artifacts: dict[int, str] = field(default_factory=dict)
     # The PDF has more bookmarks than `OUTLINE_MAX`, and `outline` holds only the first that many.
     outline_cut: bool = False
+    # The label the PDF's own table (/PageLabels) gives each page, in page order ("iv", "A-3", "12"; None: the page has
+    # none). Empty when the PDF has no such table, and for files saved before labels were read. See `read_page_labels`.
+    page_labels: list[str | None] = field(default_factory=list)
     # Values derived from this extraction (TOC, furniture, indexes), computed once and kept
     # with the object, so they are freed with it and never mixed up with another document's.
     _derived: dict[str, Any] = field(default_factory=dict, init=False, repr=False, compare=False)
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        """An extraction pickled by an older release has no page labels."""
+        self.__dict__.update(state)
+        self.__dict__.setdefault("page_labels", [])
 
     def derived(self, key: str, make: Callable[[Extraction], T]) -> T:
         """Compute `make(self)` once per extraction. Concurrent first calls may both compute; the
@@ -182,6 +190,8 @@ class Extraction:
             raw["artifacts"] = sorted([i, kind] for i, kind in self.artifacts.items())
         if self.outline_cut:
             raw["outline_cut"] = True
+        if any(self.page_labels):
+            raw["page_labels"] = self.page_labels
         path.write_text(json.dumps(raw, separators=(",", ":")))
 
     @classmethod
@@ -200,6 +210,7 @@ class Extraction:
             _records(OutlineItem, raw.get("outline", [])),
             {int(i): str(kind) for i, kind in raw.get("artifacts", [])},
             bool(raw.get("outline_cut", False)),
+            [str(x) if x else None for x in raw.get("page_labels") or []],
         )
         if isinstance(ext.version, int) and ext.version < HEIGHTS_RIGHT_SINCE and (moved := sum(p.origin_y != 0 for p in ext.pages)):
             logger.warning(
@@ -328,6 +339,70 @@ def _read_outline(path: Path, max_items: int) -> list[OutlineItem]:
     except Exception:  # noqa: BLE001 — a broken outline must not fail extraction
         return []
     return out
+
+
+def _skip_pdfminer_labels(pdf) -> None:
+    """Keep pdfminer from working out page labels of its own while it makes the pages of an open pdfplumber PDF (call before
+    the first use of `pdf.pages`). Nothing here reads them, and a label table it cannot count (a Roman numeral for 0 or 4,000,
+    a tree that holds itself) would stop the whole PDF from being read. The labels come from PDFium (`read_page_labels`)."""
+    from pdfminer.pdfdocument import PDFNoPageLabels
+
+    def none() -> Any:
+        raise PDFNoPageLabels
+
+    pdf.doc.get_page_labels = none
+
+
+LABEL_MAX = 100  # characters of a page label; a longer one is a damaged or hostile table's, and is left out
+LABEL_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")  # taken out of a label, line breaks and tabs too
+
+
+def _first_labelled(pdf) -> int | None:
+    """The first page (counted from 0) for which an open pdfplumber PDF's label table (/PageLabels) says something, or None
+    when it has no such table. PDFium gives the pages before it, and every page of an empty table, their physical number."""
+    from pdfminer.data_structures import NumberTree
+    from pdfminer.pdftypes import resolve1
+
+    try:
+        table = resolve1(pdf.doc.catalog.get("PageLabels"))
+        if not isinstance(table, dict):
+            return None
+        return min((k for k, v in NumberTree(table).values if k >= 0 and isinstance(resolve1(v), dict)), default=None)
+    except Exception:  # noqa: BLE001 — a broken label table must not fail extraction
+        return None
+
+
+def read_page_labels(path: Path, pages: int, first: int | None) -> list[str | None]:
+    """The label the PDF's own table gives each of its `pages` pages, as PDFium reads it; None for a page before `first`
+    (`_first_labelled`) and for one whose label is empty. An empty list when `first` is None or no page has a label, when
+    the table can't be read, and when PDFium counts another number of pages, so that a label could be another page's."""
+    if first is None:
+        return []
+    import pypdfium2 as pdfium
+
+    try:
+        with PDFIUM_LOCK:
+            pdf = pdfium.PdfDocument(str(path))
+            try:
+                if len(pdf) != pages:
+                    return []
+                raw = [pdf.get_page_label(k) if k >= first else "" for k in range(pages)]
+            finally:
+                pdf.close()
+    except Exception:  # noqa: BLE001 — a broken label table must not fail extraction
+        return []
+    labels = [label if label and len(label) <= LABEL_MAX else None for label in (LABEL_CONTROL.sub("", x).strip() for x in raw)]
+    return labels if any(labels) else []
+
+
+def page_labels(ext: Any) -> tuple[list[str | None], str | None]:
+    """Each page's label, the first for page 1 (None: the page has none), and where they are from: "pdf" (the PDF's own label
+    table, `Extraction.page_labels`) or None with an empty list, when no page has a label."""
+    pages = max((p.n for p in getattr(ext, "pages", ())), default=0)  # a Docling document can start at a later page
+    own = [*getattr(ext, "page_labels", [])[:pages]]
+    if any(own):
+        return own + [None] * (pages - len(own)), "pdf"
+    return [], None
 
 
 def _line_text_and_words(tl, dx: float) -> tuple[str, list[float]]:
@@ -664,9 +739,11 @@ def extract(
     # pdfplumber gets no LAParams, so its pages come back unanalysed and `_analyze` runs the layout
     # analysis with a deterministic tie-break.
     with pdfplumber.open(path) as pdf:
+        _skip_pdfminer_labels(pdf)
         _read_embedded_cmaps(pdf.rsrcmgr)
         italic_fonts = _italic_by_descriptor(pdf.rsrcmgr)
         tagged = _tagged(pdf)
+        labelled = _first_labelled(pdf)
         total = len(pdf.pages)
         if max_pages is not None and total > max_pages:
             raise too_many_pages(total, max_pages)
@@ -688,7 +765,7 @@ def extract(
                 on_page(n, total)
     outline, outline_cut = read_outline_cut(path, OUTLINE_MAX)
     return Extraction(pages, lines, "\n".join(ln.text for ln in lines), outline=outline, artifacts=artifacts,
-                      outline_cut=outline_cut)
+                      outline_cut=outline_cut, page_labels=read_page_labels(path, total, labelled))
 
 
 def _box_corner(page) -> tuple[float, float]:
@@ -793,7 +870,7 @@ def extract_part(
 ) -> tuple[dict[str, Any], BaseException | None, int]:
     """Read the pages `part` (1-based, ascending) of `path` for `join_parts`. The first part (`first`) also runs the
     PDFium character count of the whole document before anything else (as `extract` does) and reads the bookmarks
-    after its pages.
+    and the page labels after its pages.
 
     `total` is the page count the split was made from (PDFium's). pdfminer can count a damaged PDF's pages
     differently; then the parts would not add up to the pages one worker reads, so the part stops before its first
@@ -818,9 +895,11 @@ def extract_part(
             count_chars(path, max_pages or 10**9, max_chars or 10**12)
         laparams = LAParams(**LAPARAMS)
         with pdfplumber.open(path, pages=part) as pdf:
+            _skip_pdfminer_labels(pdf)
             _read_embedded_cmaps(pdf.rsrcmgr)
             italic_fonts = _italic_by_descriptor(pdf.rsrcmgr, _PageAdds())
             tagged = _tagged(pdf)
+            labelled = _first_labelled(pdf) if first else None
             if [p.page_number for p in pdf.pages] != list(part) or (
                     first and total is not None and _pdfminer_page_count(pdf) != total):
                 data["mismatch"] = True
@@ -864,6 +943,7 @@ def extract_part(
             outline, outline_cut = read_outline_cut(path, OUTLINE_MAX)
             data["outline"] = [_as_dict(o) for o in outline]
             data["outline_cut"] = outline_cut
+            data["page_labels"] = read_page_labels(path, total, labelled) if total is not None else []
     except Exception as exc:  # noqa: BLE001 — handed to the caller with the page it happened on
         return data, exc, page_no
     return data, None, 0
@@ -945,4 +1025,4 @@ def join_parts(parts: list[dict[str, Any]], total: int, max_chars: int | None = 
     head = parts[0]
     outline = [OutlineItem(**o) for o in head.get("outline", [])]
     return Extraction(pages, lines, "\n".join(ln.text for ln in lines), outline=outline, artifacts=artifacts,
-                      outline_cut=bool(head.get("outline_cut", False)))
+                      outline_cut=bool(head.get("outline_cut", False)), page_labels=head.get("page_labels") or [])

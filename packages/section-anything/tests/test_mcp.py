@@ -10,7 +10,11 @@ pytest.importorskip("mcp")
 
 from mcp import Client  # noqa: E402
 
+from section_anything import SectionTree, section  # noqa: E402
+from section_anything.api import LABEL_KEYS  # noqa: E402
 from section_anything.mcp_server import build_server, main  # noqa: E402
+
+from test_page_box import _write  # noqa: E402
 
 
 def _call(server, tool: str, args: dict):
@@ -49,6 +53,34 @@ def test_outline_then_read_sections(paper_pdf):
     assert [s["heading_path"] for s in got] == [["1 Introduction"], ["2 Methods"]]
     assert got[0]["text"].startswith("Sectioning splits a long document")  # body only, heading left out
     assert got[0]["truncated"] is True and len(got[0]["text"]) == 60
+
+
+def test_section_pdf_leaves_out_page_labels(tmp_path):
+    """The result and its declared schema are those of 0.1.31, also for a PDF with page labels of its own."""
+    pages = [[(72, 700, f"{k} {word}", False, 14), (72, 670, "Some plain words here.", False)] for k, word in ((1, "Opening"), (2, "Closing"))]
+    pdf = _write(tmp_path / "a.pdf", pages, [(0, 0)] * 2, labels=b"<< /Nums [0 << /S /r >>] >>")
+    tree = section(pdf)
+    assert tree.page_labels == ["i", "ii"] and len(tree.sections) == 2
+    res = _call(build_server(), "section_pdf", {"path": str(pdf)})
+    assert not res.is_error
+    data = res.structured_content
+    assert set(data) == {"section_anything", "mode", "model", "pages", "sections", "flagged", "calls", "input_tokens",
+                         "output_tokens", "cost_usd", "seconds", "downgraded", "usage", "possible_misses", "warnings"}
+    assert all(set(s) == {"number", "title", "level", "page_start", "page_end", "start", "end", "flags", "confidence", "parent",
+                          "heading_path", "heading_bbox"} for s in data["sections"])
+    assert [s["heading_bbox"] for s in data["sections"]] == [s["heading_bbox"] for s in tree.sections]
+    assert not any(key in res.content[0].text for key in LABEL_KEYS)
+
+    async def go():
+        async with Client(build_server()) as client:
+            return {t.name: t for t in (await client.list_tools()).tools}["section_pdf"].output_schema
+
+    declared, whole = asyncio.run(go()), SectionTree.json_schema()
+    assert not any(key in str(declared) for key in LABEL_KEYS)
+    for part in (whole, whole["$defs"]["Section"]):
+        for key in LABEL_KEYS & set(part["properties"]):
+            del part["properties"][key]
+    assert declared == whole
 
 
 def test_bad_requests_come_back_as_tool_errors(paper_pdf, tmp_path):

@@ -285,7 +285,8 @@ def test_no_page_and_no_box_in_any_output():
     assert any("no page numbers" in w for w in tree.warnings)
     out = json.loads(tree.to_json(text=True, references=True))
     assert out["pages"] == 0
-    for where, value in page_values({k: v for k, v in out.items() if k != "pages"}):
+    assert out["page_labels"] == [] and out["page_labels_from"] is None
+    for where, value in page_values({k: v for k, v in out.items() if k not in ("pages", "page_labels")}):
         assert value is None, where
     assert all(s["page_start"] is None and s["page_end"] is None and s["heading_bbox"] is None
                for s in tree.sections)
@@ -293,6 +294,7 @@ def test_no_page_and_no_box_in_any_output():
     assert len(chunks) > 1
     for c in chunks:
         assert (c.page_start, c.page_end, c.text_page_start, c.text_page_end) == (None,) * 4
+        assert c.page_start_label is None and c.text_page_end_label is None
         assert tree.text[c.start:c.end].split()[0] in c.text  # the span is kept
     md = tree.to_markdown(body=True)
     assert md.startswith("# Field Guide to Quiet Lakes\n\n") and "#### Pebbles" in md and "p." not in md

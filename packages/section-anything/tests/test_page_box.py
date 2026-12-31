@@ -36,17 +36,18 @@ def _user(x: float, y: float, box: tuple[int, int], turn: int) -> tuple[float, f
 
 
 def _write(path: Path, pages: list[list[tuple[float, float, str, bool]]], boxes: list[tuple[int, int]], turn: int = 0,
-           crop: bool = False, corner: bytes | None = None) -> Path:
-    """Pages of (x, y, text, bookmarked) lines in 10 pt; `boxes`: each page box's lower-left corner; `corner`: that corner
-    as it is written in the file."""
+           crop: bool = False, corner: bytes | None = None, labels: bytes = b"") -> Path:
+    """Pages of (x, y, text, bookmarked) lines in 10 pt, or in the size given as a fifth value; `boxes`: each page box's
+    lower-left corner; `corner`: that corner as it is written in the file; `labels`: the PDF's page-label table
+    (/PageLabels)."""
     objects = [b"", b"", b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"]
     kids, marks = [], []
     a, b, c, d = {0: (1, 0, 0, 1), 90: (0, 1, -1, 0), 180: (-1, 0, 0, -1), 270: (0, -1, 1, 0)}[turn]
     for lines, box in zip(pages, boxes, strict=True):
         ops = []
-        for x, y, text, marked in lines:
+        for x, y, text, marked, *size in lines:
             ux, uy = _user(x, y, box, turn)
-            ops.append(f"BT /F1 10 Tf {a} {b} {c} {d} {ux:g} {uy:g} Tm ({text}) Tj ET")
+            ops.append(f"BT /F1 {size[0] if size else 10} Tf {a} {b} {c} {d} {ux:g} {uy:g} Tm ({text}) Tj ET")
             if marked:
                 marks.append((text, len(objects) + 2, *_user(x, y + 12, box, turn)))
         stream = "\n".join(ops).encode()
@@ -65,7 +66,7 @@ def _write(path: Path, pages: list[list[tuple[float, float, str, bool]]], boxes:
         for k, (text, page, x, y) in enumerate(marks, 1):
             links = (b" /Prev %d 0 R" % (root + k - 1) if k > 1 else b"") + (b" /Next %d 0 R" % (root + k + 1) if k < len(marks) else b"")
             objects.append(b"<< /Title (%s) /Parent %d 0 R /Dest [%d 0 R /XYZ %g %g 0]%s >>" % (text.encode(), root, page, x, y, links))
-    objects[0] = b"<< /Type /Catalog /Pages 2 0 R%s >>" % outline
+    objects[0] = b"<< /Type /Catalog /Pages 2 0 R%s%s >>" % (outline, b" /PageLabels " + labels if labels else b"")
     objects[1] = b"<< /Type /Pages /Kids [%s] /Count %d >>" % (b" ".join(b"%d 0 R" % k for k in kids), len(kids))
     out, offsets = bytearray(b"%PDF-1.5\n"), []
     for n, obj in enumerate(objects, 1):
