@@ -3,7 +3,7 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
-## Unreleased
+## 0.1.32 (2026-12-30)
 
 ### Added
 
@@ -43,6 +43,11 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   270-page timetable); 2 of the 32 documents with such pages got no warning, which failed the test's bar (30 of 32; 95
   in 100 needed). Not tested in it on real documents: scans, pages set from top to bottom, running text printed
   sideways, and dotted rules made of full stops.
+
+### Changed
+
+- **README:** the first screen now shows the install line, a short example with its real output, what the library is a
+  good fit for and what it is not, and where to ask questions (GitHub Discussions). No behaviour changes with it.
 
 ## 0.1.31 (2026-12-30)
 
