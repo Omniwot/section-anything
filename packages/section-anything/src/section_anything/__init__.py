@@ -4,7 +4,8 @@
     >>> tree = section_anything.section("paper.pdf", mode="free")
     >>> print(tree.to_markdown())
 
-Pre-release: the API may change before 1.0. Names load lazily, so importing the package is cheap.
+What stays the same in every 1.x release, and what may change: docs/STABILITY.md in the repository.
+Names load lazily, so importing the package is cheap.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from __future__ import annotations
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
-__version__ = "0.1.32"
+__version__ = "1.0.0"
 
 _EXPORTS = {
     "section": "section_anything.api",

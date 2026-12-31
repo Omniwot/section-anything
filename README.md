@@ -37,7 +37,7 @@ printed on the plate next to each grease point. Close the suction valve and let 
 ...
 ```
 
-Output of 0.1.31, with `...` where lines are left out, on [`01_control.pdf`](benchmarks/section-traps/pdfs/01_control.pdf), a
+Output of 1.0.0, with `...` where lines are left out, on [`01_control.pdf`](benchmarks/section-traps/pdfs/01_control.pdf), a
 made-up four-page pump manual with clean headings. Real documents are harder: see "Not a fit".
 
 **[Try it in the browser](https://huggingface.co/spaces/Omniwot/section-anything)** on a PDF of up to 100 pages
@@ -71,8 +71,9 @@ Quick mode's output can vary between runs. Try it on that paper in the [Colab no
 (Free mode, no key needed), or in the browser on the [Hugging Face Space](https://huggingface.co/spaces/Omniwot/section-anything) (Free mode
 on any PDF, plus saved Quick check and Standard runs on three example papers; don't upload confidential documents).
 
-> **Pre-release (0.1).** The API may change before 1.0. What 1.0 will promise, and what it will not:
-> [Stability](docs/STABILITY.md).
+> **Version 1.0.** The names, options, flags, environment variables and output keys that are listed as stable stay
+> the same in every 1.x release. The sections found for a document are not part of that promise, as the rules can still
+> improve. What is stable and what may change: [Stability](docs/STABILITY.md).
 
 **Website:** https://omniwot.github.io/section-anything/ (how it works, benchmarks, examples)
 

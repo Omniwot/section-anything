@@ -3,6 +3,63 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## 1.0.0 (2026-12-31)
+
+The interface is now stable. Section Anything is a personal project that splits long documents into their real sections,
+and from this release on its [Stability](docs/STABILITY.md) page is a promise and no longer a plan. This release adds no
+feature and changes no behaviour: the output of every mode is the same as in 0.1.32 (in the modes that ask a model, for the
+same answers), but for the version number in the JSON output.
+
+### What 1.x promises
+
+- **Stable:** a name, option, flag, environment variable or output key that the page lists as stable is not removed, renamed
+  or given another meaning in any 1.x release. A removal waits for 2.0, and the old form first gives a deprecation warning
+  for at least one minor release.
+- **May change, in a minor release and named in this changelog:** experimental options (`separate_footnotes`); options
+  measured on few documents or one platform (`parallel_windows`, `page_workers`); the page labels, new in 0.1.32; the
+  bookmark levels option (`bookmark_levels`, `SECTIONANY_BOOKMARK_LEVELS`), new in 0.1.31; `Usage` and the keys of `usage`;
+  saved extractions; and the exports to other projects' formats. The page has the whole list.
+- **Not promised:** the sections found for a given document, as the rules can still improve; the wording of messages;
+  default models and prices; scores and timings; a fix for any of the known limits. Of the default values, one is
+  promised: the default mode stays `free`, so nothing goes to a model unless you ask for it.
+- **Versions:** 1.0.x releases are for fixes. 1.1, 1.2 and so on are for additions, changed default values and changes to
+  the parts that may change. Removals and other breaking changes to the stable parts wait for 2.0.
+
+### Changed
+
+- **The Stability page** is written as a statement in force. New on it: the version policy above, the mode names, the default
+  values, the keys of the MCP tools' results and `python -m section_anything`. One item moves: the `bookmark_levels`
+  setting and its environment variable counted as stable, as the page did not name them, and are now listed under "may
+  change".
+- **The package's classifier on PyPI** goes from Alpha to Beta: the interface is stable, the sections found can still improve.
+- Both READMEs and the website no longer call the library a pre-release, and Known limits says how old the scores of the
+  model modes are.
+
+### Known limits
+
+The whole list is in [Known limits](docs/LIMITS.md). The main ones:
+
+- Only a PDF's text layer is read; a scanned PDF needs OCR first.
+- Tables in a plain PDF are not rebuilt, and some of their numbers can be missing from the section text.
+- Text printed sideways comes out as single letters. A warning names many pages with much of it, not all.
+- `free` still misses some real headings, more so in PDFs without bookmarks, and some levels and parents are wrong.
+- The modes that ask a model can give different sections from run to run, and this release comes without a new test of
+  them. The published `quick` and `standard` scores with the default model date from 0.1.11, and the test of 0.1.31 on
+  150 papers measured only its change to a paper's title.
+
+### Loader packages
+
+- They follow in releases of their own. `langchain-section-anything`, `llama-index-readers-section-anything`,
+  `section-anything-haystack` and `section-anything-mcp` go to 1.0.0 and will need `section-anything>=1.0,<2`.
+  `lightrag-section-anything` goes to 0.2.0 and will need `section-anything>=1.0,<1.1`: it uses internal parts of the
+  library and of LightRAG, so its interface may change.
+- Until then, the current releases of all five also accept this version of the library.
+
+### Upgrading
+
+- From 0.1.32: nothing to change. From an older release: read the entries in between, as the sections and the text of some
+  documents changed.
+
 ## 0.1.32 (2026-12-30)
 
 ### Added

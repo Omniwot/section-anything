@@ -1,8 +1,8 @@
 # Known limits
 
 Every known limit of Section Anything, in one place. Each was found in the tests of a release and is described in
-more detail in that release's entry of the [changelog](../CHANGELOG.md). None of them is promised to be fixed by
-1.0; the [Stability](STABILITY.md) page says what 1.0 promises.
+more detail in that release's entry of the [changelog](../CHANGELOG.md). None of them is promised to be fixed;
+the [Stability](STABILITY.md) page says what the 1.x releases promise.
 
 ## What is read
 
@@ -168,9 +168,11 @@ These grow with the square of a count. At the default page limit (500) each stay
   Other models were not measured. Differences between runs are expected: before concluding that a release changed
   a document's sections, compare several runs of each. `free` calls no model and gives the same sections every time
   for the same file, release and installed packages; use it when a repeatable result is needed.
-- **Not run with a real model on recent releases.** From 0.1.19 on, the releases changed `free` and ran only
-  `free` (and stand-in models in the unit tests); `quick`, `standard` and `auto` also change where they use
-  `free`'s result (`keep_strong`, `auto`'s choice).
+- **Little tested with a real model on recent releases.** 1.0.0 comes without a new test of the model modes. The
+  published `quick` and `standard` scores with the default model, `gpt-6-luna`, date from 0.1.11, and `auto` was last
+  scored with 0.1.18 on Claude Haiku 5.5. Later releases changed `free`, and `quick`, `standard` and `auto` also
+  change where they use `free`'s result (`keep_strong`, `auto`'s choice). The test of 0.1.31 (`quick` and
+  `standard`, 150 arXiv papers, Claude Haiku 5.5) measured only what its change to a paper's title does.
 - **`bookmark_levels` (off by default) can set wrong levels when it is turned on.** Where the model lists a chapter's
   label and its title as two headings, the title can move up beside its label, with the headings under it. A heading
   that no bookmark names takes the move of the named heading before it, also when that one is deeper. Bookmarks that

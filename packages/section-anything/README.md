@@ -31,7 +31,7 @@ printed on the plate next to each grease point. Close the suction valve and let 
 ...
 ```
 
-Output of 0.1.31, with `...` where lines are left out, on [`01_control.pdf`](https://github.com/Omniwot/section-anything/blob/main/benchmarks/section-traps/pdfs/01_control.pdf), a
+Output of 1.0.0, with `...` where lines are left out, on [`01_control.pdf`](https://github.com/Omniwot/section-anything/blob/main/benchmarks/section-traps/pdfs/01_control.pdf), a
 made-up four-page pump manual with clean headings. Real documents are harder: see "Not a fit".
 
 **[Try it in the browser](https://huggingface.co/spaces/Omniwot/section-anything)** on a PDF of up to 100 pages
@@ -56,8 +56,9 @@ Every known limit, in one place: [Known limits](https://github.com/Omniwot/secti
 
 Questions and wrong splits: [GitHub Discussions](https://github.com/Omniwot/section-anything/discussions).
 
-> **Pre-release (0.1).** The API may change before 1.0. What 1.0 will promise, and what it will not:
-> [Stability](https://github.com/Omniwot/section-anything/blob/main/docs/STABILITY.md).
+> **Version 1.0.** The names, options, flags, environment variables and output keys that are listed as stable stay
+> the same in every 1.x release. The sections found for a document are not part of that promise, as the rules can still
+> improve. What is stable and what may change: [Stability](https://github.com/Omniwot/section-anything/blob/main/docs/STABILITY.md).
 
 One call, with a dial from free rules to an LLM that reads the whole document, and a per-document cost
 cap that is checked before every model call. Each section also has its exact character range in the
@@ -74,7 +75,7 @@ print(tree.to_markdown())
 # ## 2 Methods
 print(tree.sections[1])
 # {'number': '1', 'title': 'Introduction', 'level': 1, 'page_start': 1, 'page_end': 1,
-#  'start': 22, 'end': 484, 'flags': []}
+#  'start': 22, 'end': 484, 'flags': [], ...}
 print(tree.summary())  # mode, model, pages, sections, section_count, calls, tokens, cost_usd, seconds
 
 # quick mode: a small model checks the headings; needs an API key (OPENAI_API_KEY or SECTIONANY_API_KEY)
@@ -1315,7 +1316,7 @@ pip install lightrag-section-anything             # LightRAG parser engines
   In a December 2026 test (Claude Haiku 5.5, `quick`, one document, the same request sent 10
   times) the answers held 16 to 37 sections. Compare several runs before concluding that a release
   changed a document's sections, and use `free` when a repeatable result is needed: it calls no model
-  and gives the same sections every time for the same file and version. More in
+  and gives the same sections every time for the same file, release and installed packages. More in
   [Known limits](https://github.com/Omniwot/section-anything/blob/main/docs/LIMITS.md#the-model-modes-quick-standard-auto-and-local).
 - `local` uses Ollama's OpenAI-compatible endpoint, whose default context is small (4k tokens on
   most laptops) and truncates silently. Candidate batches are kept small, but give the model a

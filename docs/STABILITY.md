@@ -1,22 +1,28 @@
 # Stability
 
-Section Anything is a personal project and still a pre-release (0.1). This page sets out what version 1.0 and every
-1.x release after it will promise about the library's interface: which names, options, flags, environment variables
-and output keys are stable, which may change, and which are private. Until 1.0 the page is the plan: any change to
-an item listed as stable is named in the [changelog](../CHANGELOG.md).
+Section Anything is a personal project. This page is in force from version 1.0.0 on. It says what every 1.x release
+promises about the library's interface: which names, options, flags, environment variables and output keys are
+stable, which may change, and which are private. It covers the library, `section-anything`, only: the loader packages
+have versions of their own.
 
 ## What the labels mean
 
 - **Stable.** Not removed, renamed or given a different meaning in any 1.x release. A removal waits for 2.0, and
   the old form first gives a `DeprecationWarning` for at least one minor release.
 - **May change.** Public and documented, but may change in a 1.x minor release: these are experimental options,
-  options measured on few documents or one platform, and shapes that follow another project's format. The
-  changelog names every such change.
+  options measured on few documents or one platform, parts too new to promise, and shapes that follow another
+  project's format. The [changelog](../CHANGELOG.md) names every such change.
 - **Private.** Not promised. Some private names can be imported today because the library's own modules or the
   LightRAG loader package use them; do not build on them.
 
-Adding is not breaking: any release can add names, optional parameters, flags, environment variables, output keys
+Adding is not breaking: a minor release can add names, optional parameters, flags, environment variables, output keys
 and values. Code that reads the output should ignore keys and values it does not know.
+
+## What each kind of release is for
+
+- **Patch releases (1.0.1, 1.0.2):** fixes.
+- **Minor releases (1.1, 1.2):** additions, changes to what this page marks "may change", and changed default values.
+- **2.0:** removals, and any other change that breaks what is stable.
 
 ## What is not promised
 
@@ -25,38 +31,44 @@ and values. Code that reads the output should ignore keys and values it does not
   extracted from it. The changelog says which outputs changed and on what documents that was measured. In `quick`,
   `standard` and `auto` they can also differ between two runs of the same release, because the model's answer can
   differ ([known limits](LIMITS.md#the-model-modes-quick-standard-auto-and-local)); `free` gives the same sections every
-  time for the same file and release.
-- The wording of error messages, warnings (`tree.warnings`, logged warnings), `Lookup.note`, `AutoInfo.reason` and
-  `PossibleMiss.evidence`. The exception types and their bases are stable; so is the rule that a message never
-  quotes document text.
+  time for the same file, release and installed packages.
+- **Default values**, with one exception: the default mode stays `free`, so nothing goes to a model unless you ask for
+  it. Any other default can change in a minor release, and the changelog names it.
+- The wording of error messages, warnings (`tree.warnings`, logged warnings), `Lookup.note`, `AutoInfo.reason`,
+  `PossibleMiss.evidence`, the notes in `tree.downgraded` and the messages a `progress` callback gets, and which cases
+  give a warning. The exception types and their bases are stable; so is the rule that a message never quotes document
+  text.
 - Default model ids, the built-in price list (`DEFAULT_PRICES`) and the `auto` threshold: models are retired and
   prices change.
 - Benchmark scores and timings.
-- A fix for any of the [known limits](LIMITS.md). Fixing them is not a condition of 1.0; they are stated as limits.
+- A fix for any of the [known limits](LIMITS.md).
+
+## Modes
+
+The mode names `free`, `quick`, `standard`, `auto`, `local` and `local:<tag>` are stable, in Python, on the command line
+and in the MCP server's tools. The default is `free`, and that stays so.
 
 ## Python names
 
-Stable, in `section_anything.__all__` (32):
+`section_anything.__all__` has 44 names: 36 are stable and 8 may change.
 
-- `section`, `asection`, `SectionTree`, `Section`, `HeadingBox`, `TreeDict`, `PossibleMiss`
-- `Chunk`, `chunk_sections`
+Stable, in `__all__` (36):
+
+- `section`, `asection`, `SectionTree`, `Section`, `HeadingBox`, `TreeDict`, `PossibleMiss`, and `AutoInfo` (the shape
+  of `tree.auto`; also `section_anything.api.AutoInfo`)
+- `Chunk`, `chunk_sections`, and `ReferencedSection` (the shape of `Chunk.referenced`; also
+  `section_anything.chunking.ReferencedSection`)
 - `section_many`, `asection_many`, `DocumentResult`
 - `Settings`, `Price`, `PdfInput`
 - `Reference`
 - `Lookup`, `lookup_section`, `SectionIndex`, `section_numbers`
 - `write_guidance`, `awrite_guidance`
+- `heading_text(section)` (a section's number and title as one line, as `to_markdown()`, `heading_path` and the loader
+  packages print it) and `markdown_heading(section)` (the Markdown line `to_markdown()` prints for its heading; "" for
+  front matter). Both take a `Section`, or any mapping with its keys.
 - the exceptions `SectionAnythingError`, `ConfigError`, `UnpricedModelError`, `CostCapExceeded`, `LlmCallFailed`,
   `PdfError`, `PdfTooLarge`, `ExtractionTimeout`, `ExtractionFailed`, with their bases
 - `__version__`
-
-Stable, also in `__all__` from the release after 0.1.22 (2): `AutoInfo` (the shape of `tree.auto`; also
-`section_anything.api.AutoInfo`) and `ReferencedSection` (the shape of `Chunk.referenced`; also
-`section_anything.chunking.ReferencedSection`).
-
-Stable, in `__all__` from 0.1.26 (2): `heading_text(section)` (a section's number and title
-as one line, as `to_markdown()`, `heading_path` and the loader packages print it) and `markdown_heading(section)`
-(the Markdown line `to_markdown()` prints for its heading; "" for front matter). Both take a `Section`, or any
-mapping with its keys.
 
 Stable outside `__all__` (1): `section_anything.mcp_server.main`, the entry point of the `section-anything-mcp`
 command (it takes the command's arguments as a list, or reads them from the command line when given none, and
@@ -89,8 +101,9 @@ Stable unless listed below:
 - `chunk_sections`: `footnotes` may change.
 - `write_guidance` and `awrite_guidance`: `parallel_reads` and `usage` may change.
 - `extract_pdf`: `stop` is private.
-- `Settings`: the fields are stable as their environment variables below; the methods (`provider_for`,
-  `base_url_for`, `api_key_for`, `price_for`, `all_prices`, `with_overrides`) may change.
+- `Settings`: a field is stable, or may change, as its environment variable below does; so `bookmark_levels` may
+  change. The methods (`provider_for`, `base_url_for`, `api_key_for`, `price_for`, `all_prices`, `with_overrides`)
+  may change.
 - `Price`: the fields are stable; the methods (`for_prompt`, `cost`, `estimate`) may change.
 - `SectionIndex`: the constructor, `lookup`, `number_of` and `title_of` are stable; its other methods and
   attributes are private.
@@ -115,7 +128,9 @@ Stable unless listed below:
 - `Footnote`: may change.
 - Markdown (`to_markdown()`): the heading layout is stable.
 - The command line's `--references` JSON: may change. It is not described by `SectionTree.json_schema()`.
-- MCP server: `section_pdf` leaves out the page labels. Tool names and their parameters are stable; the text layout of `outline_pdf` may change.
+- MCP server: the tools `outline_pdf`, `section_pdf`, `read_sections` and `estimate_cost`, their parameters and the keys
+  of their results are stable, with two exceptions: the keys inside `usage` and the text layout of `outline_pdf` may
+  change. `section_pdf` returns the keys of `TreeDict` without the page labels.
 
 ## Command line
 
@@ -123,7 +138,7 @@ Stable unless listed below:
 `--workers` and `--extract-workers`, which may change. `section-anything guidance` and `section-anything-mcp`: every
 flag is stable. The exit codes are stable: for one PDF 0 done, 2 bad arguments or configuration, 3 refused by a cost
 cap, 4 the PDF could not be read, 1 anything else; in folder mode 0 every PDF done or skipped, 4 one or more failed,
-2 bad arguments or configuration, 1 anything else.
+2 bad arguments or configuration, 1 anything else. `python -m section_anything` runs the same command and stays.
 
 Flags are promised by their full names. The command line also takes a shortened flag when only one flag starts
 that way (`--extract` for `--extract-workers`); a new flag can make such a shortened form ambiguous, so scripts
@@ -146,7 +161,7 @@ reads them with that prefix (`MYAPP_MAX_USD`), never as `SECTIONANY_*`. `tree.su
 
 Every `SECTIONANY_<NAME>` variable that sets a `Settings` field is stable as a name, plus `SECTIONANY_MAX_USD` and
 `SECTIONANY_EXTRACT_TIMEOUT` (see above), `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`, except these, which may change: `SECTIONANY_PAGE_WORKERS`, `SECTIONANY_LLM_STALL_SECONDS`,
-`SECTIONANY_STORE_PROMPTS` and `SECTIONANY_LANGFUSE`. The loader packages read a few variables of
+`SECTIONANY_STORE_PROMPTS`, `SECTIONANY_LANGFUSE` and `SECTIONANY_BOOKMARK_LEVELS`. The loader packages read a few variables of
 their own with the same prefix (the LightRAG package's `SECTIONANY_MODE` and `SECTIONANY_SYNTHETIC_TITLES`); those
 belong to that package, not to the library, and `Settings` ignores `SECTIONANY_*` variables it does not know.
 

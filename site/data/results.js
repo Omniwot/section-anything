@@ -2,7 +2,7 @@
 // Every number below was measured with our own scripts (to be moved into the
 // public repo as benchmarks/) unless marked "published".
 window.SA_DATA = {
-  updated: "2026-12-28",
+  updated: "2026-12-31",
   repoUrl: "https://github.com/Omniwot/section-anything",
   appUrl: "https://huggingface.co/spaces/Omniwot/section-anything",  // the demo app's address; empty hides the "Try it" buttons
   tryIt: {
@@ -15,7 +15,7 @@ window.SA_DATA = {
     ],
     privacy: "Free and local modes send nothing anywhere. Quick check and Standard send text to the model provider you configure, with a hard cost cap per document."
   },
-  status: "Pre-release (0.1). The API may change before 1.0.",
+  status: "Version 1.0. What the Stability page lists as stable stays the same in every 1.x release; the sections found can still improve.",
   modes: [
     { id: "free", name: "Free", model: "none", sends: "nothing leaves your machine",
       how: "PDF bookmarks or the printed table of contents as the skeleton, then typography and numbering rules for the rest.",
