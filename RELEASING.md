@@ -48,16 +48,26 @@ package per tag, with the same trusted publishing and the same `pypi` environmen
    ```
 
 The workflow checks that the tag names one of the five packages and matches its version, builds
-it, runs `twine check --strict` and publishes it. A library release that an integration needs
-goes first. The pins: the LangChain, LlamaIndex and Haystack packages require
-`section-anything>=0.1.26,<2` (public `heading_text` and `markdown_heading`), `section-anything-mcp`
-`section-anything[mcp]>=0.1.10,<2`, and `lightrag-section-anything` `section-anything>=0.1.4,<1.1`:
-it still uses private library names, so widen its pin only after it moves to public ones, and
-before a library 1.1 check its tests against that release.
+it, runs `twine check --strict` and publishes it. The pins: the LangChain, LlamaIndex and Haystack
+packages require `section-anything>=1.0,<2`, `section-anything-mcp` `section-anything[mcp]>=1.0,<2`,
+and `lightrag-section-anything` `section-anything>=1.0,<1.1`: it still uses private library names, so
+widen its pin only after it moves to public ones, and before a library 1.1 check its tests against
+that release.
 
-One-time setup, on PyPI (Account settings, Publishing), one pending publisher per package (done
-for the first four, which are on PyPI; still to do for `section-anything-haystack` before its first
-tag):
+**Order, when the integrations need a new library release** (as for 1.0.0). The workflow does not
+check that the library release is on PyPI, so the order is up to whoever pushes the tags:
+
+1. Merge the library's release commit alone, wait for green CI, and push its tag (`v1.0.0`).
+2. Wait until that release is on PyPI and installs in a clean environment.
+3. Merge the commit with the integrations' new versions and pins, and wait for green CI.
+4. Tag that commit once per package and push one tag at a time, the next one when the package before
+   it is on PyPI. For 1.0.0: `langchain-section-anything-v1.0.0`,
+   `llama-index-readers-section-anything-v1.0.0`, `section-anything-haystack-v1.0.0`,
+   `section-anything-mcp-v1.0.0` and `lightrag-section-anything-v0.2.0`.
+5. After `section-anything-mcp` is on PyPI, publish `server.json` ([MCP Registry](#mcp-registry)).
+
+One-time setup, on PyPI (Account settings, Publishing), one pending publisher per package (done for
+all five; kept for reference):
 
 | PyPI project | Owner | Repository | Workflow | Environment |
 |---|---|---|---|---|

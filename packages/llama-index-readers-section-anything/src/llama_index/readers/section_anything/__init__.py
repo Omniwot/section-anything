@@ -2,6 +2,6 @@
 
 from llama_index.readers.section_anything.base import SectionAnythingReader
 
-__version__ = "0.1.4"
+__version__ = "1.0.0"
 
 __all__ = ["SectionAnythingReader", "__version__"]

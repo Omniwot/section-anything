@@ -13,7 +13,7 @@ pip install section-anything-haystack
 pip install "git+https://github.com/Omniwot/section-anything#subdirectory=packages/section-anything-haystack"
 ```
 
-Python 3.11+. Depends on `section-anything` (0.1.26 or newer, 1.x included) and `haystack-ai` (2.20 or newer,
+Python 3.11+. Depends on `section-anything` (1.0 or newer, below 2) and `haystack-ai` (2.20 or newer,
 3.x included) only. It uses only the library's public names
 ([STABILITY.md](https://github.com/Omniwot/section-anything/blob/main/docs/STABILITY.md)).
 
@@ -74,8 +74,8 @@ then `run(sources, meta=None)` (also `run_async`).
   defaults (at most 2,000 characters, sibling sections under 200 merged), or a dict of its options
   (`max_chars`, `min_chars`, `overlap_chars`, `length`, `prefix`, `lead_in`). Each Document's text
   then starts with the chunk's heading path (`3 Method > 3.1 Data`) unless `prefix` is `False`, and
-  its metadata adds `chunk_index` and `lead_in`. `lead_in` is off by default; with `True`, a chunk
-  that starts inside a list carries the line that introduces the list, for example "Apply the
+  its metadata adds `chunk_index` and `lead_in` and has no `start` and `end`. `lead_in` is off by default; with
+  `True`, a chunk that starts inside a list carries the line that introduces the list, for example "Apply the
   following changes to the method:", in its `lead_in` metadata and, with `prefix`, in its text under
   the heading path.
 - `store_full_path`: keep each source's full path in `file_path`; by default only the file name.
@@ -119,6 +119,16 @@ kept; the keys below take precedence over them.
 To cap sizes, use `chunk` rather than a `DocumentSplitter` after the converter: chunks keep their
 own pages and heading path, while `DocumentSplitter` counts `page_number` from 1 again in each
 Document it splits.
+
+## Stability
+
+From 1.0 on, the converter, its parameters and methods and the metadata keys in this README are not
+removed, renamed or given another meaning in any 1.x release; that waits for 2.0. New ones can be added.
+The path of the class that a saved pipeline file holds stays too. As in the library, the sections found
+for a document are not promised, and neither are default values, except that the default mode stays
+`free`. What the library's
+[Stability](https://github.com/Omniwot/section-anything/blob/main/docs/STABILITY.md) page lists under
+"may change", such as `separate_footnotes` or `page_workers`, may change here too.
 
 ## Licence
 

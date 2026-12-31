@@ -2,6 +2,6 @@
 
 from haystack_integrations.components.converters.section_anything.converter import SectionAnythingConverter
 
-__version__ = "0.1.2"
+__version__ = "1.0.0"
 
 __all__ = ["SectionAnythingConverter", "__version__"]

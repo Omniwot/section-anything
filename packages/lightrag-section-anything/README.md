@@ -13,7 +13,7 @@ pip install lightrag-section-anything
 pip install "git+https://github.com/Omniwot/section-anything#subdirectory=packages/lightrag-section-anything"
 ```
 
-Python 3.11+. Depends on `section-anything` (0.1.4 or later, below 1.1) and `lightrag-hku` (1.5.7
+Python 3.11+. Depends on `section-anything` (1.0 or later, below 1.1) and `lightrag-hku` (1.5.7
 or later, below 1.7); the LightRAG server needs `lightrag-hku[api]`. The blocks are built from the
 library's internal text helpers, not yet from its public interface, so library releases from 1.1
 on are not allowed until this package moves to public names. The engines register through LightRAG's
@@ -55,3 +55,10 @@ keeps it when the document prints the compound within a line.
 
 Not yet: tables as tables, images, OCR, re-levelling MinerU/Docling output, a section-path
 prefix inside embeddings (needs LightRAG's chunker plugins, 1.5.8+).
+
+## Stability
+
+This package is below 1.0, and its interface may change in any release: the engine names, its own
+environment variables, the blocks and `<name>.sectionany.json`. The reason is that it uses internal parts
+of the library (the text helpers named in `blocks.py`) and of LightRAG (a private module of its parser
+package), and both can change without notice.

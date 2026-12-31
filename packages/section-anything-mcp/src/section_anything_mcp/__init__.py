@@ -3,4 +3,4 @@
 from section_anything.mcp_server import main
 
 __all__ = ["main"]
-__version__ = "0.1.2"
+__version__ = "1.0.0"

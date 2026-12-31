@@ -16,8 +16,8 @@ from typing import Any
 import section_anything
 from section_anything import heading_text, markdown_heading
 
-# Only public names of section-anything (docs/STABILITY.md): `heading_text` and `markdown_heading` are public from
-# the release after 0.1.25, hence the package's lower bound.
+# Only public names of section-anything, which its docs/STABILITY.md promises from 1.0 on, hence the package's
+# lower bound.
 
 
 def _bodies(tree: Any) -> list[list[str]]:

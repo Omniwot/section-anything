@@ -13,7 +13,7 @@ pip install langchain-section-anything
 pip install "git+https://github.com/Omniwot/section-anything#subdirectory=packages/langchain-section-anything"
 ```
 
-Python 3.11+. Depends on `section-anything` (0.1.26 or newer, 1.x included) and `langchain-core` only. It uses
+Python 3.11+. Depends on `section-anything` (1.0 or newer, below 2) and `langchain-core` only. It uses
 only the library's public names ([STABILITY.md](https://github.com/Omniwot/section-anything/blob/main/docs/STABILITY.md)).
 
 ## Example
@@ -41,8 +41,9 @@ options, see below), or split the Documents further (for example with
 - `file_path`: a path, or a list of paths.
 - `mode`: `free` (bookmarks, table of contents and typography rules; nothing leaves the machine),
   `quick` (a small model reviews candidate heading lines, about $0.07 per 1,000 pages),
-  `standard` (a model reads every line) or `local:<ollama model>`. Over the per-document cost cap
-  (default $0.50) a run is downgraded (standard → quick → free) or refused.
+  `standard` (a model reads every line), `auto` (free, then quick when Free is unsure) or
+  `local:<ollama model>`. Over the per-document cost cap (default $0.50) a run is downgraded
+  (standard → quick → free) or refused.
 - `include_heading`: start each Document with its heading as a Markdown line (`## 1 Introduction`).
   With `False`, sections with no text of their own (a heading directly followed by a subheading)
   are skipped.
@@ -50,8 +51,8 @@ options, see below), or split the Documents further (for example with
   defaults (at most 2,000 characters, sibling sections under 200 merged), or a dict of its options
   (`max_chars`, `min_chars`, `overlap_chars`, `length`, `prefix`, `lead_in`). Each Document's text
   then starts with the chunk's heading path (`3 Method > 3.1 Data`) unless `prefix` is `False`, and
-  its metadata adds `chunk_index` and `lead_in`. `lead_in` is off by default; with `True` a chunk
-  that starts inside a list carries the line that introduces the list, for example "Apply the
+  its metadata adds `chunk_index` and `lead_in` and has no `start` and `end`. `lead_in` is off by default; with
+  `True` a chunk that starts inside a list carries the line that introduces the list, for example "Apply the
   following changes to Method 2:", in its `lead_in` metadata and, with `prefix`, in its text under
   the heading path.
 - `**opts` go to `section_anything.section`: `api_key`, `base_url`, `model`, `max_usd`, `prices`,
@@ -73,14 +74,24 @@ Text before the first heading is a Document of its own (flag `front_matter`).
 | `title`, `number`, `level` | heading text, numbering as printed (`"3.1"` or `""`), 1 = top level |
 | `heading_path` | list of headings from the outermost section down to this one |
 | `page_start`, `page_end` | 1-based pages |
+| `heading_bbox` | where the heading is printed: `{"page", "x0", "y0", "x1", "y1"}`, in PDF points from the page's bottom-left corner (None when nothing is printed) |
 | `start`, `end` | character range in the library's extracted text |
 | `flags` | for example `doc_title`, `front_matter`, `generated_title` |
 | `document_title` | the document's title, if found |
 | `mode`, `model`, `document_cost_usd` | how the document was sectioned (after any downgrade) and what the whole document cost |
 
-`heading_path` and `flags` are lists. For a vector store that accepts only scalar metadata, join
-them (`" > ".join(...)`) or drop them with `filter_complex_metadata` from
+`heading_path` and `flags` are lists, and `heading_bbox` is a dict. For a vector store that accepts only
+scalar metadata, join the lists (`" > ".join(...)`), or drop all three with `filter_complex_metadata` from
 `langchain_community.vectorstores.utils` before indexing.
+
+## Stability
+
+From 1.0 on, the loader, its parameters and methods and the metadata keys in this README are not removed,
+renamed or given another meaning in any 1.x release; that waits for 2.0. New ones can be added. `load`
+and `aload` are LangChain's (`BaseLoader`) and follow it. As in the library, the sections found for a
+document are not promised, and neither are default values, except that the default mode stays `free`.
+What the library's [Stability](https://github.com/Omniwot/section-anything/blob/main/docs/STABILITY.md)
+page lists under "may change", such as `separate_footnotes` or `page_workers`, may change here too.
 
 ## Licence
 

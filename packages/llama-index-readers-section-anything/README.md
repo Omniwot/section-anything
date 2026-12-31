@@ -14,7 +14,7 @@ pip install llama-index-readers-section-anything
 pip install "git+https://github.com/Omniwot/section-anything#subdirectory=packages/llama-index-readers-section-anything"
 ```
 
-Python 3.11+. Depends on `section-anything` (0.1.26 or newer, 1.x included) and `llama-index-core` only. It
+Python 3.11+. Depends on `section-anything` (1.0 or newer, below 2) and `llama-index-core` only. It
 uses only the library's public names ([STABILITY.md](https://github.com/Omniwot/section-anything/blob/main/docs/STABILITY.md)).
 
 ## Example
@@ -43,8 +43,9 @@ parser and keeps the metadata on every node.
 
 - `mode`: `free` (bookmarks, table of contents and typography rules; nothing leaves the machine),
   `quick` (a small model reviews candidate heading lines, about $0.07 per 1,000 pages),
-  `standard` (a model reads every line) or `local:<ollama model>`. Over the per-document cost cap
-  (default $0.50) a run is downgraded (standard → quick → free) or refused.
+  `standard` (a model reads every line), `auto` (free, then quick when Free is unsure) or
+  `local:<ollama model>`. Over the per-document cost cap (default $0.50) a run is downgraded
+  (standard → quick → free) or refused.
 - `include_heading`: start each Document with its heading as a Markdown line (`## 1 Introduction`).
   With `False`, sections with no text of their own (a heading directly followed by a subheading)
   are skipped.
@@ -56,8 +57,8 @@ parser and keeps the metadata on every node.
   defaults (at most 2,000 characters, sibling sections under 200 merged), or a dict of its options
   (`max_chars`, `min_chars`, `overlap_chars`, `length`, `prefix`, `lead_in`). Each Document's text
   then starts with the chunk's heading path (`3 Method > 3.1 Data`) unless `prefix` is `False`, and
-  its metadata adds `chunk_index` and `lead_in`. `lead_in` is off by default; with `True` a chunk
-  that starts inside a list carries the line that introduces the list, for example "Apply the
+  its metadata adds `chunk_index` and `lead_in` and has no `start` and `end`. `lead_in` is off by default; with
+  `True` a chunk that starts inside a list carries the line that introduces the list, for example "Apply the
   following changes to Method 2:", in its `lead_in` metadata and, with `prefix`, in its text under
   the heading path.
 - `**opts` go to `section_anything.section`: `api_key`, `base_url`, `model`, `max_usd`, `prices`,
@@ -84,6 +85,7 @@ merged over it.
 | `title`, `number`, `level` | heading text, numbering as printed (`"3.1"` or `""`), 1 = top level |
 | `heading_path` | headings from the outermost section down to this one, joined with `" > "` |
 | `page_start`, `page_end` | 1-based pages |
+| `heading_page`, `heading_bbox` | where the heading is printed: its page and `"x0,y0,x1,y1"` in PDF points from the page's bottom-left corner (None when nothing is printed) |
 | `start`, `end` | character range in the library's extracted text |
 | `flags` | comma-separated, for example `doc_title`, `front_matter`, `generated_title` |
 | `document_title` | the document's title, if found |
@@ -92,6 +94,18 @@ merged over it.
 Embeddings see only `heading_path` and `document_title`; the LLM also sees `file_name`,
 `page_start` and `page_end` (for citations). The other keys are excluded from both
 (`excluded_embed_metadata_keys`, `excluded_llm_metadata_keys`) but stay available for filters.
+
+## Stability
+
+From 1.0 on, the reader, its parameters and methods, the metadata keys and the relationships in this
+README are not removed, renamed or given another meaning in any 1.x release; that waits for 2.0. New ones
+can be added. `aload_data` is LlamaIndex's (`BaseReader`). LlamaIndex is below 1.0: when a release of
+`llama-index-core` changes its reader interface, this reader follows it in a minor release, named in the
+changelog. The Document ids may change (`<n>` moves whenever the sections do), and so may the choice of
+keys that embeddings and the LLM see. As in the library, the sections found for a document are not
+promised, and neither are default values, except that the default mode stays `free`. What the library's
+[Stability](https://github.com/Omniwot/section-anything/blob/main/docs/STABILITY.md) page lists under
+"may change", such as `separate_footnotes` or `page_workers`, may change here too.
 
 ## Licence
 
