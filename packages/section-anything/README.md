@@ -1,11 +1,67 @@
 # section-anything
 
+A personal project: a Python library and command-line tool that takes a long PDF (or a Docling document) and
+gives back its sections, each with its heading, level, pages and text.
+
+```sh
+pip install section-anything
+```
+
+```python
+from section_anything import markdown_heading, section
+
+tree = section("01_control.pdf")  # free mode, the default: rules only, no API key
+for s in tree.sections:
+    print(markdown_heading(s), "| pages", s["page_start"], "to", s["page_end"])
+print(tree.text[tree.sections[6]["start"]:tree.sections[6]["end"]])
+```
+
+```text
+## 1 Overview | pages 1 to 1
+### 1.1 Scope | pages 1 to 1
+### 1.2 Safety notes | pages 1 to 1
+## 2 Routine maintenance | pages 2 to 2
+### 2.1 Daily checks | pages 2 to 2
+### 2.2 Lubrication | pages 2 to 3
+#### 2.2.1 Grease points | pages 3 to 3
+...
+2.2.1 Grease points
+Record the bearing temperature on the log sheet at the end of every shift. Use only the grease grade
+printed on the plate next to each grease point. Close the suction valve and let the casing drain before any
+...
+```
+
+Output of 0.1.31, with `...` where lines are left out, on [`01_control.pdf`](https://github.com/Omniwot/section-anything/blob/main/benchmarks/section-traps/pdfs/01_control.pdf), a
+made-up four-page pump manual with clean headings. Real documents are harder: see "Not a fit".
+
+**[Try it in the browser](https://huggingface.co/spaces/Omniwot/section-anything)** on a PDF of up to 100 pages
+and 20 MB: no key needed; do not upload anything confidential.
+
+**A good fit**
+
+- Long PDFs with a text layer, such as papers, manuals and theses. Best with bookmarks or a printed table of contents.
+- Retrieval over whole sections, or an agent that reads the outline first and then only the sections it needs.
+- Repeatable results without a model: `free` gives the same sections every time for the same file, release and
+  installed packages.
+- Documents you already convert with Docling: its output can be the input ([how](#use-with-docling)).
+
+**Not a fit**
+
+- Scanned PDFs on their own: there is no OCR here. Run OCR first, or pass Docling's output of the scan.
+- Tables, figures or equations as structured data: tables in a plain PDF are not rebuilt, and some of their numbers
+  can be missing from the section text.
+- Work where every heading must be found: `free` still misses some real headings, more so in PDFs without bookmarks.
+
+Every known limit, in one place: [Known limits](https://github.com/Omniwot/section-anything/blob/main/docs/LIMITS.md).
+
+Questions and wrong splits: [GitHub Discussions](https://github.com/Omniwot/section-anything/discussions).
+
 > **Pre-release (0.1).** The API may change before 1.0. What 1.0 will promise, and what it will not:
 > [Stability](https://github.com/Omniwot/section-anything/blob/main/docs/STABILITY.md).
 
-Find the sections of a PDF: every heading, its level, the pages it spans and its exact
-character range in the extracted text. One call, with a dial from free rules to an LLM that
-reads the whole document, and a per-document cost cap that is checked before every model call.
+One call, with a dial from free rules to an LLM that reads the whole document, and a per-document cost
+cap that is checked before every model call. Each section also has its exact character range in the
+extracted text:
 
 ```python
 import section_anything
@@ -27,10 +83,9 @@ tree = section_anything.section("paper.pdf", mode="quick")
 
 ## Install
 
-Python 3.11+:
+Python 3.11+. The plain install is the first command on this page; the extras are optional:
 
 ```sh
-pip install section-anything
 pip install "section-anything[anthropic]" # optional: Claude models on Anthropic's own API
 pip install "section-anything[docling]"   # optional: tree.to_docling_document()
 pip install "section-anything[langfuse]"  # optional Langfuse tracing
