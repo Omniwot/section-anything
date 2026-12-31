@@ -311,6 +311,12 @@ class SectionTree:
             self.sections = [{**s, "footnotes": [dict(n) for n in found]}  # type: ignore[misc]
                              for s, found in zip(self.sections, notes, strict=True)]
 
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        """A tree pickled by an older release has no page labels."""
+        self.__dict__.update(state)
+        self.__dict__.setdefault("page_labels", [])
+        self.__dict__.setdefault("page_labels_from", None)
+
     def _paged(self) -> bool:
         """The input has pages: False only for a Docling document without page provenance."""
         from section_anything.docling_input import has_pages

@@ -159,6 +159,11 @@ class Extraction:
     # with the object, so they are freed with it and never mixed up with another document's.
     _derived: dict[str, Any] = field(default_factory=dict, init=False, repr=False, compare=False)
 
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        """An extraction pickled by an older release has no page labels."""
+        self.__dict__.update(state)
+        self.__dict__.setdefault("page_labels", [])
+
     def derived(self, key: str, make: Callable[[Extraction], T]) -> T:
         """Compute `make(self)` once per extraction. Concurrent first calls may both compute; the
         first stored value wins, so every caller sees the same object."""

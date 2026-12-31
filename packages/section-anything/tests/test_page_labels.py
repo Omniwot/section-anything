@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import pickle
 
 import pytest
 from pydantic import TypeAdapter
@@ -42,6 +43,26 @@ def test_labels_of_the_pdfs_own_table(tmp_path):
             tree.page_labels[p - 1] for p in (c.page_start, c.page_end, c.text_page_start, c.text_page_end))
     out = json.loads(tree.to_json())
     assert out["page_labels"] == tree.page_labels and out["page_labels_from"] == "pdf"
+
+
+def test_a_section_over_two_pages_has_the_label_of_each(tmp_path):
+    """A section and a chunk that start on page "ii" and end on page "1": the start label is the first page's, the end label
+    the last one's. A chunk with a part of the section keeps the section's two labels, and has those of its own text apart."""
+    words = ["one", "two", "three", "four", "five", "six"]  # each page has lines of its own: repeated ones are running heads
+    pages = [[page[0], *((72, 676 - 14 * k, f"Line {word} speaks of {topic} and of little else.", False) for k, word in enumerate(words))]
+             for page, topic in zip(pages_of(4), ("rivers", "bridges", "gardens", "clocks"), strict=True)]
+    del pages[2][0]  # no heading: the section of page 2 goes on
+    tree = section(_write(tmp_path / "a.pdf", pages, [(0, 0)] * 4, labels=ROMAN_THEN_NUMBERS), settings=IN_PROCESS)
+    assert [(s["page_start"], s["page_end"]) for s in tree.sections] == [(1, 1), (2, 3), (4, 4)]
+    assert [(s["page_start_label"], s["page_end_label"]) for s in tree.sections] == [("i", "i"), ("ii", "1"), ("2", "2")]
+
+    def labels(max_chars: int) -> list[tuple]:
+        return [(c.page_start_label, c.page_end_label, c.text_page_start_label, c.text_page_end_label)
+                for c in tree.chunks(max_chars=max_chars, min_chars=0) if c.section_index == 1]
+
+    assert labels(5000) == [("ii", "1", "ii", "1")]
+    parts = labels(150)
+    assert parts[0] == ("ii", "1", "ii", "ii") and parts[-1] == ("ii", "1", "1", "1")
 
 
 def test_letter_labels_repeat_the_letter_and_an_empty_label_is_none(tmp_path):
@@ -107,6 +128,26 @@ def test_the_saved_file_has_the_labels_only_when_the_pdf_declares_them(tmp_path)
     back.save(tmp_path / "c.json")
     assert back.page_labels == ["i", "ii", "1"] and (tmp_path / "c.json").read_bytes() == (tmp_path / "b.json").read_bytes()
     assert Extraction.load(tmp_path / "a.json").page_labels == []
+
+
+def test_a_tree_and_an_extraction_pickled_before_labels_still_work(tmp_path):
+    """An older release's objects have no label attributes, and its sections no label keys; they are taken away here."""
+    tree = section(_write(tmp_path / "a.pdf", pages_of(3), [(0, 0)] * 3, labels=ROMAN_THEN_NUMBERS), settings=IN_PROCESS)
+    new = pickle.loads(pickle.dumps(tree))
+    assert new.page_labels == ["i", "ii", "1"] and new.page_labels_from == "pdf" and new.to_json() == tree.to_json()
+    plain = without_new_keys(tree.to_dict())
+    chunks = [c.text for c in tree.chunks()]
+    del tree.page_labels, tree.page_labels_from, tree.extraction.page_labels
+    tree.sections = plain["sections"]
+    old = pickle.loads(pickle.dumps(tree))
+    assert old.page_labels == [] and old.page_labels_from is None and old.extraction.page_labels == []
+    assert without_new_keys(old.to_dict()) == plain and json.loads(old.to_json())["page_labels"] == []
+    assert [c.text for c in old.chunks()] == chunks and all(c.page_start_label is None for c in old.chunks())
+    old.extraction.save(tmp_path / "old.json")
+    assert "page_labels" not in json.loads((tmp_path / "old.json").read_text())
+    ext = pickle.loads(pickle.dumps(tree.extraction))  # an extraction on its own
+    ext.save(tmp_path / "ext.json")
+    assert ext.page_labels == [] and (tmp_path / "ext.json").read_bytes() == (tmp_path / "old.json").read_bytes()
 
 
 def test_page_workers_read_the_same_labels(tmp_path):

@@ -83,7 +83,7 @@ Stable unless listed below:
 - `section` and `asection`: `page_workers`, `parallel_windows` and `separate_footnotes` may change (the last is
   experimental), and so does `usage`, with `Usage`.
 - `section_many` and `asection_many`: `workers` and `extract_workers` may change.
-- `SectionTree`: the fields `usage` and `extraction` may change; `resolved` is private. Building a tree by hand (the
+- `SectionTree`: the fields `usage`, `extraction`, `page_labels` and `page_labels_from` may change; `resolved` is private. Building a tree by hand (the
   dataclass constructor) may change. `references(review=...)`, `to_unstructured_elements()` and
   `to_docling_document()` may change (the exports follow other projects' formats).
 - `chunk_sections`: `footnotes` may change.
@@ -108,7 +108,8 @@ Stable unless listed below:
   them fits it.
 - `TreeDict` (what `to_dict()` returns and `to_json()` writes): keys stable, except `usage`, whose keys may change, and
   `page_labels` and `page_labels_from`, which may change.
-- `Chunk` fields and `prefixed_text`: stable, except `footnotes` and the four page labels. `ReferencedSection`: stable.
+- `Chunk` fields and `prefixed_text`: stable, except `footnotes` and the page labels
+  (`page_start_label`, `page_end_label`, `text_page_start_label`, `text_page_end_label`), which may change. `ReferencedSection`: stable.
 - `Reference`: keys and `status` values stable; `reason` values may change.
 - `Lookup`: keys and `step` values stable.
 - `Footnote`: may change.
