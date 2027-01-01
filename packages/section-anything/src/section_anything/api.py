@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Any, NotRequired
 
 from typing_extensions import TypedDict  # pydantic needs typing_extensions' TypedDict before Python 3.12
 
-from section_anything.config import ANTHROPIC_EXTRA, BROWSER_PREFIX, LOCAL_PREFIX, OPENAI_BASE_URL, Price, Settings
+from section_anything.config import ANTHROPIC_EXTRA, BROWSER_PREFIX, LOCAL_PREFIX, Price, Settings
 from section_anything.errors import (
     ConfigError,
     CostCapExceeded,
@@ -807,8 +807,9 @@ def _with_model_call(s: Settings, call: object, mode: str, named: str | None, **
     """A copy of `s` whose model calls go to the user's function `call` (`section`'s `model_call`). `named`: the
     `model=` argument; `own`: the arguments that are for the built-in providers only. Refuses what would leave the
     function unused, or the cost cap without the right price. The provider, base URL and key that `s` has (from
-    `settings=` or the environment) are taken out of the copy, so that they change nothing: not where calls go, not
-    the up-front estimate (which then follows the model's name alone), not which calls may run together."""
+    `settings=` or the environment) are not in the copy (`Settings._with_model_call`), so that they change nothing: not
+    where calls go, not the up-front estimate (which then follows the model's name alone), not which calls may run
+    together."""
     if not callable(call):
         raise ConfigError(f"model_call must be a function that takes the prompt and returns text, not {type(call).__name__}")
     if is_async(call):
@@ -828,9 +829,7 @@ def _with_model_call(s: Settings, call: object, mode: str, named: str | None, **
         if name.startswith((LOCAL_PREFIX, BROWSER_PREFIX)):
             raise ConfigError(f"model {name!r}: names that start with {LOCAL_PREFIX!r} or {BROWSER_PREFIX!r} are for models "
                               "the library reaches itself, at no cost; with model_call= give another name and its price")
-    s = s.model_copy(update={"provider": None, "base_url": OPENAI_BASE_URL, "api_key": None})
-    s._model_call = call
-    return s
+    return s._with_model_call(call)
 
 
 def _cost_estimated(usage: Usage) -> list[str]:
@@ -1072,7 +1071,7 @@ def section(
     `auto`, in place of a built-in provider. ``answer = model_call(prompt)``: `prompt` is a `str` that also has
     ``prompt.system``, ``prompt.user``, ``prompt.schema`` (the JSON schema of the answer, a dict) and
     ``prompt.max_output_tokens``; the function returns the answer's text, or ``(text, input_tokens, output_tokens)``. The
-    text must hold one JSON object that fits the schema; a code fence or words around it do no harm. `model`, the name of
+    text must hold one JSON object, which fits the schema, and no other; a code fence or words around it do no harm. `model`, the name of
     the model it calls, and its price (in `prices` or the built-in list) are required; `api_key`, `base_url` and `provider`
     are refused as arguments beside it, and ignored in `settings` or the environment. The cost cap is checked before every
     call, and holds as far as the function keeps to ``prompt.max_output_tokens`` and returns the real counts. Without counts

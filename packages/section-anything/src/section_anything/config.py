@@ -292,7 +292,7 @@ class Settings(BaseSettings):
     langfuse: bool = False  # trace calls with Langfuse (needs the `langfuse` extra)
 
     _key_from_openai_env: bool = PrivateAttr(default=False)
-    # The run's own model call (`section(model_call=...)`), set by `api._with_model_call` on a copy. Not a field: a
+    # The run's own model call (`section(model_call=...)`), set by `_with_model_call` on a copy. Not a field: a
     # function cannot come from an environment variable.
     _model_call: Any = PrivateAttr(default=None)
 
@@ -345,7 +345,9 @@ class Settings(BaseSettings):
         In order: the `api_key` argument or ``SECTIONANY_API_KEY``, then the provider's own variable
         (``OPENAI_API_KEY`` or ``ANTHROPIC_API_KEY``), which is read only while requests go to that
         provider's own endpoint. A key that is plainly the other provider's ("sk-ant-..." for OpenAI,
-        "sk-..." for Anthropic) is refused rather than sent."""
+        "sk-..." for Anthropic) is refused rather than sent. None for a run with the user's own function."""
+        if self._model_call is not None:
+            return None
         provider = self.provider_for(model)
         if provider == "anthropic":
             key = None if self._key_from_openai_env else self.api_key
@@ -382,5 +384,13 @@ class Settings(BaseSettings):
             changes["prices"] = {**data["prices"], **dict(changes["prices"])}  # type: ignore[arg-type]
         data.update(changes)
         out = type(self)(**data)
-        out._model_call = self._model_call
+        return out if self._model_call is None else out._with_model_call(self._model_call)
+
+    def _with_model_call(self, call: Any) -> Settings:
+        """A copy whose model calls go to the user's function `call`. It has no provider, no base URL of its own and no
+        key, whatever `settings=` or the environment says: they change nothing in such a run. `with_overrides` ends
+        here too, as it makes the settings anew and would read the key and the rest again."""
+        out = self.model_copy(update={"provider": None, "base_url": OPENAI_BASE_URL, "api_key": None})
+        out._key_from_openai_env = False
+        out._model_call = call
         return out

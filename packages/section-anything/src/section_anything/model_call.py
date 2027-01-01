@@ -12,6 +12,7 @@ import functools
 import inspect
 import json
 import operator
+import re
 import threading
 from collections.abc import Callable
 from typing import Any, TypeVar
@@ -100,13 +101,18 @@ async def in_thread(call: ModelCall, prompt: ModelPrompt) -> tuple[Any, BaseExce
     return await done
 
 
-def _count(n: Any) -> int | None:
-    """A token count as an int: any whole-number type, as some clients have their own; not a bool, a float or below 0."""
-    if n is None:
+def whole_number(n: Any) -> int | None:
+    """`n` as an int when it is of an integer type (some clients have their own), else None: True and False are not
+    numbers here, and neither is a float or a text."""
+    if isinstance(n, bool):
         return None
-    if isinstance(n, bool) or (n := operator.index(n)) < 0:
-        raise ValueError
-    return n
+    try:
+        return operator.index(n)
+    except Exception:  # noqa: BLE001 - not a whole number, whatever it says
+        return None
+
+
+COUNT_MAX = 10**12  # far over any real call; a larger count could not be priced
 
 
 def read_return(answer: Any) -> tuple[str, int | None, int | None]:
@@ -115,24 +121,25 @@ def read_return(answer: Any) -> tuple[str, int | None, int | None]:
     text, counts = answer, (None, None)
     if isinstance(answer, tuple) and len(answer) == 3:
         text, counts = answer[0], answer[1:]
-    if isinstance(text, str):
-        try:
-            inp, out = (_count(n) for n in counts)
-            return text, inp or None, None if out == 0 and text else out
-        except Exception:  # noqa: BLE001, S110 - not a count: the error below says what is
-            pass
+    inp, out = (whole_number(n) for n in counts)
+    if isinstance(text, str) and all(given is None or n is not None and 0 <= n <= COUNT_MAX
+                                     for given, n in zip(counts, (inp, out), strict=True)):
+        return text, inp or None, None if out == 0 and text else out
     if inspect.iscoroutine(answer):
         answer.close()  # no "never awaited" warning on top of the error
     got = type(answer).__name__
     if isinstance(answer, tuple):
         got = f"a tuple ({', '.join(type(x).__name__ for x in answer[:4])}{', ...' if len(answer) > 4 else ''})"
     raise WrongReturn(f"model_call returned {got}: it must return the answer's text as a str, or (text, input_tokens, "
-                      "output_tokens) with whole numbers or None as the counts")
+                      "output_tokens) with whole numbers (up to 10**12) or None as the counts")
 
 
 STARTS_MAX = 50  # broken "{" tried in one answer before it is refused, so that a text full of them costs no time
-# What can be left of a value at which the text stops, where the decoder's error points at the value and not at the end.
+# Where a text stops inside a value, the decoder's error is not at the end of the text. For a word or a lone minus sign
+# ("Expecting value") it is at the start of the value, so what is left is the start of one of these. For a number it is
+# after the last part that is a number of its own ("Expecting ',' delimiter" after the 1 of "1." or the 2 of "2e-").
 CUT_VALUES = ("true", "false", "null", "-Infinity")
+CUT_NUMBER = re.compile(r"\.|[eE][-+]?")
 
 
 def _stops_inside(text: str, exc: json.JSONDecodeError) -> bool:
@@ -140,19 +147,21 @@ def _stops_inside(text: str, exc: json.JSONDecodeError) -> bool:
     rest = text[exc.pos:]
     return (not rest or exc.msg.startswith("Unterminated string")
             or exc.msg == "Expecting value" and any(value.startswith(rest) for value in CUT_VALUES)
+            or exc.msg == "Expecting ',' delimiter" and text[exc.pos - 1].isdigit() and bool(CUT_NUMBER.fullmatch(rest))
             or "uXXXX" in exc.msg and len(rest) < 6)
 
 
 def parse_answer(text: str, schema: type[T]) -> T:
-    """The answer in `text`: the text itself as JSON, else the one JSON object in it that fits `schema`, so a code fence, or
-    words before and after the object, do no harm. Never a guess; `BadAnswer`, which names the problem, when
+    """The answer in `text`. The text must hold one JSON object and no other, and the object must fit `schema`; a code
+    fence, or words before and after it, do no harm. The same object twice is one object, and what lies inside an
+    object does not count. `BadAnswer`, which names the problem, when
 
-    - the text stops inside an unfinished JSON object (`cut`), whatever fits before it or inside it: a draft can stand
-      before the answer. One stray "{" at the very end is such a stop too;
-    - two different objects fit: a draft or an example beside the answer cannot be told from it (an empty list fits every
-      answer format). The same answer twice is one answer;
-    - a "{" is left unread after `STARTS_MAX` broken ones: another answer could follow;
-    - nothing fits."""
+    - a JSON object is opened and never closed (`cut`), wherever that is: the text stopped before its end, and a draft can
+      stand before the answer or inside it. One stray "{" at the very end is such a stop too;
+    - there are two different objects, also when one of them does not fit: a draft or an example cannot be told from the
+      answer (an empty list fits every answer format), and the one that does not fit can be the answer;
+    - a "{" is left unread after `STARTS_MAX` broken ones: another object could follow;
+    - there is no object, or it does not fit."""
     text = text.strip()
     if not text:
         raise BadAnswer("the answer is empty")
@@ -161,6 +170,7 @@ def parse_answer(text: str, schema: type[T]) -> T:
     except ValidationError:
         pass
     found: T | None = None
+    first: Any = None  # the first object that fits, as decoded
     several = False
     misfit: ValidationError | None = None
     broken = 0
@@ -168,7 +178,7 @@ def parse_answer(text: str, schema: type[T]) -> T:
     at = text.find("{")
     while at >= 0 and broken < STARTS_MAX:
         try:
-            _obj, end = decoder.raw_decode(text, at)
+            value, end = decoder.raw_decode(text, at)
         except (ValueError, RecursionError) as exc:  # ValueError: also a number with too many digits
             if isinstance(exc, json.JSONDecodeError) and _stops_inside(text, exc):
                 raise BadAnswer("its JSON stops before its end", cut=True) from None
@@ -180,11 +190,14 @@ def parse_answer(text: str, schema: type[T]) -> T:
         except ValidationError as exc:
             misfit = misfit or exc
         else:
-            several = several or found is not None and fits != found  # told at the end: a cut-off comes first
-            found = fits
+            if found is None:
+                found, first = fits, value
+            several = several or value != first  # told at the end: a cut-off comes first
         at = text.find("{", end)
     if several:
         raise BadAnswer("more than one JSON object in it fits the schema, and they differ")
+    if found is not None and misfit is not None:
+        raise BadAnswer("there is more than one JSON object in it, and one of them does not fit the schema")
     if at >= 0:
         raise BadAnswer("there are too many open braces outside the answer to read it")
     if found is not None:

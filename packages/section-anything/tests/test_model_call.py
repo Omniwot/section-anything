@@ -33,7 +33,7 @@ from section_anything import pipeline
 from section_anything import ConfigError, CostCapExceeded, LlmCallFailed, Settings, UnpricedModelError, Usage
 from section_anything.model_call import BadAnswer, ModelPrompt, parse_answer, read_return
 from section_anything.strategies.base import Context
-from section_anything.strategies.llm_text import _cut_off
+from section_anything.strategies.llm_text import TextResult, _cut_off
 
 REPO = Path(__file__).resolve().parents[3]
 PRICES = {"mine": {"input": 0.10, "output": 0.50}}
@@ -200,8 +200,6 @@ def test_the_user_s_settings_are_left_alone(paper_pdf, monkeypatch):
     fake = _fake(monkeypatch)
     section_anything.section(paper_pdf, "quick", settings=s, api_key="sk-test")
     assert len(mine.prompts) == 1 and len(fake.requests) == 1
-    held = api._with_model_call(s, mine, "quick", "mine")
-    assert held.with_overrides(max_usd_per_doc=0.1)._model_call is mine  # a changed copy never falls back to a provider
 
 
 # ── where the calls go ──
@@ -228,6 +226,27 @@ def test_provider_settings_change_nothing(tmp_path, monkeypatch):
     for name, value in {**other, "llm_stall_seconds": "5", "langfuse": "true"}.items():
         monkeypatch.setenv(f"SECTIONANY_{name.upper()}", value)
     assert [outcome(**cap) for cap in caps] == plain
+
+
+def test_the_run_s_settings_have_no_provider_and_no_key_in_any_copy(monkeypatch):
+    for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.setenv(name, "sk-ant-not-a-key" if "ANT" in name else "sk-not-a-key")
+    other = {"provider": "openai", "base_url": "http://localhost:1", "api_key": "k"}
+    plain, loaded = Settings(), Settings(**other)
+    for name, value in other.items():
+        monkeypatch.setenv(f"SECTIONANY_{name.upper()}", value)
+    for given in (plain, loaded, Settings()):
+        mine = Calls()
+        s = api._with_model_call(given, mine, "quick", "mine")
+        copies = [s, s.with_overrides(max_usd_per_doc=0.1), s.with_overrides(**other), s.with_overrides(
+            prices=PRICES).with_overrides(max_pages=3), copy.copy(s), copy.deepcopy(s)]
+        for c in copies:
+            assert (c.provider, c.api_key, c.base_url) == (None, None, "https://api.openai.com/v1")
+            assert c._key_from_openai_env is False and isinstance(c._model_call, Calls)
+            assert c.api_key_for("gpt-6-luna") is None and c.api_key_for("claude-haiku-5-5") is None
+        assert copies[1].max_usd_per_doc == 0.1 and copies[1]._model_call is mine
+    assert plain.api_key_for("gpt-6-luna") is not None and plain._key_from_openai_env  # the user's own are as they were
+    assert loaded.provider == "openai" and loaded.with_overrides(max_pages=3).api_key.get_secret_value() == "k"
 
 
 def test_a_claude_name_never_reaches_the_token_count_endpoint(monkeypatch, claude_api):  # noqa: F811
@@ -337,6 +356,7 @@ def test_calls_at_the_same_time_each_hold_their_share_of_the_cap():
 
 
 def test_a_count_of_zero_is_not_a_count():
+    assert read_return(("x", 10**12, 10**12)) == ("x", 10**12, 10**12)  # the most that is taken
     assert read_return(("x", 0, 0)) == ("x", None, None) and read_return(("", 5, 0)) == ("", 5, 0)
     usage, estimated = Usage(), Usage()
     call_once(lambda p: ('{"answer": "ok"}', 0, 0), usage=usage)
@@ -425,13 +445,14 @@ def test_a_price_of_zero_means_no_cap():
 # ── answers ──
 
 GOOD = '{"answer": "a {b} ```c```"}'
+EMPTY = '{"sections": []}'
 
 
 @pytest.mark.parametrize("text", [
     GOOD, f"\n {GOOD} \n", f"```json\n{GOOD}\n```", f"```\n{GOOD}\n```",
     f"Here is the result:\n\n```json\n{GOOD}\n```\nLet me know if you need more.", f"Sure. {GOOD} Done.",
     f"{GOOD}\nOnce more, in a fence:\n```json\n{GOOD.replace(': ', ' :  ', 1)}\n```",  # the same answer twice
-    "With {braces} and {\"other\": 1}: " + GOOD,
+    "With {braces} and {other: 1}:\n```json\n" + GOOD + "\n```\nas {asked}.",
 ])
 def test_answers_in_fences_and_prose(text):
     assert parse_answer(text, Out).answer == "a {b} ```c```"
@@ -445,6 +466,10 @@ def test_answers_in_fences_and_prose(text):
     ('{"answer": ' + "9" * 5000 + "}", "its JSON cannot be read", False),
     (GOOD + '\nAn empty one would be {"answer": "SECRET"}.', "more than one JSON object in it fits", False),
     ('First I thought {"answer": "SECRET"}, but the final answer is:\n' + GOOD, "more than one JSON object in it fits", False),
+    # The price of the rule: any other object is refused, also one that could not be an answer.
+    (GOOD + ' {"confidence": 0.9}', "more than one JSON object in it, and one of them does not fit", False),
+    ("{} " + GOOD, "more than one JSON object in it, and one of them does not fit", False),
+    ('{"answer": 1, "SECRET": 2} {"SECRET": 3}', r"does not fit the schema \(at answer: string_type\)", False),
 ])
 def test_unusable_answers_name_the_problem_and_quote_nothing(text, match, cut):
     with pytest.raises(BadAnswer, match=match) as err:
@@ -459,6 +484,9 @@ DRAFT = '{"answer": "SECRET draft"}'
     f'First {DRAFT}, and finally:\n{{"answer": "SECRET fin',  # a draft, then the answer, cut off in a string,
     f'First {DRAFT}, and finally:\n{{"answer": "x", "more": [1, 2',  # in a list,
     *(f'First {DRAFT}, and finally:\n{{"more": {rest}' for rest in ("", "tru", "f", "nul", "-", '"\\', '"\\u00e')),  # in a value
+    *(f'First {DRAFT}, and finally:\n{{"more": {before}{number}' for before in ("", "[1, ")  # in a number
+      for number in ("-", "1", "1.", "-1.", "2e", "2E", "2e-", "1.5E+", "-1.5e")),
+    '{"answer": "x", "more": 1.',  # without a draft
     f'First {DRAFT}, or {GOOD}, and finally:\n{{"answer": ',  # two drafts
     f'{{"result": {GOOD}, "notes": [',  # a whole object inside one that is not finished
     f"{GOOD} {{", f"```json\n{GOOD}\n```\n{{\n",  # the price: one stray open brace at the very end
@@ -471,6 +499,7 @@ def test_a_text_that_stops_inside_an_object_is_cut_off_whatever_fits(text):
 
 @pytest.mark.parametrize("text", [
     f"In {{x}} and {{y, {GOOD}", f"{GOOD} as in {{x}}.", f"{GOOD} as in {{x", f"{{true}} {GOOD} {{-}}",
+    f'{GOOD} as in {{"n": 1.x', f'{GOOD} as in {{"n": "1"e', f"{GOOD} as in {{1.",  # no number is cut off here
     "{x} " * 40 + GOOD, "{x} " * 25 + GOOD + " {x}" * 25,
 ])
 def test_broken_braces_that_are_not_at_the_end_do_no_harm(text):
@@ -503,6 +532,38 @@ def test_an_unusable_answer_is_retried_once_and_counted():
         assert len(mine.prompts) == 2 and "SECRET" not in str(err.value)
 
 
+REAL = {"sections": [{"start_line": n, "level": n, "title_from_text": True, "title": ""} for n in (1, 2)]}
+NOT_FITTING = json.dumps(REAL).replace('"level": 2', '"level": 9')  # a level is 1 to 8
+
+
+@pytest.mark.parametrize("text", [
+    f"{NOT_FITTING}\nAn empty one: {EMPTY}", f"For example {EMPTY}. My answer: {NOT_FITTING}",
+    f"{json.dumps({'answer': REAL})} e.g. {EMPTY}", json.dumps(REAL).replace('"title_from_text": true, ', "", 1) + EMPTY,
+    f"{json.dumps(REAL['sections'])} or {EMPTY}",
+])
+def test_an_answer_that_does_not_fit_is_never_replaced_by_one_that_does(text):
+    with pytest.raises(BadAnswer, match="more than one JSON object in it, and one of them does not fit the schema"):
+        parse_answer(text, TextResult)
+
+
+@pytest.mark.parametrize("keep", ["off", "ask"])
+@pytest.mark.parametrize("mode", ["quick", "standard"])
+def test_a_wrong_level_beside_an_example_is_asked_again_and_named(paper_pdf, mode, keep):
+    empty = {"quick": '{"items": []}', "standard": EMPTY}[mode]
+
+    def wrong(prompt):
+        return answer(prompt).replace('"level": 1', '"level": 0', 1) + f"\nFor a part without headings: {empty}"
+
+    opts = {**MINE, "settings": Settings(keep_strong=keep)}
+    mine = Calls(wrong)
+    with pytest.raises(LlmCallFailed, match="after 2 attempts: .*one of them does not fit the schema"):
+        section_anything.section(paper_pdf, mode, model_call=mine, **opts)
+    assert len(mine.prompts) == 2
+    replies = iter([wrong])  # wrong once, then right: every section is there
+    tree = section_anything.section(paper_pdf, mode, model_call=lambda p: next(replies, answer)(p), **opts)
+    assert len(tree.sections) == 5 and tree.usage["calls"] == 2
+
+
 @pytest.mark.parametrize("mode", ["quick", "standard"])
 def test_an_example_beside_the_answer_never_takes_its_place(paper_pdf, mode):
     """An empty list fits every answer format: taken for the answer, it would lose every heading without a word."""
@@ -520,11 +581,17 @@ def test_a_cut_off_answer_is_reported_as_one(reply):
     assert _cut_off(err.value)
 
 
-@pytest.mark.parametrize("draft", ["", 'A first idea: {"sections": []}\nThe answer: '])
-def test_a_cut_off_window_is_read_as_two_halves(draft):
+@pytest.mark.parametrize("draft", ["", f"A first idea: {EMPTY}\nThe answer: "])
+@pytest.mark.parametrize("number", [False, True])
+def test_a_cut_off_window_is_read_as_two_halves(draft, number):
     def call(prompt):
         text = answer(prompt)
-        return draft + text[:3000] if len(text) > 3000 else text
+        if len(text) <= 3000:
+            return text
+        if number:  # a model that writes levels as 1.0, stopped after the point
+            text = text.replace('"level": 1', '"level": 1.0')
+            return draft + text[:text.index("1.0", 2500) + 2]
+        return draft + text[:3000]
 
     ext = _doc(1)
     usage, run = _windows(ext, call, 1.0)
@@ -540,6 +607,7 @@ def test_a_cut_off_window_is_read_as_two_halves(draft):
 @pytest.mark.parametrize("bad, got", [
     (None, "NoneType"), (b"{}", "bytes"), ({"answer": "SECRET"}, "dict"), (("SECRET", 1), r"a tuple \(str, int\)"),
     (("x", -1, 2), "a tuple"), (("x", 1.5, 2), "a tuple"), (("x", True, 2), "a tuple"), ((None, 1, 2), "a tuple"),
+    (("x", 10**400, 2), "a tuple"), (("x", 1, 10**12 + 1), "a tuple"),
 ])
 def test_a_wrong_return_type_is_an_error_and_not_retried(bad, got):
     mine, usage = Calls(lambda p: bad), Usage()
@@ -644,6 +712,35 @@ def test_the_retry_sentence_of_the_page_is_true(waits):
         mine = Calls(lambda p, error=error: (_ for _ in ()).throw(error))
         with pytest.raises(LlmCallFailed, match="after 1 attempt"):
             call_once(mine)
+
+
+class Num:
+    """An integer type of a client's own."""
+
+    def __init__(self, n: int) -> None:
+        self.n = n
+
+    def __index__(self) -> int:
+        return self.n
+
+
+def test_what_is_read_first_from_an_error(waits):
+    """docs/MODEL-CALL.md: the error's own `status_code`, then its response's; a status is a whole number as a count is.
+    When both carry headers, the response's win."""
+    def calls(error):
+        mine = Calls(lambda p: (_ for _ in ()).throw(error))
+        with pytest.raises(LlmCallFailed):
+            call_once(mine)
+        return len(mine.prompts)
+
+    own = Http(429)
+    own.response = SimpleNamespace(status_code=500, headers={"Retry-After": "3"})
+    own.headers = {"retry-after": "9"}
+    assert calls(own) == 7 and waits == [3.0] * 6
+    assert calls(Http(Num(401))) == 1 and calls(Http(True, "code")) == 2
+    flag = Http(True)
+    flag.status = 401  # a flag is not a status: the next place is read
+    assert calls(flag) == 1
 
 
 def _urllib_error(**headers: str) -> urllib.error.HTTPError:
@@ -801,6 +898,49 @@ def test_windows_stopped_by_a_failed_one_are_counted():
     finally:
         hold.set()
     assert usage.calls == 3 and usage.estimated_calls == 2 and usage.output_tokens == 500 + 2 * 32_000
+
+
+@pytest.mark.parametrize("counted", [True, False])
+def test_windows_that_meet_the_cap_midway_step_down_and_are_counted_once(monkeypatch, counted):
+    """Windows 2 to 5 run together. Window 3 answers with a long text that is no answer and costs more than the cap, so it
+    is not asked again. Window 2, before it, is waited for; windows 4 and 5 are stopped while they run. The run ends in
+    `free`."""
+    monkeypatch.setattr(pipeline.BY_ID["llm_text"], "window_chars", 10_000)
+    monkeypatch.setattr(api, "extract_pdf", lambda *_a, **_k: _doc(5))
+    hold, together, first, records = threading.Event(), threading.Barrier(4, timeout=20), threading.Lock(), []
+
+    async def sink(entry):
+        records.append(entry)
+
+    def call(prompt):
+        text = answer(prompt)
+        if not first.acquire(blocking=False):
+            together.wait()
+            if "lines 300–449 " in prompt.user:
+                text = "x" * 700_000  # the function did not keep to the limit it was given
+            elif "lines 150–299 " not in prompt.user:
+                hold.wait(20)
+        return (text, 9_000, len(text) // 4 if len(text) < 700_000 else 700_000) if counted else text
+
+    mine, usage = Calls(call), Usage(sink=sink)
+    try:
+        tree = section_anything.section("x.pdf", "standard", model_call=mine, model="mine", parallel_windows=True, usage=usage,
+                                        max_usd=0.60, prices={"mine": {"input": 1.0, "output": 1.0}})
+    finally:
+        hold.set()
+    assert tree.mode == "free" and tree.model is None and len(tree.sections) == 250
+    stopped, skipped = tree.downgraded
+    note = "" if counted else r" \(an estimate: model_call did not give every call's token counts\)"
+    assert re.match(r"standard: Run stopped at \$\d\.\d\d" + note + r": the next call would pass the \$0\.60 per-document cap", stopped)
+    assert re.match(r"quick: estimated \$\d\.\d\d, over the \$0\.60 per-document cap", skipped)
+    assert len(mine.prompts) == len(records) == tree.usage["calls"] == 5
+    assert [r["error"] for r in records].count("cancelled") == 2
+    estimated = 2 if counted else 5
+    assert tree.usage["estimated_calls"] == estimated
+    assert sum(f"{estimated} of 5 model calls came without usable token counts" in w for w in tree.warnings) == 1
+    assert tree.cost_usd == pytest.approx(sum(r["cost_usd"] for r in records), abs=1e-4) and tree.cost_usd > 0.60
+    assert all(r["output_tokens"] == 32_000 for r in records if r["error"] == "cancelled")  # each at its hold, once
+    assert usage.reserved_usd == 0 and usage.in_flight == 0
 
 
 def test_call_records_have_the_built_in_path_s_keys(paper_pdf, monkeypatch):

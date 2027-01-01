@@ -71,7 +71,7 @@ from section_anything.config import (
     Settings,
 )
 from section_anything.errors import ConfigError, CostCapExceeded, LlmCallFailed, limit_hint
-from section_anything.model_call import BadAnswer, ModelPrompt, WrongReturn, format_note, in_thread, parse_answer, read_return
+from section_anything.model_call import BadAnswer, ModelPrompt, WrongReturn, format_note, in_thread, parse_answer, read_return, whole_number
 
 __all__ = ["BROWSER_PREFIX", "LOCAL_PREFIX", "CallSink", "CostCapExceeded", "LlmCallFailed", "Usage", "price_of",
            "structured"]
@@ -562,8 +562,8 @@ def _own_retry_kind(exc: BaseException) -> tuple[str, float | None, Any]:
     try:
         response = getattr(exc, "response", None)
         for holder, name in ((exc, "status_code"), (response, "status_code"), (exc, "status"), (exc, "code")):
-            status = getattr(holder, name, None)
-            if isinstance(status, int) and 400 <= status < 600:
+            status = whole_number(getattr(holder, name, None))
+            if status is not None and 400 <= status < 600:
                 return _status_kind(exc, status, _own_headers(exc, response))
     except Exception:  # noqa: BLE001 - see above
         return "again", None, None
@@ -1279,7 +1279,7 @@ async def _structured_own(
     *, model: str, system: str, user: str, schema: type[T], usage: Usage, cost_cap_usd: float, step: str,
     max_output_tokens: int, attempts: int, images: list[str] | None, settings: Settings, price: Price | None,
 ) -> T:
-    """`structured` for the user's own function (`Settings._model_call`; its contract is in `section`).
+    """`structured` for the user's own function (`Settings._model_call`; its contract is docs/MODEL-CALL.md).
 
     What is counted: the tokens it reports; for a count it does not report, the prompt as the cap check counted it and
     the answer by its bytes; for a call given up at its time limit or cancelled (it goes on in its thread and will be
