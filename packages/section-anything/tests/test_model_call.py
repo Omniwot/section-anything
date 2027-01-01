@@ -391,6 +391,14 @@ def test_an_empty_or_cut_off_answer_without_a_count_is_counted_at_its_limit(text
     assert usage.cost_usd <= 0.01
 
 
+def test_a_cut_off_answer_longer_than_its_limit_is_counted_by_its_length():
+    """A function that ignored the limit: the larger of the two counts, so that the cost is not too low."""
+    text, usage = '{"answer": "'.ljust(40_000, "x"), Usage()
+    with pytest.raises(LlmCallFailed, match="cut off"):
+        call_once(lambda p: text, usage=usage)
+    assert usage.output_tokens == 2 * 45_200 > 2 * 32_000 and usage.estimated_calls == 2  # 1.13 tokens a byte
+
+
 def test_other_unusable_answers_without_a_count_are_counted_by_their_length():
     usage = Usage()
     with pytest.raises(LlmCallFailed):

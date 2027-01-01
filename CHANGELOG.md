@@ -16,7 +16,7 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
     returns the real counts, sends nothing beyond the prompt and raises no error after the model has answered.
   - Without token counts the cost is an estimate, on the high side: `tree.usage` has `estimated_calls`, `tree.warnings` a line
     that says so, and a long document can reach the cap early and step down to a cheaper mode. An answer that is
-    empty or seen to be cut off is counted at the call's whole output limit.
+    empty or seen to be cut off is counted at no less than the call's whole output limit.
   - Calls that raised an error are counted as not billed. `tree.usage` has their number as `raised_calls`, and `tree.warnings`
     a line that says the real cost is higher if the provider had already answered.
   - Calls run in threads and can run at the same time. An error in the function is tried again by the same rules as a

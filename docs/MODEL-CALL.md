@@ -101,7 +101,7 @@ Return the counts when your client has them. Without them:
 - **The cost is an estimate, on the high side.** The text is counted at a little more than one token per byte, which is far
   more than ordinary text takes. The reported cost can then be several times the real cost, and it can come out above
   the cap. A long document can reach the cap and step down to a cheaper mode after paying for calls. An answer that is
-  empty or seen to be cut off is counted at the call's whole output limit, as it probably used it.
+  empty or seen to be cut off is counted at no less than the call's whole output limit, as it probably used it.
 - **The estimate can also be too low.** It does not see reasoning that the model does not show, text that your function
   adds to the prompt, tries that your client makes on its own (turn them off), or anything the model wrote that the
   function does not return.
