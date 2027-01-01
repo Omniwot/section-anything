@@ -50,13 +50,14 @@ For type hints, `section_anything.model_call` has `ModelPrompt` (the argument) a
 ## What it returns
 
 - The answer's text as a `str`, or `(text, input_tokens, output_tokens)`.
-- A count is a whole number of any integer type, or None when it is not known. A count of 0 for text that is not empty
-  is taken as not known.
-- The text must hold one JSON object that fits the schema. A code fence or words around it do no harm. Two different
-  objects that both fit are refused, so strip a model's drafts or examples in your function.
-- A text that ends inside an unfinished JSON object counts as cut off, also when a whole object that fits stands before it,
-  and also when the unfinished object is only a stray open brace at the very end. An answer with a great many stray
-  braces around it (about 50 or more) is refused.
+- A count is a whole number of any integer type (True and False are not counts), up to 10**12, or None when it is not
+  known. A count of 0 for text that is not empty is taken as not known.
+- The text must hold one JSON object and no other, and it must fit the schema. A code fence or words around it do no harm. Any
+  other JSON object beside it is refused, whether it fits or not, so strip a model's drafts, examples and notes in your
+  function. The same object twice counts as one.
+- A text in which a JSON object is opened and never closed counts as cut off, wherever it was opened: before the answer,
+  after it, or as a stray open brace at the very end. An answer with a great many stray braces around it (about 50 or more)
+  is refused.
 - An answer that cannot be used is asked for once more; then the call fails with an error that names the problem and never
   quotes the text. In `standard`, a long part of the document whose answer was cut off is then read as two halves.
 - A return value of another type is an error and is not tried again.
@@ -94,6 +95,12 @@ Return the counts when your client has them. Without them:
 A call is counted at the most it could cost when it was given up at its time limit, when it was cancelled while it ran
 (another part of the document failed, or you stopped the run), or when it returned something that is not an answer. A
 call that raised an error is counted as not billed.
+
+In `section_many`, the `cost_usd` of a document that failed can be an estimate too. Its error message says so when the run
+stopped at the cap.
+
+Pass a new `Usage` for each document. A tally that already holds estimated calls keeps its estimate note in the runs that
+use it later, with or without this option.
 
 ## Errors
 
