@@ -4,6 +4,7 @@ prose, errors, and the runs it must leave alone. Every model here is a plain fun
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import copy
 import enum
 import gc
@@ -31,7 +32,7 @@ import section_anything.guidance as guidance
 import section_anything.llm as llm
 from section_anything import pipeline
 from section_anything import ConfigError, CostCapExceeded, LlmCallFailed, Settings, UnpricedModelError, Usage
-from section_anything.model_call import BadAnswer, ModelPrompt, parse_answer, read_return
+from section_anything.model_call import BadAnswer, ModelPrompt, in_thread, parse_answer, read_return
 from section_anything.strategies.base import Context
 from section_anything.strategies.llm_text import TextResult, _cut_off
 
@@ -175,6 +176,23 @@ def test_refusals(paper_pdf, monkeypatch, mode, opts, error, match):
     mine = Calls()
     with pytest.raises(error, match=match):
         section_anything.section(paper_pdf, mode, **{"model_call": mine, **opts})
+    assert mine.prompts == []
+
+
+@pytest.mark.parametrize("own", [{"api_key": "k"}, {"base_url": "http://localhost:1"}, {"provider": "openai"}])
+def test_write_guidance_refuses_provider_arguments_too(paper_pdf, own):
+    mine = Calls()
+    with pytest.raises(ConfigError, match=f"{next(iter(own))}= would do nothing"):
+        section_anything.write_guidance([paper_pdf, paper_pdf], model_call=mine, **MINE, **own)
+    assert mine.prompts == []
+
+
+def test_images_are_refused():
+    mine = Calls()
+    s = api._with_model_call(Settings(prices=PRICES), mine, "quick", "mine")
+    with pytest.raises(ConfigError, match="text only"):
+        asyncio.run(llm.structured(model="mine", system="s", user="u", schema=Out, usage=Usage(), cost_cap_usd=1.0, step="t",
+                                   settings=s, images=["data:image/png;base64,AA=="]))
     assert mine.prompts == []
 
 
@@ -690,6 +708,10 @@ def test_an_answer_far_over_its_limit_is_refused_unread(monkeypatch, counts):
     assert len(mine.prompts) == 2 and read == [longest] and "SECRET" not in str(err.value) and not _cut_off(err.value)
     each = (longest + 1) * 1.13 if counts is None else counts[1]
     assert usage.output_tokens == pytest.approx(2 * each, abs=2)
+    blank = Usage()  # by its length too, as it is neither empty nor cut off
+    with pytest.raises(LlmCallFailed, match="longer than"):
+        call_once(lambda p: " " * (longest + 1), usage=blank)
+    assert blank.output_tokens == pytest.approx(2 * longest * 1.13, abs=4)
     short = Calls(lambda p: ('{"answer": "ok"}'.ljust(16 * p.max_output_tokens + 1), 100, 10))  # the limit of that call
     with pytest.raises(LlmCallFailed, match=r"longer than [\d,]+ characters"):
         call_once(short, cap=0.01)
@@ -937,6 +959,15 @@ def test_the_wait_a_server_asks_for_is_kept(waits, error):
     assert call_once(call).answer == "ok" and waits == [7.0]
 
 
+@pytest.mark.parametrize("value", ["inf", "-inf", "nan", "1e999"])
+def test_a_wait_that_is_no_number_of_seconds_is_not_kept(waits, value):
+    """The library's own wait is used, and the next try is made."""
+    mine = failing(500, headers={"retry-after": value})
+    with pytest.raises(LlmCallFailed, match="after 2 attempts"):
+        call_once(mine)
+    assert waits == [1.0]
+
+
 class Awkward(Exception):
     @property
     def response(self):
@@ -1131,6 +1162,66 @@ def test_call_records_have_the_built_in_path_s_keys(paper_pdf, monkeypatch):
     theirs, _ = records(api_key="sk-test")
     assert list(mine[0]) == list(theirs[0]) and mine[0]["status"] == "ok" and mine[0]["prompt_text"] is None
     assert usage.by_step == {"review batch 1/1": mine[0]["cost_usd"]} and len(usage.attempt_stats) == 1
+
+
+# ── the thread of a call ──
+
+WHO = contextvars.ContextVar("who", default="nobody")
+
+
+def test_a_call_runs_on_a_daemon_thread_with_the_caller_s_context():
+    """A thread that is no daemon would hold up the end of the program when the function hangs."""
+    seen = []
+
+    def call(_prompt):
+        seen.append((threading.current_thread().daemon, WHO.get()))
+        return '{"answer": "ok"}'
+
+    token = WHO.set("caller")
+    try:
+        call_once(call)
+    finally:
+        WHO.reset(token)
+    assert seen == [(True, "caller")]
+
+
+def _given_up(hold: threading.Event, threads: list):
+    """Give up a call that is still running; then it can end when `hold` is set."""
+    def call(_prompt):
+        threads.append(threading.current_thread())
+        hold.wait(20)
+        return "late"
+
+    async def go():
+        with pytest.raises(TimeoutError):
+            async with asyncio.timeout(0.05):
+                await in_thread(call, ModelPrompt("s", "u", {}, 1))
+
+    return go()
+
+
+def test_a_late_answer_to_a_run_that_goes_on_is_dropped():
+    hold, threads, problems = threading.Event(), [], []
+
+    async def go():
+        asyncio.get_running_loop().set_exception_handler(lambda _loop, context: problems.append(context))
+        await _given_up(hold, threads)
+        hold.set()
+        await asyncio.to_thread(threads[0].join, 20)
+        for _ in range(3):
+            await asyncio.sleep(0)  # the late answer reaches the loop
+
+    asyncio.run(go())
+    assert not threads[0].is_alive() and problems == []
+
+
+def test_a_late_answer_to_a_run_that_has_ended_is_dropped(monkeypatch):
+    hold, threads, problems = threading.Event(), [], []
+    monkeypatch.setattr(threading, "excepthook", problems.append)
+    asyncio.run(_given_up(hold, threads))
+    hold.set()
+    threads[0].join(20)
+    assert not threads[0].is_alive() and problems == []
 
 
 # ── calls at the same time ──
