@@ -134,7 +134,7 @@ def read_return(answer: Any) -> tuple[str, int | None, int | None]:
                       "output_tokens) with whole numbers (up to 10**12) or None as the counts")
 
 
-STARTS_MAX = 50  # broken "{" tried in one answer before it is refused, so that a text full of them costs no time
+STARTS_MAX = 50  # broken "{" tried in one answer before the scan ends, so that a text full of them costs no time
 # Where a text stops inside a value, the decoder's error is not at the end of the text. For a word or a lone minus sign
 # ("Expecting value") it is at the start of the value, so what is left is the start of one of these. For a number it is
 # after the last part that is a number of its own ("Expecting ',' delimiter" after the 1 of "1." or the 2 of "2e-").
@@ -152,15 +152,16 @@ def _stops_inside(text: str, exc: json.JSONDecodeError) -> bool:
 
 
 def parse_answer(text: str, schema: type[T]) -> T:
-    """The answer in `text`. The text must hold one JSON object and no other, and the object must fit `schema`; a code
-    fence, or words before and after it, do no harm. The same object twice is one object, and what lies inside an
-    object does not count. `BadAnswer`, which names the problem, when
+    """The answer in `text`. The text must hold one JSON object that fits `schema`, and no other opening brace outside it; a
+    code fence, or words without braces before and after it, do no harm. The same object twice is one object, and what
+    lies inside an object does not count. `BadAnswer`, which names the problem, when
 
     - a JSON object is opened and never closed (`cut`), wherever that is: the text stopped before its end, and a draft can
       stand before the answer or inside it. One stray "{" at the very end is such a stop too;
     - there are two different objects, also when one of them does not fit: a draft or an example cannot be told from the
       answer (an empty list fits every answer format), and the one that does not fit can be the answer;
-    - a "{" is left unread after `STARTS_MAX` broken ones: another object could follow;
+    - a "{" outside the answer starts no JSON object: it can be the answer itself, written in broken JSON;
+    - no object that fits was found and a "{" is left unread after `STARTS_MAX` broken ones;
     - there is no object, or it does not fit."""
     text = text.strip()
     if not text:
@@ -198,8 +199,10 @@ def parse_answer(text: str, schema: type[T]) -> T:
         raise BadAnswer("more than one JSON object in it fits the schema, and they differ")
     if found is not None and misfit is not None:
         raise BadAnswer("there is more than one JSON object in it, and one of them does not fit the schema")
+    if found is not None and broken:
+        raise BadAnswer("there is a '{' outside the answer that starts no JSON object")
     if at >= 0:
-        raise BadAnswer("there are too many open braces outside the answer to read it")
+        raise BadAnswer("there are too many open braces in it that start no JSON object")
     if found is not None:
         return found
     if misfit is not None:

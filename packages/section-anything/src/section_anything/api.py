@@ -1071,7 +1071,8 @@ def section(
     `auto`, in place of a built-in provider. ``answer = model_call(prompt)``: `prompt` is a `str` that also has
     ``prompt.system``, ``prompt.user``, ``prompt.schema`` (the JSON schema of the answer, a dict) and
     ``prompt.max_output_tokens``; the function returns the answer's text, or ``(text, input_tokens, output_tokens)``. The
-    text must hold one JSON object, which fits the schema, and no other; a code fence or words around it do no harm. `model`, the name of
+    text must hold one JSON object, which fits the schema, and no other opening brace outside it; a code fence or words
+    around it do no harm. `model`, the name of
     the model it calls, and its price (in `prices` or the built-in list) are required; `api_key`, `base_url` and `provider`
     are refused as arguments beside it, and ignored in `settings` or the environment. The cost cap is checked before every
     call, and holds as far as the function keeps to ``prompt.max_output_tokens`` and returns the real counts. Without counts

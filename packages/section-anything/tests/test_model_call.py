@@ -452,7 +452,7 @@ EMPTY = '{"sections": []}'
     GOOD, f"\n {GOOD} \n", f"```json\n{GOOD}\n```", f"```\n{GOOD}\n```",
     f"Here is the result:\n\n```json\n{GOOD}\n```\nLet me know if you need more.", f"Sure. {GOOD} Done.",
     f"{GOOD}\nOnce more, in a fence:\n```json\n{GOOD.replace(': ', ' :  ', 1)}\n```",  # the same answer twice
-    "With {braces} and {other: 1}:\n```json\n" + GOOD + "\n```\nas {asked}.",
+    "Closing } braces }} alone:\n```json\n" + GOOD + "\n```\nas asked [1].",
 ])
 def test_answers_in_fences_and_prose(text):
     assert parse_answer(text, Out).answer == "a {b} ```c```"
@@ -462,7 +462,7 @@ def test_answers_in_fences_and_prose(text):
     ("", "is empty", False), ("  \n", "is empty", False), ("I cannot do that.", "no JSON object", False),
     ("{not json}", "cannot be read", False), ('{"reply": "SECRET"}', r"does not fit the schema \(at answer: missing\)", False),
     ('{"answer": "SECRET', "stops before its end", True), ('```json\n{"answer": "x", "more": [1, 2', "stops before", True),
-    ("{" * 5000, "too many open braces", False), ('{"a":' * 100_000, "too many open braces", False),
+    ("{" * 5000, "too many open braces in it", False), ('{"a":' * 100_000, "too many open braces in it", False),
     ('{"answer": ' + "9" * 5000 + "}", "its JSON cannot be read", False),
     (GOOD + '\nAn empty one would be {"answer": "SECRET"}.', "more than one JSON object in it fits", False),
     ('First I thought {"answer": "SECRET"}, but the final answer is:\n' + GOOD, "more than one JSON object in it fits", False),
@@ -498,20 +498,51 @@ def test_a_text_that_stops_inside_an_object_is_cut_off_whatever_fits(text):
 
 
 @pytest.mark.parametrize("text", [
-    f"In {{x}} and {{y, {GOOD}", f"{GOOD} as in {{x}}.", f"{GOOD} as in {{x", f"{{true}} {GOOD} {{-}}",
+    f"In {{x}} and {{y, {GOOD}", f"{GOOD} as in {{x}}.", f"{GOOD} as in {{x", f"{{true}} {GOOD}", f"{GOOD} {{-}}",
     f'{GOOD} as in {{"n": 1.x', f'{GOOD} as in {{"n": "1"e', f"{GOOD} as in {{1.",  # no number is cut off here
     "{x} " * 40 + GOOD, "{x} " * 25 + GOOD + " {x}" * 25,
 ])
-def test_broken_braces_that_are_not_at_the_end_do_no_harm(text):
-    assert parse_answer(text, Out).answer == "a {b} ```c```"
+def test_a_brace_outside_the_answer_that_starts_no_object_is_refused(text):
+    """The price of the rule below: words with a brace in them, around a good answer. None of these is a cut-off."""
+    with pytest.raises(BadAnswer, match="^there is a '{' outside the answer that starts no JSON object$") as err:
+        parse_answer(text, Out)
+    assert not err.value.cut
+
+
+BROKEN = [
+    "{'sections': [{'start_line': 1, 'level': 1, 'title_from_text': True, 'title': 'SECRET'}]}",
+    "{sections: [{start_line: 1, level: 1}]}",
+    '{"sections": [{"start_line": 1, "level": 1, "title_from_text": false, "title": "SEC\nRET"}]}',
+    '{\n  // the sections\n  "sections": [{"start_line": 1, // a line\n "level": 1}]}',
+]
+
+
+@pytest.mark.parametrize("broken", BROKEN)
+@pytest.mark.parametrize("first", [True, False])
+def test_an_answer_in_broken_json_is_never_replaced_by_an_example(broken, first):
+    text = f"{broken}\nAn empty one: {EMPTY}" if first else f"For example {EMPTY}. My answer:\n{broken}"
+    with pytest.raises(BadAnswer, match="outside the answer that starts no JSON object") as err:
+        parse_answer(text, TextResult)
+    assert "SEC" not in str(err.value) and not err.value.cut
+
+
+def test_an_answer_in_single_quotes_is_asked_again_and_named(paper_pdf):
+    def quoted(prompt):
+        return f"{json.loads(answer(prompt))}\nFor a part without headings: {{\"items\": []}}"
+
+    mine = Calls(quoted)
+    with pytest.raises(LlmCallFailed, match="after 2 attempts: .*a '{' outside the answer that starts no JSON object"):
+        section_anything.section(paper_pdf, "quick", model_call=mine, settings=Settings(keep_strong="off"), **MINE)
+    assert len(mine.prompts) == 2
 
 
 @pytest.mark.parametrize("text, match", [
-    (GOOD + " {x}" * 60 + DRAFT, "too many open braces outside the answer"),  # a different answer, never reached
-    (GOOD + " {x}" * 60, "too many open braces outside the answer"),  # the price: nothing more follows
-    ("{x} " * 60 + GOOD, "too many open braces outside the answer"),
+    (GOOD + " {x}" * 60 + DRAFT, "outside the answer that starts no JSON object"),  # a different answer, never reached
+    (GOOD + " {x}" * 60, "outside the answer that starts no JSON object"),
+    ("{x} " * 60 + GOOD, "too many open braces in it that start no JSON object"),  # the answer is never reached
     (GOOD + DRAFT + " {x}" * 60, "more than one JSON object"),
-    (GOOD + ("{" + "x" * 19) * 10_000, "too many open braces outside the answer"),
+    (GOOD + ("{" + "x" * 19) * 10_000, "outside the answer that starts no JSON object"),
+    (("{" + "x" * 19) * 10_000 + GOOD, "too many open braces in it that start no JSON object"),
 ])
 def test_an_answer_among_too_many_broken_braces_is_refused_at_once(text, match):
     t0 = time.monotonic()
