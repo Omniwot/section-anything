@@ -71,7 +71,17 @@ from section_anything.config import (
     Settings,
 )
 from section_anything.errors import ConfigError, CostCapExceeded, LlmCallFailed, limit_hint
-from section_anything.model_call import BadAnswer, ModelPrompt, WrongReturn, format_note, in_thread, parse_answer, read_return, whole_number
+from section_anything.model_call import (
+    ANSWER_CHARS_PER_TOKEN,
+    BadAnswer,
+    ModelPrompt,
+    WrongReturn,
+    format_note,
+    in_thread,
+    parse_answer,
+    read_return,
+    whole_number,
+)
 
 __all__ = ["BROWSER_PREFIX", "LOCAL_PREFIX", "CallSink", "CostCapExceeded", "LlmCallFailed", "Usage", "price_of",
            "structured"]
@@ -1345,13 +1355,18 @@ async def _structured_own(
                 entry.update(usage._add_own(count, limit, price, estimated=True))
                 entry["status"] = "invalid"
                 raise _WrongReturn(str(exc)) from None
-            at_limit = out is not None and out >= limit
+            longest = ANSWER_CHARS_PER_TOKEN * limit
+            too_long = len(reply) > longest
+            at_limit = not too_long and out is not None and out >= limit  # a text that is too long was not cut off
             written = _text_tokens(reply) if out is None else out
             try:
+                if too_long:  # before any reading of it
+                    raise BadAnswer(f"it is longer than {longest:,} characters, {ANSWER_CHARS_PER_TOKEN} for each output token "
+                                    "the call was allowed")
                 parsed = parse_answer(reply, schema, at_limit=at_limit)
             except BadAnswer as exc:
                 entry["status"] = "invalid"
-                if out is None and (exc.cut or not reply.strip()):  # it probably used its whole limit, more than is seen
+                if out is None and not too_long and (exc.cut or not reply.strip()):  # it probably used its whole limit, more than is seen
                     written = limit
                 if exc.cut or at_limit:  # worded so that Standard reads the window as halves
                     raise _BadOutput(f"answer cut off at max_tokens={limit}, or at a lower limit that model_call "

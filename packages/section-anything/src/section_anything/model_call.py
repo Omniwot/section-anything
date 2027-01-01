@@ -134,6 +134,9 @@ def read_return(answer: Any) -> tuple[str, int | None, int | None]:
                       "output_tokens) with whole numbers (up to 10**12) or None as the counts")
 
 
+# The longest answer that is read, in characters for each output token the call was allowed: about four times what
+# a model writes in a token on average. A longer one is not from a model that kept to its limit, and reading it could take much memory and time.
+ANSWER_CHARS_PER_TOKEN = 16
 STARTS_MAX = 50  # broken "{" tried in one answer before the scan ends, so that a text full of them costs no time
 # Where a text stops inside a value, the decoder's error is not at the end of the text. For a word or a lone minus sign
 # ("Expecting value") it is at the start of the value, so what is left is the start of one of these. For a number it is

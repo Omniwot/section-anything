@@ -676,6 +676,26 @@ def test_a_wrong_level_beside_an_example_is_asked_again_and_named(paper_pdf, mod
     assert len(tree.sections) == 5 and tree.usage["calls"] == 2
 
 
+@pytest.mark.parametrize("counts", [None, (100, 10), (100, 32_000)])
+def test_an_answer_far_over_its_limit_is_refused_unread(monkeypatch, counts):
+    """16 characters for each output token the call was allowed; not a cut-off, whatever the count says."""
+    read = []
+    monkeypatch.setattr(llm, "parse_answer", lambda text, *a, **k: read.append(len(text)) or parse_answer(text, *a, **k))
+    longest = 16 * 32_000
+    whole = '{"answer": "SECRET"}'.ljust(longest)
+    assert call_once(lambda p: whole).answer == "SECRET" and read == [longest]
+    mine, usage = Calls(lambda p: whole + " " if counts is None else (whole + " ", *counts)), Usage()
+    with pytest.raises(LlmCallFailed, match="after 2 attempts: .*unusable answer.* it is longer than 512,000 characters") as err:
+        call_once(mine, usage=usage)
+    assert len(mine.prompts) == 2 and read == [longest] and "SECRET" not in str(err.value) and not _cut_off(err.value)
+    each = (longest + 1) * 1.13 if counts is None else counts[1]
+    assert usage.output_tokens == pytest.approx(2 * each, abs=2)
+    short = Calls(lambda p: ('{"answer": "ok"}'.ljust(16 * p.max_output_tokens + 1), 100, 10))  # the limit of that call
+    with pytest.raises(LlmCallFailed, match=r"longer than [\d,]+ characters"):
+        call_once(short, cap=0.01)
+    assert short.prompts[0].max_output_tokens < 32_000
+
+
 @pytest.mark.parametrize("mode", ["quick", "standard"])
 def test_an_example_beside_the_answer_never_takes_its_place(paper_pdf, mode):
     """An empty list fits every answer format: taken for the answer, it would lose every heading without a word."""
