@@ -783,7 +783,9 @@ def _http_lib(sdk: Any) -> Any:
 
 
 def _is_free(price: Price | None) -> bool:
-    return price is not None and price.input == 0 and price.output == 0 and not price.cached
+    """Whether no cap applies as nothing can cost anything: a price of 0, and no price step for long prompts that is not 0."""
+    return (price is not None and price.input == 0 and price.output == 0 and not price.cached
+            and (price.long_prompt is None or _is_free(price.long_prompt)))
 
 
 def _over_cap(usage: Usage, cap: float, price: Price | None) -> bool:

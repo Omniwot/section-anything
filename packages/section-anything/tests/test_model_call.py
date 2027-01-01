@@ -442,6 +442,17 @@ def test_a_price_of_zero_means_no_cap():
     assert usage.cost_usd == 0 and usage.estimated_calls == 1
 
 
+def test_a_price_of_zero_with_a_priced_step_for_long_prompts_has_a_cap():
+    step = {"input": 0, "output": 0, "long_prompt_tokens": 1_000, "long_prompt": {"input": 5, "output": 5}}
+    mine = Calls(lambda p: ('{"answer": "ok"}', 10_000, p.max_output_tokens))
+    usage = Usage()
+    call_once(mine, cap=0.15, usage=usage, prices={"mine": step}, user="doc " * 2_500)
+    assert mine.prompts[0].max_output_tokens < 32_000 and 0.1 < usage.cost_usd <= 0.15
+    free = {**step, "long_prompt": {"input": 0, "output": 0}}
+    call_once(mine, cap=0.0, prices={"mine": free}, user="doc " * 2_500)
+    assert mine.prompts[1].max_output_tokens == 32_000  # free at every length: no cap, as before
+
+
 # ── answers ──
 
 GOOD = '{"answer": "a {b} ```c```"}'
