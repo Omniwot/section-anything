@@ -452,7 +452,7 @@ EMPTY = '{"sections": []}'
     GOOD, f"\n {GOOD} \n", f"```json\n{GOOD}\n```", f"```\n{GOOD}\n```",
     f"Here is the result:\n\n```json\n{GOOD}\n```\nLet me know if you need more.", f"Sure. {GOOD} Done.",
     f"{GOOD}\nOnce more, in a fence:\n```json\n{GOOD.replace(': ', ' :  ', 1)}\n```",  # the same answer twice
-    "Closing } braces }} alone:\n```json\n" + GOOD + "\n```\nas asked [1].",
+    "Closing } braces }} alone:\n```json\n" + GOOD + "\n```\nas } asked [1].",
 ])
 def test_answers_in_fences_and_prose(text):
     assert parse_answer(text, Out).answer == "a {b} ```c```"
