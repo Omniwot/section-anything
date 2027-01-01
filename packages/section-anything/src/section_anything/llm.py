@@ -1290,7 +1290,7 @@ async def _structured_own(
     """`structured` for the user's own function (`Settings._model_call`; its contract is docs/MODEL-CALL.md).
 
     What is counted: the tokens it reports; for a count it does not report, the prompt as the cap check counted it and
-    the answer by its bytes; for a call given up at its time limit or cancelled (it goes on in its thread and will be
+    the answer by its bytes, or at its output limit when it is empty or cut off; for a call given up at its time limit or cancelled (it goes on in its thread and will be
     billed) or one that returned no answer at all, the whole amount held. A call that raised is counted as not
     billed, as a provider's error is, but it is noted (`Usage.raised_calls`): the provider may have answered before. Whatever the function raises, but KeyboardInterrupt and SystemExit, is the cause of the
     final error, itself and not in a wrapper."""
@@ -1345,19 +1345,23 @@ async def _structured_own(
                 entry.update(usage._add_own(count, limit, price, estimated=True))
                 entry["status"] = "invalid"
                 raise _WrongReturn(str(exc)) from None
-            entry.update(usage._add_own(count if inp is None else inp, _text_tokens(reply) if out is None else out,
-                                        price, estimated=inp is None or out is None))
-            if inp is not None:
-                usage.compare(counted, inp)
             at_limit = out is not None and out >= limit
+            written = _text_tokens(reply) if out is None else out
             try:
                 parsed = parse_answer(reply, schema, at_limit=at_limit)
             except BadAnswer as exc:
                 entry["status"] = "invalid"
+                if out is None and (exc.cut or not reply.strip()):  # it probably used its whole limit, more than is seen
+                    written = limit
                 if exc.cut or at_limit:  # worded so that Standard reads the window as halves
                     raise _BadOutput(f"answer cut off at max_tokens={limit}, or at a lower limit that model_call "
                                      "sets") from None
                 raise _BadOutput(f"unusable answer from model_call: {exc}") from None
+            finally:  # counted whatever the answer is worth
+                entry.update(usage._add_own(count if inp is None else inp, written, price,
+                                            estimated=inp is None or out is None))
+                if inp is not None:
+                    usage.compare(counted, inp)
             entry["status"], entry["response"] = "ok", parsed.model_dump()
             return parsed
         except Exception as exc:  # noqa: BLE001 - retried, then surfaced

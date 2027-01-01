@@ -38,6 +38,9 @@ from section_anything.strategies.llm_text import TextResult, _cut_off
 REPO = Path(__file__).resolve().parents[3]
 PRICES = {"mine": {"input": 0.10, "output": 0.50}}
 MINE = {"model": "mine", "prices": PRICES}
+GOOD = '{"answer": "a {b} ```c```"}'
+DRAFT = '{"answer": "SECRET draft"}'
+EMPTY = '{"sections": []}'
 
 
 def answer(prompt: ModelPrompt) -> str:
@@ -355,6 +358,28 @@ def test_calls_at_the_same_time_each_hold_their_share_of_the_cap():
     assert len(mine.prompts) == usage.calls == 2 and 0.03 < usage.cost_usd <= 0.05
 
 
+@pytest.mark.parametrize("text", ["", " \n", '{"answer": "x', f"{DRAFT} {{"])
+def test_an_empty_or_cut_off_answer_without_a_count_is_counted_at_its_limit(text):
+    """It probably used the whole limit (hidden reasoning, or the cut itself), whatever little can be seen."""
+    for reply, output, estimated in ((text, 64_000, 2), ((text, 100, None), 64_000, 2), ((text, 100, 9), 18, 0)):
+        usage = Usage()
+        with pytest.raises(LlmCallFailed):
+            call_once(lambda p, reply=reply: reply, usage=usage)
+        assert (usage.calls, usage.output_tokens, usage.estimated_calls) == (2, output, estimated)
+    mine, usage = Calls(lambda p: text), Usage()  # the limit of that call, lowered by what is left of the cap
+    with pytest.raises((LlmCallFailed, CostCapExceeded)):
+        call_once(mine, cap=0.01, usage=usage)
+    assert usage.output_tokens == sum(p.max_output_tokens for p in mine.prompts) < 32_000
+    assert usage.cost_usd <= 0.01
+
+
+def test_other_unusable_answers_without_a_count_are_counted_by_their_length():
+    usage = Usage()
+    with pytest.raises(LlmCallFailed):
+        call_once(lambda p: "no json", usage=usage)
+    assert usage.output_tokens == 2 * 8 and usage.estimated_calls == 2
+
+
 def test_a_count_of_zero_is_not_a_count():
     assert read_return(("x", 10**12, 10**12)) == ("x", 10**12, 10**12)  # the most that is taken
     assert read_return(("x", 0, 0)) == ("x", None, None) and read_return(("", 5, 0)) == ("", 5, 0)
@@ -503,8 +528,6 @@ def test_a_price_of_zero_with_a_priced_step_for_long_prompts_has_a_cap():
 
 # ── answers ──
 
-GOOD = '{"answer": "a {b} ```c```"}'
-EMPTY = '{"sections": []}'
 
 
 @pytest.mark.parametrize("text", [
@@ -535,9 +558,6 @@ def test_unusable_answers_name_the_problem_and_quote_nothing(text, match, cut):
     with pytest.raises(BadAnswer, match=match) as err:
         parse_answer(text, Out)
     assert "SECRET" not in str(err.value) and err.value.cut is cut
-
-
-DRAFT = '{"answer": "SECRET draft"}'
 
 
 @pytest.mark.parametrize("text", [
