@@ -612,6 +612,38 @@ def test_a_cut_off_answer_is_reported_as_one(reply):
     assert _cut_off(err.value)
 
 
+STOPPED = 'Draft: {"answer": "draft"}\nNow the final answer:'
+
+
+@pytest.mark.parametrize("out", [32_000, 32_001, 50_000])
+def test_words_around_an_object_at_the_output_limit_are_a_cut_off(out):
+    """The text may have stopped before the real answer's brace; the same for a fence around one object."""
+    for text in (STOPPED, f"```json\n{GOOD}\n```"):
+        with pytest.raises(LlmCallFailed, match="after 2 attempts: .*answer cut off at max_tokens=32000") as err:
+            call_once(lambda p, text=text: (text, 100, out))
+        assert _cut_off(err.value)
+    assert call_once(lambda p: (GOOD, 100, out)).answer == "a {b} ```c```"  # the object alone is whole
+
+
+@pytest.mark.parametrize("counts", [(100, 31_999), (100, None), None])
+def test_below_the_limit_or_without_an_output_count_one_object_is_taken(counts):
+    """Without a count the cut-off cannot be seen: the stated limit of the rule."""
+    assert call_once(lambda p: STOPPED if counts is None else (STOPPED, *counts)).answer == "draft"
+
+
+@pytest.mark.parametrize("counted", [True, False])
+def test_a_window_that_stops_after_a_draft_is_read_as_two_halves(counted):
+    def call(prompt):
+        text = answer(prompt)
+        if len(text) <= 3000:
+            return text, 1000, 500
+        text = f"Draft: {EMPTY}\nNow the final answer:"
+        return (text, 1000, prompt.max_output_tokens) if counted else text
+
+    usage, run = _windows(_doc(1), call, 1.0, coverage_retry=False)
+    assert len(run()) == (50 if counted else 0) and len(usage.window_splits) == counted
+
+
 @pytest.mark.parametrize("draft", ["", f"A first idea: {EMPTY}\nThe answer: "])
 @pytest.mark.parametrize("number", [False, True])
 def test_a_cut_off_window_is_read_as_two_halves(draft, number):

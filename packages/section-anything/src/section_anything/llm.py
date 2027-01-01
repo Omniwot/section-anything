@@ -1339,11 +1339,12 @@ async def _structured_own(
                                         price, estimated=inp is None or out is None))
             if inp is not None:
                 usage.compare(counted, inp)
+            at_limit = out is not None and out >= limit
             try:
-                parsed = parse_answer(reply, schema)
+                parsed = parse_answer(reply, schema, at_limit=at_limit)
             except BadAnswer as exc:
                 entry["status"] = "invalid"
-                if exc.cut or (out is not None and out >= limit):  # worded so that Standard reads the window as halves
+                if exc.cut or at_limit:  # worded so that Standard reads the window as halves
                     raise _BadOutput(f"answer cut off at max_tokens={limit}, or at a lower limit that model_call "
                                      "sets") from None
                 raise _BadOutput(f"unusable answer from model_call: {exc}") from None

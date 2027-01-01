@@ -151,13 +151,15 @@ def _stops_inside(text: str, exc: json.JSONDecodeError) -> bool:
             or "uXXXX" in exc.msg and len(rest) < 6)
 
 
-def parse_answer(text: str, schema: type[T]) -> T:
+def parse_answer(text: str, schema: type[T], *, at_limit: bool = False) -> T:
     """The answer in `text`. The text must hold one JSON object that fits `schema`, and no other opening brace outside it; a
     code fence, or words without braces before and after it, do no harm. The same object twice is one object, and what
     lies inside an object does not count. `BadAnswer`, which names the problem, when
 
     - a JSON object is opened and never closed (`cut`), wherever that is: the text stopped before its end, and a draft can
       stand before the answer or inside it. One stray "{" at the very end is such a stop too;
+    - the answer used up its whole output limit (`at_limit`) and the text is not the object alone (`cut` too): it may have
+      stopped after a draft, before the answer's own brace;
     - there are two different objects, also when one of them does not fit: a draft or an example cannot be told from the
       answer (an empty list fits every answer format), and the one that does not fit can be the answer;
     - a "{" outside the answer starts no JSON object: it can be the answer itself, written in broken JSON;
@@ -170,6 +172,8 @@ def parse_answer(text: str, schema: type[T]) -> T:
         return schema.model_validate_json(text)
     except ValidationError:
         pass
+    if at_limit:
+        raise BadAnswer("it stops at the output limit", cut=True)
     found: T | None = None
     first: Any = None  # the first object that fits, as decoded
     several = False
