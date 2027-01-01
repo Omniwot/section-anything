@@ -18,8 +18,8 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
     reasoning that is not in the answer's text is not counted. `tree.usage` then has `estimated_calls`, and `tree.warnings` a line that says so.
   - Calls run in threads and can run at the same time. An error in the function is retried by the same rules as a
     provider's, then surfaces as `LlmCallFailed` with the function's exception as its cause.
-  - Not on the command line, in the MCP server or in the loader packages. The library has not been measured with other
-    models through this option.
+  - Not on the command line or in the MCP server; the loader packages are unchanged. The library has not been measured
+    with other models through this option.
 
 `free` and the requests to the built-in providers are as in 1.0.0.
 
