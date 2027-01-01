@@ -41,7 +41,7 @@ from pydantic import BaseModel
 
 from section_anything.api import (
     ModelCall,
-    _cost_estimated,
+    _cost_notes,
     _logged,
     _public_usage,
     _require_price,
@@ -543,7 +543,7 @@ async def awrite_guidance(
     _usage = _usage if _usage is not None else Usage()
     sheet = await _write(samples, model, s, progress or (lambda _f, _m: None), _usage, parallel_reads=parallel_reads,
                          writers=_writers)
-    _logged(_cost_estimated(_usage))  # the result is only text: the log is the one place for it
+    _logged(_cost_notes(_usage))  # the result is only text: the log is the one place for it
     return sheet
 
 
@@ -572,7 +572,7 @@ def write_guidance(samples: Sequence[PdfInput], **opts: Any) -> str:
     message). `usage` (a `Usage`) is the tally the job counts into, as for `section`. `model_call` (may change): your
     own function in place of a built-in provider, with `model=` and a price, as for `section`; up to four calls of it
     can run at once. When it gives no token counts, a warning is logged at the end that says the cost is an estimate
-    (`usage.estimated_calls` counts such calls). The rules for the function: docs/MODEL-CALL.md in the repository.
+    (`usage.estimated_calls` counts such calls), and so is one for calls that raised an error (`usage.raised_calls`). The rules for the function: docs/MODEL-CALL.md in the repository.
 
     The model calls that write from different parts of the samples run at the same time (at most four)
     when the cap could pay for all of them at once; their results are merged in sample order. Local

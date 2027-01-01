@@ -436,6 +436,54 @@ def test_the_estimate_is_told_wherever_the_figures_are(paper_pdf, tmp_path, capl
         assert ("the tokens and the cost are an estimate" in caplog.text) is told
 
 
+def test_calls_that_raised_are_told_beside_the_cost(paper_pdf, tmp_path, caplog):
+    """They stay "not billed", but the result says so: the provider may have answered before the function raised."""
+    def once(reply):
+        errors = iter([ValueError("SECRET")])
+
+        def call(prompt):
+            for error in errors:
+                raise error
+            return reply(prompt)
+
+        return call
+
+    counted = once(lambda p: (answer(p), 1000, 100))
+    tree = section_anything.section(paper_pdf, "quick", model_call=counted, **MINE)
+    line = ("1 call of the model_call function raised an error and is counted as not billed; if the provider had already "
+            "answered, the real cost is higher than shown")
+    assert tree.warnings == [line] and line in caplog.text and "SECRET" not in caplog.text
+    assert tree.usage["raised_calls"] == 1 and tree.usage["calls"] == 1 and "estimated_calls" not in tree.usage
+    assert tree.cost_usd == round((1000 * 0.10 + 100 * 0.50) / 1e6, 4)
+    usage = Usage()
+    for error in (KeyError("SECRET"), asyncio.CancelledError()):
+        with pytest.raises(LlmCallFailed):
+            call_once(Calls(lambda p, error=error: (_ for _ in ()).throw(error)), usage=usage)
+    assert usage.raised_calls == 4 and usage.calls == 0 and usage.cost_usd == 0
+    note = "(calls of model_call that raised an error, counted as not billed: 4)"
+    assert f"Run stopped at $0.00 {note}: the next" in str(llm._cap_reached(usage, 0.5))
+    usage.estimated_calls = 1
+    assert "token counts; calls of model_call that raised an error, counted as not billed: 4): the next" in str(
+        llm._cap_reached(usage, 0.5))
+    shared = section_anything.section(paper_pdf, "auto", model_call=answer, usage=usage, **MINE)
+    assert shared.mode == "free" and sum("4 calls of the model_call function raised an error and are" in w
+                                         for w in shared.warnings) == 1
+    caplog.clear()
+    samples = [write_pdf(tmp_path / f"{n}.pdf", [[("1 Part one", 14, True), *body(4)]]) for n in "ab"]
+    section_anything.write_guidance(samples, model_call=once(lambda p: ('{"sheet": "- Level 1."}', 900, 9)), **MINE)
+    assert line in caplog.text
+
+
+def test_other_endings_are_not_calls_that_raised(paper_pdf, monkeypatch):
+    usage = Usage()
+    for reply in ("no json", None):  # an unusable answer, a wrong return
+        with pytest.raises(LlmCallFailed):
+            call_once(lambda p, reply=reply: reply, usage=usage)
+    assert usage.raised_calls == 0 and "raised_calls" not in usage.summary()
+    _fake(monkeypatch)
+    assert "raised_calls" not in section_anything.section(paper_pdf, "quick", api_key="sk-test").usage
+
+
 def test_a_price_of_zero_means_no_cap():
     usage = Usage()
     assert call_once(lambda p: '{"answer": "ok"}', cap=0.0, usage=usage, prices={"mine": {"input": 0, "output": 0}}).answer

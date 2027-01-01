@@ -832,12 +832,18 @@ def _with_model_call(s: Settings, call: object, mode: str, named: str | None, **
     return s._with_model_call(call)
 
 
-def _cost_estimated(usage: Usage) -> list[str]:
-    """The warning for a run whose cost is, in part or in whole, an estimate (`model_call` without token counts)."""
-    n = usage.estimated_calls
-    return [f"the tokens and the cost are an estimate: {n} of {usage.calls} model call{'' if usage.calls == 1 else 's'} came "
+def _cost_notes(usage: Usage) -> list[str]:
+    """The warnings on the cost of a run with `model_call`: it is, in part or in whole, an estimate (no token counts), or
+    calls that raised an error are not in it."""
+    n, raised = usage.estimated_calls, usage.raised_calls
+    notes = [f"the tokens and the cost are an estimate: {n} of {usage.calls} model call{'' if usage.calls == 1 else 's'} came "
             "without usable token counts from model_call and were estimated (from the length of the text, or at the most "
             "a call could cost); reasoning that is not in the answer's text is not counted"] if n else []
+    if raised:
+        notes.append(f"{raised} call{'' if raised == 1 else 's'} of the model_call function raised an error and "
+                     f"{'is' if raised == 1 else 'are'} counted as not billed; if the provider had already answered, the real "
+                     "cost is higher than shown")
+    return notes
 
 
 async def asection(
@@ -941,7 +947,7 @@ async def asection(
                 sections=[_public(x, paged) for x in resolved], mode="free", model=None, pages=n_pages,
                 usage=usage.summary(), seconds=round(time.monotonic() - t0, 2), extraction=ext, resolved=resolved,
                 auto=auto, possible_misses=misses(metrics),
-                warnings=_run_warnings(warnings + _logged(_cost_estimated(usage)), resolved, paged),
+                warnings=_run_warnings(warnings + _logged(_cost_notes(usage)), resolved, paged),
                 separate_footnotes=notes_apart,
             )
         mode = "quick"
@@ -981,7 +987,7 @@ async def asection(
             continue
         if auto is not None:
             auto["path"] = mode
-        warnings += _logged(_cost_estimated(usage))
+        warnings += _logged(_cost_notes(usage))
         return SectionTree(
             sections=[_public(x, paged) for x in resolved], mode=mode, model=model, pages=n_pages,
             usage=usage.summary(), seconds=round(time.monotonic() - t0, 2), downgraded=downgraded,

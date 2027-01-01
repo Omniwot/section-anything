@@ -166,7 +166,7 @@ class Usage:
     Public use: ``usage = Usage(sink=record)``, then ``section(pdf, "quick", usage=usage)`` (or `write_guidance`).
     `sink` is an async callable, ``await sink(record)``, given one dict per model call; an error in it is logged and
     never fails the run. Afterwards `calls`, `input_tokens`, `output_tokens`, `cost_usd` (also when the run
-    failed), `attempt_stats`, `undercounted`, `count_requests` and `estimated_calls` hold what happened; `summary()` is what
+    failed), `attempt_stats`, `undercounted`, `count_requests`, `estimated_calls` and `raised_calls` hold what happened; `summary()` is what
     `tree.usage` shows. This class and the record's keys may change in a minor release (see the Stability page).
     Pass a new `Usage` for each document: the cost cap counts what it already holds."""
 
@@ -207,6 +207,8 @@ class Usage:
     window_previous: list[dict] = field(default_factory=list)
     # Calls of the user's own function (`model_call`) whose tokens, and so whose cost, are an estimate.
     estimated_calls: int = 0
+    # Calls of the user's own function that ended in an exception: counted as not billed, and not in `calls`.
+    raised_calls: int = 0
 
     def begin(self, step: str, reserve: float) -> int:
         """An attempt starts: its call-log number and its step's place in `by_step` are taken now, in
@@ -304,6 +306,7 @@ class Usage:
             **({"kept_strong": self.kept_strong} if self.kept_strong is not None else {}),
             **({"undercounted_calls": self.undercounted} if self.undercounted else {}),
             **({"estimated_calls": self.estimated_calls} if self.estimated_calls else {}),
+            **({"raised_calls": self.raised_calls} if self.raised_calls else {}),
         }
 
 
@@ -794,9 +797,12 @@ def _over_cap(usage: Usage, cap: float, price: Price | None) -> bool:
 
 def _cap_reached(usage: Usage, cap: float) -> CostCapExceeded:
     more = f"{max(cap * 2, 0.5):.2f}"
-    estimate = " (an estimate: model_call did not give every call's token counts)" if usage.estimated_calls else ""
+    notes = ["an estimate: model_call did not give every call's token counts"] if usage.estimated_calls else []
+    if usage.raised_calls:
+        notes.append(f"calls of model_call that raised an error, counted as not billed: {usage.raised_calls}")
+    note = f" ({'; '.join(notes)})" if notes else ""
     return CostCapExceeded(
-        f"Run stopped at ${usage.cost_usd:.2f}{estimate}: the next call would pass the ${cap:.2f} per-document cap "
+        f"Run stopped at ${usage.cost_usd:.2f}{note}: the next call would pass the ${cap:.2f} per-document cap "
         + limit_hint("SECTIONANY_MAX_USD_PER_DOC", more, flag="--max-usd", python=f"max_usd={more}")
     )
 
@@ -1285,8 +1291,8 @@ async def _structured_own(
 
     What is counted: the tokens it reports; for a count it does not report, the prompt as the cap check counted it and
     the answer by its bytes; for a call given up at its time limit or cancelled (it goes on in its thread and will be
-    billed) or one that returned no answer at all, the whole amount held. A call that raised is not counted, as a
-    provider's error is not. Whatever the function raises, but KeyboardInterrupt and SystemExit, is the cause of the
+    billed) or one that returned no answer at all, the whole amount held. A call that raised is counted as not
+    billed, as a provider's error is, but it is noted (`Usage.raised_calls`): the provider may have answered before. Whatever the function raises, but KeyboardInterrupt and SystemExit, is the cause of the
     final error, itself and not in a wrapper."""
     if images:
         raise ConfigError("model_call takes text only, no images")
@@ -1327,6 +1333,8 @@ async def _structured_own(
             except TimeoutError:  # the library's: the function's own errors are handed over, not raised here
                 entry.update(usage._add_own(count, limit, price, estimated=True))
                 raise _BadOutput(f"model_call gave no answer within {seconds:.1f} s") from None
+            if error is not None:
+                usage.raised_calls += 1
             if isinstance(error, Exception | KeyboardInterrupt | SystemExit):
                 raise error
             if error is not None:  # a CancelledError of its own is not a cancel of this run; GeneratorExit
