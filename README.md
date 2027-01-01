@@ -309,9 +309,10 @@ print(tree.cost_usd, tree.warnings)
 ```
 
 The per-document cap is checked before every call, and holds as far as the function keeps to `prompt.max_output_tokens`
-and returns the real token counts; without counts they are estimated from the length of the text, on the high side but
-without any hidden reasoning, and the result says so. Calls can run at the same time, in threads. The library has not
-been measured with other models through this option. The whole contract is in the docstring of `section`.
+and returns the real token counts. Without counts the cost is an estimate, usually far too high, and the result says so;
+a long document can then reach the cap early and step down to a cheaper mode. Calls run in threads, several at a time.
+The library has been measured with its built-in providers only, not with other models through this option. All the rules:
+[Your own model call](docs/MODEL-CALL.md).
 
 For many long documents of one type, `standard` can take optional collection tuning: a short
 guidance text on what that type's sections look like, which the library can write from a few sample

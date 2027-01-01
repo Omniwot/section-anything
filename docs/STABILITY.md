@@ -76,14 +76,14 @@ Stable outside `__all__` (1): `section_anything.mcp_server.main`, the entry poin
 command (it takes the command's arguments as a list, or reads them from the command line when given none, and
 returns its exit code). The `section-anything-mcp` package runs the server through it.
 
-May change (16):
+May change (17):
 
 - in `__all__`: `resolve_mode`, `DEFAULT_PRICES`, `extract_pdf`, `check_pdf`, `Extraction`, `find_references`,
   `Footnote`, `Usage` (the running tally and call-record sink, also importable as `section_anything.llm.Usage`);
 - outside it: `section_anything.evaluate.score_sections`, the saved extraction
   format (`section_anything.extract.Page`, `Line`, `OutlineItem`, `EXTRACTOR_VERSION`, `TEXT_COMPATIBLE_SINCE`),
-  `section_anything.mcp_server.build_server` and `section_anything.model_call.ModelPrompt` (what a `model_call` function
-  gets).
+  `section_anything.mcp_server.build_server`, and `section_anything.model_call.ModelPrompt` and `ModelCall` (the types of
+  what a `model_call` function gets and of the function itself).
 
 Private (11), although importable: `section_anything.lookup.number_path`; `section_anything.export.heading_text`
 (use `section_anything.heading_text`), `markdown_hashes` (use `section_anything.markdown_heading`), `section_bodies`, `heading_lines` and `reflow`; `section_anything.structure.furniture_of` and
@@ -97,8 +97,8 @@ parameters of the names above are covered below), and so is every name or parame
 Stable unless listed below:
 
 - `section` and `asection`: `page_workers`, `parallel_windows` and `separate_footnotes` may change (the last is
-  experimental), and so does `usage`, with `Usage`. `model_call` (your own function for the model calls) may change: what
-  the function gets, what it may return and how its tokens are estimated.
+  experimental), and so does `usage`, with `Usage`. `model_call` ([your own function](MODEL-CALL.md) for
+  the model calls) may change: what the function gets, what it may return and how its tokens are estimated.
 - A Docling document as the input, or as hints for a PDF (`docling=`, `--docling`), is stable. One part may change: a
   Docling document without pages (made from a Word, HTML, Markdown, AsciiDoc or plain-text file) as the input, with
   its `pages` of 0 and its page fields of None, as it was tested with Docling 2.158 only and in `free` mode only.
