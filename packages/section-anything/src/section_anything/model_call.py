@@ -1,0 +1,160 @@
+"""The user's own model call (`section(..., model_call=...)`): what the function is given, what it may return, and how
+its answer is read. `llm.structured` makes the calls, with the cost cap and the retries of every other model call.
+
+A model call is a plain function: it gets the prompt and returns the answer's text, or ``(text, input_tokens,
+output_tokens)``. The prompt is a `ModelPrompt`: a `str` that also carries its parts."""
+
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import functools
+import inspect
+import json
+import threading
+from collections.abc import Callable
+from typing import Any, TypeVar
+
+from pydantic import BaseModel, ValidationError
+
+__all__ = ["ModelCall", "ModelPrompt"]
+
+T = TypeVar("T", bound=BaseModel)
+
+
+class ModelPrompt(str):
+    """What a `model_call` function gets: the whole prompt as a `str`, and its parts as attributes.
+
+    - ``system``: the instructions, with the answer format written out;
+    - ``user``: the document text of this call (the prompt itself is ``system``, a blank line, ``user``);
+    - ``schema``: the JSON schema the answer must fit, as a dict, for a provider that takes one (it is the plain schema:
+      a provider's strict mode can ask for changes to it);
+    - ``max_output_tokens``: the most output tokens the cost cap allows this call. Pass it on to the model."""
+
+    system: str
+    user: str
+    schema: dict[str, Any]
+    max_output_tokens: int
+
+    def __new__(cls, system: str, user: str, schema: dict[str, Any], max_output_tokens: int) -> ModelPrompt:
+        self = super().__new__(cls, f"{system}\n\n{user}")
+        self.system, self.user, self.schema, self.max_output_tokens = system, user, schema, max_output_tokens
+        return self
+
+    def __getnewargs__(self) -> tuple[Any, ...]:  # type: ignore[override]  # copies and pickles keep the parts
+        return self.system, self.user, self.schema, self.max_output_tokens
+
+
+ModelCall = Callable[[ModelPrompt], "str | tuple[str, int | None, int | None]"]
+
+
+class WrongReturn(Exception):
+    """The function returned something that is not an answer. The message never quotes it."""
+
+
+class BadAnswer(Exception):
+    """An answer that cannot be used. The message never quotes it. `cut`: its JSON stops before its end."""
+
+    def __init__(self, message: str, *, cut: bool = False) -> None:
+        super().__init__(message)
+        self.cut = cut
+
+
+def is_async(call: Any) -> bool:
+    return inspect.iscoroutinefunction(call) or inspect.iscoroutinefunction(type(call).__call__)
+
+
+@functools.lru_cache(maxsize=64)
+def format_note(schema: type[BaseModel]) -> str:
+    """The end of the instructions: the answer format in words, as a plain function has no other way to pass it on."""
+    return ("\n\nANSWER FORMAT: answer with one JSON object that fits this JSON schema, and with nothing else (no text "
+            f"before or after it, no code fence):\n{json.dumps(schema.model_json_schema(), ensure_ascii=False)}")
+
+
+async def in_thread(call: ModelCall, prompt: ModelPrompt) -> tuple[Any, BaseException | None]:
+    """Run `call(prompt)` on a thread of its own and wait for it: (what it returned, None), or (None, what it raised).
+
+    The exception is handed over as a value because a future refuses a StopIteration. A daemon thread and not a pool:
+    a call given up at its time limit goes on in its thread, and must not hold up the end of the run or of the program."""
+    loop = asyncio.get_running_loop()
+    done: asyncio.Future[tuple[Any, BaseException | None]] = loop.create_future()
+    context = contextvars.copy_context()  # as asyncio.to_thread does
+
+    def settle(result: tuple[Any, BaseException | None]) -> None:
+        if not done.done():  # given up meanwhile
+            done.set_result(result)
+
+    def work() -> None:
+        result: tuple[Any, BaseException | None]
+        try:
+            result = context.run(call, prompt), None
+        except BaseException as exc:  # noqa: BLE001 - raised again by the caller
+            result = None, exc
+        try:
+            loop.call_soon_threadsafe(settle, result)
+        except RuntimeError:  # given up, and the run has ended since
+            pass
+
+    threading.Thread(target=work, name="section-anything-model-call", daemon=True).start()
+    return await done
+
+
+def read_return(answer: Any) -> tuple[str, int | None, int | None]:
+    """The text and the token counts (None: not given) of what the function returned, or `WrongReturn`."""
+    text, counts = answer, (None, None)
+    if isinstance(answer, tuple) and len(answer) == 3:
+        text, counts = answer[0], answer[1:]
+    if isinstance(text, str) and all(n is None or type(n) is int and n >= 0 for n in counts):
+        return text, *counts
+    if inspect.iscoroutine(answer):
+        answer.close()  # no "never awaited" warning on top of the error
+    got = type(answer).__name__
+    if isinstance(answer, tuple):
+        got = f"a tuple ({', '.join(type(x).__name__ for x in answer[:4])}{', ...' if len(answer) > 4 else ''})"
+    raise WrongReturn(f"model_call returned {got}: it must return the answer's text as a str, or (text, input_tokens, "
+                      "output_tokens) with whole numbers or None as the counts")
+
+
+STARTS_MAX = 50  # broken "{" tried in one answer before giving up, so that a text full of them costs no time
+
+
+def parse_answer(text: str, schema: type[T]) -> T:
+    """The answer in `text`: the text itself as JSON, else the last JSON object in it that fits `schema` (so a code
+    fence, or words before and after the object, do no harm; the last, as a model that thinks aloud answers at the
+    end). Raises `BadAnswer`, which names the problem."""
+    text = text.strip()
+    if not text:
+        raise BadAnswer("the answer is empty")
+    try:
+        return schema.model_validate_json(text)
+    except ValidationError:
+        pass
+    found: T | None = None
+    misfit: ValidationError | None = None
+    cut = False
+    broken = 0
+    decoder = json.JSONDecoder()
+    at = text.find("{")
+    while at >= 0 and broken < STARTS_MAX:
+        try:
+            _obj, end = decoder.raw_decode(text, at)
+        except (ValueError, RecursionError) as exc:  # ValueError: also a number with too many digits
+            broken += 1
+            cut = cut or isinstance(exc, json.JSONDecodeError) and (
+                exc.pos >= len(text) or exc.msg.startswith("Unterminated string"))
+            at = text.find("{", at + 1)
+            continue
+        try:
+            found = schema.model_validate_json(text[at:end])
+        except ValidationError as exc:
+            misfit = misfit or exc
+        at = text.find("{", end)
+    if found is not None:
+        return found
+    if cut:
+        raise BadAnswer("its JSON stops before its end", cut=True)
+    if misfit is not None:
+        first = misfit.errors(include_url=False, include_context=False, include_input=False)[0]
+        where = ".".join(str(part) for part in first["loc"]) or "the whole object"
+        raise BadAnswer(f"its JSON does not fit the schema (at {where}: {first['type']})")
+    raise BadAnswer("there is no JSON object in it" if not broken else "its JSON cannot be read")

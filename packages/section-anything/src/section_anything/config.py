@@ -292,6 +292,9 @@ class Settings(BaseSettings):
     langfuse: bool = False  # trace calls with Langfuse (needs the `langfuse` extra)
 
     _key_from_openai_env: bool = PrivateAttr(default=False)
+    # The run's own model call (`section(model_call=...)`), set by `api._with_model_call` on a copy. Not a field: a
+    # function cannot come from an environment variable.
+    _model_call: Any = PrivateAttr(default=None)
 
     @classmethod
     def settings_customise_sources(
@@ -378,4 +381,6 @@ class Settings(BaseSettings):
         if "prices" in changes:
             changes["prices"] = {**data["prices"], **dict(changes["prices"])}  # type: ignore[arg-type]
         data.update(changes)
-        return type(self)(**data)
+        out = type(self)(**data)
+        out._model_call = self._model_call
+        return out

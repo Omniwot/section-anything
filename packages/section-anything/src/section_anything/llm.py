@@ -33,6 +33,9 @@
   so a count request is made only for a prompt that is then sent. Each count request is handed to the sink as a
   call record of its own (status `counted` or `count_failed`, cost 0). If the provider reports more prompt tokens
   than were counted, a warning is logged once and `Usage.undercounted` counts the call.
+- The user's own function (`section(model_call=...)`, `_structured_own`) takes the place of a provider: same cap check,
+  call records and retries. It runs on a thread of its own. Without token counts from it, the prompt is counted as the
+  cap check counted it and the answer at `COUNT_TOKENS_PER_BYTE` (`Usage.estimated_calls`).
 - Errors kept in logs and call records name the error type, HTTP status and error code, never
   prompt or response text (the prompt is the document). Prompt text is stored in call records
   only with `store_prompts`.
@@ -51,7 +54,7 @@ import logging
 import math
 import random
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
@@ -68,6 +71,7 @@ from section_anything.config import (
     Settings,
 )
 from section_anything.errors import ConfigError, CostCapExceeded, LlmCallFailed, limit_hint
+from section_anything.model_call import BadAnswer, ModelPrompt, WrongReturn, format_note, in_thread, parse_answer, read_return
 
 __all__ = ["BROWSER_PREFIX", "LOCAL_PREFIX", "CallSink", "CostCapExceeded", "LlmCallFailed", "Usage", "price_of",
            "structured"]
@@ -198,6 +202,8 @@ class Usage:
     # the margin), or None when the request failed, by `_count_key`. Asked at most once per prompt.
     counts: dict[str, int | None] = field(default_factory=dict)
     count_requests: int = 0  # requests sent to the token-count endpoint (kept out of `summary()`)
+    # Calls of the user's own function (`model_call`) whose tokens, and so whose cost, are an estimate.
+    estimated_calls: int = 0
     # Standard: one entry per window answer kept, in window order: the PREVIOUS SECTIONS its prompt carried and
     # where they came from (`llm_text`). For analysis only; kept out of `summary()` and of the call records.
     window_previous: list[dict] = field(default_factory=list)
@@ -251,6 +257,11 @@ class Usage:
         cost = None if price is None else price.cost(inp, out, read, write - write_1h, write_1h)
         return self._tally(inp, read, out, reasoning, cost)
 
+    def add_own(self, inp: int, out: int, price: Price | None, *, estimated: bool) -> dict:
+        """`add` for a call of the user's own function: `estimated` when a count is the library's, not the function's."""
+        self.estimated_calls += estimated
+        return self._tally(inp, 0, out, 0, None if price is None else price.cost(inp, out))
+
     def _tally(self, inp: int, cached: int, out: int, reasoning: int, cost: float | None) -> dict:
         if cost is None:
             self.priced = False
@@ -292,11 +303,16 @@ class Usage:
             **({"window_splits": self.window_splits} if self.window_splits else {}),
             **({"kept_strong": self.kept_strong} if self.kept_strong is not None else {}),
             **({"undercounted_calls": self.undercounted} if self.undercounted else {}),
+            **({"estimated_calls": self.estimated_calls} if self.estimated_calls else {}),
         }
 
 
 class _BadOutput(Exception):
     """A response we reject. The message is ours and never quotes the response."""
+
+
+class _WrongReturn(_BadOutput):
+    """The user's own function returned something that is not an answer: another try cannot help."""
 
 
 class StreamStalled(Exception):
@@ -508,7 +524,9 @@ def _retry_kind(exc: BaseException, sdk: Any) -> tuple[str, float | None, Any]:
     provider turned the request away before any work (not billed): wait, and it does not use up an attempt;
     ("wait", ...) transient: wait, then the next attempt; ("again", ...) the next attempt at once, as before
     (timeouts, stalls, refusals, unparsable or cut-off answers, anything not recognised). Also the server's
-    retry-after (seconds) and the response headers."""
+    retry-after (seconds) and the response headers. `sdk` None: the error is from the user's own function."""
+    if sdk is None:
+        return _own_retry_kind(exc)
     if isinstance(exc, StreamStalled):
         return "again", None, None
     timeout_error = getattr(sdk, "APITimeoutError", None)
@@ -520,8 +538,25 @@ def _retry_kind(exc: BaseException, sdk: Any) -> tuple[str, float | None, Any]:
     status_error = getattr(sdk, "APIStatusError", None)
     if status_error is None or not isinstance(exc, status_error):
         return "again", None, None
-    status = getattr(exc, "status_code", None)
-    headers = getattr(getattr(exc, "response", None), "headers", None)
+    return _status_kind(exc, getattr(exc, "status_code", None), getattr(getattr(exc, "response", None), "headers", None))
+
+
+def _own_retry_kind(exc: BaseException) -> tuple[str, float | None, Any]:
+    """`_retry_kind` for an error from the user's own function, which can use any client: an error that carries an HTTP
+    status (its own or its response's `status_code`, or a whole-number `code`, as urllib's) is treated as that status
+    is; a dropped connection waits; a wrong return type is final; anything else gets the next attempt at once."""
+    if isinstance(exc, _WrongReturn):
+        return "final", None, None
+    response = getattr(exc, "response", None)
+    for status in (getattr(exc, "status_code", None), getattr(response, "status_code", None), getattr(exc, "code", None)):
+        if isinstance(status, int) and 400 <= status < 600:
+            headers = getattr(response, "headers", None)
+            return _status_kind(exc, status, headers if isinstance(headers, Mapping) else None)
+    return ("wait" if isinstance(exc, ConnectionError) else "again"), None, None
+
+
+def _status_kind(exc: BaseException, status: Any, headers: Any) -> tuple[str, float | None, Any]:
+    """`_retry_kind` for an error that came with an HTTP status."""
     codes = {c for c in (getattr(exc, "error_code", None), getattr(exc, "code", None), getattr(exc, "type", None))
              if isinstance(c, str)}
     if status in _FINAL_STATUSES or codes & _FINAL_CODES:
@@ -755,15 +790,22 @@ def _format_bytes(schema: type[BaseModel], anthropic: bool) -> int:
     return len(json.dumps(sent, ensure_ascii=False).encode("utf-8"))
 
 
+def _text_tokens(text: str) -> int:
+    return math.ceil(len(text.encode("utf-8", "replace")) * COUNT_TOKENS_PER_BYTE)
+
+
 def prompt_tokens(model: str, prompt: str, schema: type[BaseModel] | None = None,
                   settings: Settings | None = None) -> int:
     """The prompt tokens the cost cap's check counts for a call: `COUNT_TOKENS_PER_BYTE` tokens (a little more
     than one) for every UTF-8 byte of `prompt` (the instructions, a blank line and the user text, as `structured`
     joins them), rounded up, plus the bytes of the answer format's JSON schema, plus `COUNT_ALLOWANCE_TOKENS`. It
     is meant as an upper limit on what a provider bills, whatever the text (other scripts, tables of numbers,
-    combining marks); ordinary text is billed at well under half of it. Images are not counted."""
+    combining marks); ordinary text is billed at well under half of it. Images are not counted. For the user's own
+    function, which gets the answer format in the prompt's text too, that text is counted as well."""
     s = settings or Settings()
     extra = _format_bytes(schema, _is_anthropic(model, s)) if schema is not None else 0
+    if schema is not None and s._model_call is not None:
+        extra += _text_tokens(format_note(schema))
     return math.ceil(len(prompt.encode("utf-8")) * COUNT_TOKENS_PER_BYTE) + extra + COUNT_ALLOWANCE_TOKENS
 
 
@@ -784,7 +826,8 @@ def held_tokens(model: str, prompt: str, schema: type[BaseModel] | None, usage: 
 def can_ask_count(model: str, settings: Settings | None = None) -> bool:
     """Whether `model` is a Claude model reached on Anthropic's own API, where the token-count endpoint exists."""
     s = settings or Settings()
-    return _is_anthropic(model, s) and s.base_url_for(model).rstrip("/") == ANTHROPIC_BASE_URL
+    return (s._model_call is None and _is_anthropic(model, s)
+            and s.base_url_for(model).rstrip("/") == ANTHROPIC_BASE_URL)
 
 
 def over_price_step(model: str, tokens: int, settings: Settings | None = None) -> bool:
@@ -964,6 +1007,10 @@ async def structured(
     price = s.price_for(model)
     if _over_cap(usage, cost_cap_usd, price):
         raise _cap_reached(usage, cost_cap_usd)
+    if s._model_call is not None:
+        return await _structured_own(model=model, system=system, user=user, schema=schema, usage=usage,
+                                     cost_cap_usd=cost_cap_usd, step=step, max_output_tokens=max_output_tokens,
+                                     attempts=attempts, images=images, settings=s, price=price)
     if _is_anthropic(model, s):
         return await _structured_anthropic(model=model, system=system, user=user, schema=schema, usage=usage,
                                            cost_cap_usd=cost_cap_usd, step=step, effort=effort,
@@ -1197,6 +1244,97 @@ async def _structured_anthropic(
     finally:
         await client.close()
     raise retries.failed(last)
+
+
+async def _structured_own(
+    *, model: str, system: str, user: str, schema: type[T], usage: Usage, cost_cap_usd: float, step: str,
+    max_output_tokens: int, attempts: int, images: list[str] | None, settings: Settings, price: Price | None,
+) -> T:
+    """`structured` for the user's own function (`Settings._model_call`; its contract is in `section`).
+
+    What is counted: the tokens it reports; for a count it does not report, the prompt as the cap check counted it and
+    the answer by its bytes; for a call given up at its time limit (it goes on in its thread and may be billed) or one
+    that returned no answer at all, the whole amount held. A call that raised is not counted, as a provider's error is
+    not. The final error has the function's own exception as its cause."""
+    if images:
+        raise ConfigError("model_call takes text only, no images")
+    count = prompt_tokens(model, f"{system}\n\n{user}", schema, settings)
+    counted = _counted(price, usage, count)
+    system += format_note(schema)
+    text = f"{system}\n\n{user}"
+    base = {
+        "step": step,
+        "model": model,
+        "reasoning_effort": None,
+        "prompt_sha256": hashlib.sha256(text.encode("utf-8", "replace")).hexdigest(),
+        "prompt_chars": len(text),
+        "images": 0,
+        "prompt_text": text if settings.store_prompts else None,
+    }
+    last: BaseException | None = None
+    retries = _Retries(attempts, settings.llm_timeout_seconds)
+    while True:
+        await _pause(retries, usage, cost_cap_usd, price, count, max_output_tokens)
+        if _over_cap(usage, cost_cap_usd, price):  # re-checked before every paid attempt
+            raise _cap_reached(usage, cost_cap_usd)
+        limit = _affordable_output(price, count, usage, cost_cap_usd, max_output_tokens)
+        hold = _worst_cost(price, count, usage, limit)
+        t0 = time.monotonic()
+        retries.made += 1
+        attempt = retries.made
+        entry = {**base, "attempt": attempt, "status": "error", "error": None, "response": None,
+                 "seq": usage.begin(step, hold)}
+        stats = _attempt_stats(entry, retries)
+        again = False
+        try:
+            seconds = retries.seconds()
+            try:
+                async with asyncio.timeout(seconds):
+                    answer, error = await in_thread(settings._model_call,
+                                                    ModelPrompt(system, user, schema.model_json_schema(), limit))
+            except TimeoutError:  # the library's: the function's own errors are handed over, not raised here
+                entry.update(usage.add_own(count, limit, price, estimated=True))
+                raise _BadOutput(f"model_call gave no answer within {seconds:.1f} s") from None
+            if isinstance(error, asyncio.CancelledError):  # its own, not a cancel of this run
+                raise _BadOutput("model_call raised CancelledError") from error
+            if error is not None:
+                raise error
+            try:
+                reply, inp, out = read_return(answer)
+            except WrongReturn as exc:
+                entry.update(usage.add_own(count, limit, price, estimated=True))
+                entry["status"] = "invalid"
+                raise _WrongReturn(str(exc)) from None
+            entry.update(usage.add_own(count if inp is None else inp, _text_tokens(reply) if out is None else out,
+                                       price, estimated=inp is None or out is None))
+            if inp is not None:
+                usage.compare(counted, inp)
+            try:
+                parsed = parse_answer(reply, schema)
+            except BadAnswer as exc:
+                entry["status"] = "invalid"
+                if exc.cut or (out is not None and out >= limit):  # worded so that Standard reads the window as halves
+                    raise _BadOutput(f"answer cut off at max_tokens={limit}, or at a lower limit that model_call "
+                                     "sets") from None
+                raise _BadOutput(f"unusable answer from model_call: {exc}") from None
+            entry["status"], entry["response"] = "ok", parsed.model_dump()
+            return parsed
+        except Exception as exc:  # noqa: BLE001 - retried, then surfaced
+            last = exc
+            entry["error"] = describe_error(exc)
+            logger.warning("sectioning model call attempt %s failed: %s", attempt, entry["error"])
+            again = retries.after(exc, None, stats)
+        except asyncio.CancelledError:  # stopped by the caller (for example a failed job's later calls)
+            entry["error"] = CANCELLED
+            raise
+        finally:
+            usage.end(hold)
+            entry["latency_ms"] = int((time.monotonic() - t0) * 1000)
+            await usage.record(entry)
+            usage.attempt_stats.append(stats)
+        if not again:
+            break
+    raise retries.failed(last) from last
 
 
 async def _structured_browser(

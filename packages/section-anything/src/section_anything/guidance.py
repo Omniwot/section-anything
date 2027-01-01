@@ -39,7 +39,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
-from section_anything.api import _public_usage, _require_price, _settings_for
+from section_anything.api import ModelCall, _public_usage, _require_price, _settings_for, _with_model_call
 from section_anything.config import ANTHROPIC_BASE_URL, BROWSER_PREFIX, LOCAL_PREFIX, OPENAI_BASE_URL, Price, Settings
 from section_anything.errors import ConfigError, CostCapExceeded, limit_hint
 from section_anything.extract import Extraction
@@ -397,8 +397,9 @@ def _retrieve(task: asyncio.Task) -> None:
 
 
 def _custom_endpoint(model: str, s: Settings) -> bool:
-    """Whether `model` is reached through a `base_url` other than OpenAI's or Anthropic's own API."""
-    return s.base_url_for(model).rstrip("/") not in (OPENAI_BASE_URL, ANTHROPIC_BASE_URL)
+    """Whether `model` is reached through a `base_url` other than OpenAI's or Anthropic's own API
+    (never for the user's own function, `model_call`, which no `base_url` applies to)."""
+    return s._model_call is None and s.base_url_for(model).rstrip("/") not in (OPENAI_BASE_URL, ANTHROPIC_BASE_URL)
 
 
 def _writer_pool(model: str, s: Settings, usage: Usage, cap: float, prompts: list[str], wanted: int | None) -> int:
@@ -515,6 +516,7 @@ async def awrite_guidance(
     progress: Progress | None = None,
     parallel_reads: bool = False,
     usage: Usage | None = None,
+    model_call: ModelCall | None = None,
     _usage: Usage | None = None,
     _writers: int | None = None,
 ) -> str:
@@ -525,6 +527,8 @@ async def awrite_guidance(
     _usage = _public_usage(usage, _usage)
     s = _settings_for(settings, api_key=api_key, base_url=base_url, provider=provider, max_usd_per_doc=max_usd,
                       prices=prices, max_pages=max_pages, max_mb=max_mb, max_chars=max_chars)
+    if model_call is not None:
+        s = _with_model_call(s, model_call, "standard", model, api_key=api_key, base_url=base_url, provider=provider)
     model = (model or s.standard_model).strip()
     if not model:
         raise ConfigError("write_guidance needs a model: model= or SECTIONANY_STANDARD_MODEL")
@@ -555,7 +559,9 @@ def write_guidance(samples: Sequence[PdfInput], **opts: Any) -> str:
     the cap for the whole job (default the per-document cap, `SECTIONANY_MAX_USD_PER_DOC`, $0.50). The
     job is estimated before any model call and refused with `CostCapExceeded` when the estimate is
     over the cap; every call is checked against the cap again. `progress` is callback(fraction,
-    message). `usage` (a `Usage`) is the tally the job counts into, as for `section`.
+    message). `usage` (a `Usage`) is the tally the job counts into, as for `section`. `model_call` (may change): your
+    own function in place of a built-in provider, with `model=` and a price, as for `section`; up to four calls of it
+    can run at once.
 
     The model calls that write from different parts of the samples run at the same time (at most four)
     when the cap could pay for all of them at once; their results are merged in sample order. Local
