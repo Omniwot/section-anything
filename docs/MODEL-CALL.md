@@ -54,6 +54,9 @@ For type hints, `section_anything.model_call` has `ModelPrompt` (the argument) a
   is taken as not known.
 - The text must hold one JSON object that fits the schema. A code fence or words around it do no harm. Two different
   objects that both fit are refused, so strip a model's drafts or examples in your function.
+- A text that ends inside an unfinished JSON object counts as cut off, also when a whole object that fits stands before it,
+  and also when the unfinished object is only a stray open brace at the very end. An answer with a great many stray
+  braces around it (about 50 or more) is refused.
 - An answer that cannot be used is asked for once more; then the call fails with an error that names the problem and never
   quotes the text. In `standard`, a long part of the document whose answer was cut off is then read as two halves.
 - A return value of another type is an error and is not tried again.
