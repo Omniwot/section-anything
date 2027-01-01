@@ -311,10 +311,8 @@ def _scheme_previous(found: list[RawSection], limit: int = 8) -> list[RawSection
 def _custom_endpoint(ctx: Context) -> bool:
     """Whether the run's model is reached through a `base_url` other than OpenAI's or Anthropic's own API (a gateway
     or a self-hosted server, which often answers one request at a time: windows sent together would queue there and
-    use up their own deadlines). As the sample-tuning and batch checks decide it. Never for the user's own function
-    (`model_call`), which no `base_url` applies to."""
-    s = ctx.settings or Settings()
-    return s._model_call is None and s.base_url_for(ctx.model).rstrip("/") not in (OPENAI_BASE_URL, ANTHROPIC_BASE_URL)
+    use up their own deadlines). As the sample-tuning and batch checks decide it."""
+    return (ctx.settings or Settings()).base_url_for(ctx.model).rstrip("/") not in (OPENAI_BASE_URL, ANTHROPIC_BASE_URL)
 
 
 async def _real_size(ctx: Context, system: str, user: str, effort: str | None, waiting: bool, step: str) -> None:

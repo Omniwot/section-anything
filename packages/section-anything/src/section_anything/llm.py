@@ -54,7 +54,7 @@ import logging
 import math
 import random
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
@@ -166,7 +166,7 @@ class Usage:
     Public use: ``usage = Usage(sink=record)``, then ``section(pdf, "quick", usage=usage)`` (or `write_guidance`).
     `sink` is an async callable, ``await sink(record)``, given one dict per model call; an error in it is logged and
     never fails the run. Afterwards `calls`, `input_tokens`, `output_tokens`, `cost_usd` (also when the run
-    failed), `attempt_stats`, `undercounted` and `count_requests` hold what happened; `summary()` is what
+    failed), `attempt_stats`, `undercounted`, `count_requests` and `estimated_calls` hold what happened; `summary()` is what
     `tree.usage` shows. This class and the record's keys may change in a minor release (see the Stability page).
     Pass a new `Usage` for each document: the cost cap counts what it already holds."""
 
@@ -257,7 +257,7 @@ class Usage:
         cost = None if price is None else price.cost(inp, out, read, write - write_1h, write_1h)
         return self._tally(inp, read, out, reasoning, cost)
 
-    def add_own(self, inp: int, out: int, price: Price | None, *, estimated: bool) -> dict:
+    def _add_own(self, inp: int, out: int, price: Price | None, *, estimated: bool) -> dict:
         """`add` for a call of the user's own function: `estimated` when a count is the library's, not the function's."""
         self.estimated_calls += estimated
         return self._tally(inp, 0, out, 0, None if price is None else price.cost(inp, out))
@@ -355,6 +355,14 @@ def _anthropic_sdk():
     return anthropic
 
 
+def _built_in_only(settings: Settings) -> None:
+    """First line of every route to a built-in provider: a run with the user's own function (`model_call`) never takes one.
+    `structured` sends such a run to `_structured_own` before any of them, so this raises only if the library is wrong."""
+    if settings._model_call is not None:
+        raise RuntimeError("a run with model_call tried to use a built-in provider; nothing was sent. This is a fault in "
+                           "section_anything, not in your code: please report it")
+
+
 def _is_anthropic(model: str, settings: Settings) -> bool:
     return not model.startswith((LOCAL_PREFIX, BROWSER_PREFIX)) and settings.provider_for(model) == "anthropic"
 
@@ -365,6 +373,7 @@ CONNECT_SECONDS = 10.0  # opening a connection (TCP and TLS); the SDKs' own defa
 
 def _anthropic_client(model: str, settings: Settings):
     global _langfuse_warned
+    _built_in_only(settings)
     try:
         from anthropic import AsyncAnthropic
     except ImportError:
@@ -389,6 +398,7 @@ def _timeout(sdk: Any, seconds: float) -> Any:
 
 
 def _client(model: str, settings: Settings):
+    _built_in_only(settings)
     if model.startswith(LOCAL_PREFIX):
         # Local models through Ollama's OpenAI-compatible endpoint: free, slower.
         from openai import AsyncOpenAI
@@ -543,16 +553,32 @@ def _retry_kind(exc: BaseException, sdk: Any) -> tuple[str, float | None, Any]:
 
 def _own_retry_kind(exc: BaseException) -> tuple[str, float | None, Any]:
     """`_retry_kind` for an error from the user's own function, which can use any client: an error that carries an HTTP
-    status (its own or its response's `status_code`, or a whole-number `code`, as urllib's) is treated as that status
-    is; a dropped connection waits; a wrong return type is final; anything else gets the next attempt at once."""
+    status (its `status_code`, its response's `status_code`, its `status` or its `code`, in this order, when that is a
+    whole number from 400 to 599) is treated as that status is; a dropped connection waits; a wrong return type is
+    final; anything else gets the next attempt at once. So does an error that cannot be read (a property that raises, a
+    header of an odd type): reading the user's error must never hide it behind one of the library's."""
     if isinstance(exc, _WrongReturn):
         return "final", None, None
-    response = getattr(exc, "response", None)
-    for status in (getattr(exc, "status_code", None), getattr(response, "status_code", None), getattr(exc, "code", None)):
-        if isinstance(status, int) and 400 <= status < 600:
-            headers = getattr(response, "headers", None)
-            return _status_kind(exc, status, headers if isinstance(headers, Mapping) else None)
+    try:
+        response = getattr(exc, "response", None)
+        for holder, name in ((exc, "status_code"), (response, "status_code"), (exc, "status"), (exc, "code")):
+            status = getattr(holder, name, None)
+            if isinstance(status, int) and 400 <= status < 600:
+                return _status_kind(exc, status, _own_headers(exc, response))
+    except Exception:  # noqa: BLE001 - see above
+        return "again", None, None
     return ("wait" if isinstance(exc, ConnectionError) else "again"), None, None
+
+
+def _own_headers(*holders: Any) -> dict[str, Any] | None:
+    """The HTTP headers an error of the user's own function carries, on itself (as urllib's) or on its response (which
+    wins), with their names in lower case."""
+    out: dict[str, Any] = {}
+    for holder in holders:
+        headers = getattr(holder, "headers", None)
+        if hasattr(headers, "items"):
+            out.update((str(name).lower(), value) for name, value in headers.items())
+    return out or None
 
 
 def _status_kind(exc: BaseException, status: Any, headers: Any) -> tuple[str, float | None, Any]:
@@ -639,11 +665,12 @@ class _Retries:
         self.wait = wait
         return True
 
-    def failed(self, last: BaseException | None) -> LlmCallFailed:
+    def failed(self, last: BaseException | None, text: str | None = None) -> LlmCallFailed:
+        """The call's final error. `text`: what to say of `last` in place of `describe_error` (the user's own function)."""
         n = self.made
         why = f" ({self.reason})" if self.reason else ""
         return LlmCallFailed(f"model call failed after {n} attempt{'' if n == 1 else 's'}: "
-                             f"{describe_error(last) if last else 'unknown'}{why}")
+                             f"{text or (describe_error(last) if last else 'unknown')}{why}")
 
 
 def _attempt_stats(entry: dict, retries: _Retries) -> dict:
@@ -765,8 +792,9 @@ def _over_cap(usage: Usage, cap: float, price: Price | None) -> bool:
 
 def _cap_reached(usage: Usage, cap: float) -> CostCapExceeded:
     more = f"{max(cap * 2, 0.5):.2f}"
+    estimate = " (an estimate: model_call did not give every call's token counts)" if usage.estimated_calls else ""
     return CostCapExceeded(
-        f"Run stopped at ${usage.cost_usd:.2f}: the next call would pass the ${cap:.2f} per-document cap "
+        f"Run stopped at ${usage.cost_usd:.2f}{estimate}: the next call would pass the ${cap:.2f} per-document cap "
         + limit_hint("SECTIONANY_MAX_USD_PER_DOC", more, flag="--max-usd", python=f"max_usd={more}")
     )
 
@@ -890,6 +918,7 @@ async def ask_count(model: str, system: str, user: str, schema: type[BaseModel],
     key = _count_key(model, prompt, schema)
     if key in usage.counts or not can_ask_count(model, s):
         return held_tokens(model, prompt, schema, usage, s)
+    _built_in_only(s)
     usage.counts[key] = None  # asked: whatever happens next, not again
     own = client is None
     claude_effort = _claude_effort(effort)
@@ -1253,9 +1282,10 @@ async def _structured_own(
     """`structured` for the user's own function (`Settings._model_call`; its contract is in `section`).
 
     What is counted: the tokens it reports; for a count it does not report, the prompt as the cap check counted it and
-    the answer by its bytes; for a call given up at its time limit (it goes on in its thread and may be billed) or one
-    that returned no answer at all, the whole amount held. A call that raised is not counted, as a provider's error is
-    not. The final error has the function's own exception as its cause."""
+    the answer by its bytes; for a call given up at its time limit or cancelled (it goes on in its thread and will be
+    billed) or one that returned no answer at all, the whole amount held. A call that raised is not counted, as a
+    provider's error is not. Whatever the function raises, but KeyboardInterrupt and SystemExit, is the cause of the
+    final error, itself and not in a wrapper."""
     if images:
         raise ConfigError("model_call takes text only, no images")
     count = prompt_tokens(model, f"{system}\n\n{user}", schema, settings)
@@ -1271,7 +1301,6 @@ async def _structured_own(
         "images": 0,
         "prompt_text": text if settings.store_prompts else None,
     }
-    last: BaseException | None = None
     retries = _Retries(attempts, settings.llm_timeout_seconds)
     while True:
         await _pause(retries, usage, cost_cap_usd, price, count, max_output_tokens)
@@ -1286,6 +1315,7 @@ async def _structured_own(
                  "seq": usage.begin(step, hold)}
         stats = _attempt_stats(entry, retries)
         again = False
+        error: BaseException | None = None  # what the function raised
         try:
             seconds = retries.seconds()
             try:
@@ -1293,20 +1323,20 @@ async def _structured_own(
                     answer, error = await in_thread(settings._model_call,
                                                     ModelPrompt(system, user, schema.model_json_schema(), limit))
             except TimeoutError:  # the library's: the function's own errors are handed over, not raised here
-                entry.update(usage.add_own(count, limit, price, estimated=True))
+                entry.update(usage._add_own(count, limit, price, estimated=True))
                 raise _BadOutput(f"model_call gave no answer within {seconds:.1f} s") from None
-            if isinstance(error, asyncio.CancelledError):  # its own, not a cancel of this run
-                raise _BadOutput("model_call raised CancelledError") from error
-            if error is not None:
+            if isinstance(error, Exception | KeyboardInterrupt | SystemExit):
                 raise error
+            if error is not None:  # a CancelledError of its own is not a cancel of this run; GeneratorExit
+                raise _BadOutput(f"model_call raised {type(error).__name__}")
             try:
                 reply, inp, out = read_return(answer)
             except WrongReturn as exc:
-                entry.update(usage.add_own(count, limit, price, estimated=True))
+                entry.update(usage._add_own(count, limit, price, estimated=True))
                 entry["status"] = "invalid"
                 raise _WrongReturn(str(exc)) from None
-            entry.update(usage.add_own(count if inp is None else inp, _text_tokens(reply) if out is None else out,
-                                       price, estimated=inp is None or out is None))
+            entry.update(usage._add_own(count if inp is None else inp, _text_tokens(reply) if out is None else out,
+                                        price, estimated=inp is None or out is None))
             if inp is not None:
                 usage.compare(counted, inp)
             try:
@@ -1320,11 +1350,17 @@ async def _structured_own(
             entry["status"], entry["response"] = "ok", parsed.model_dump()
             return parsed
         except Exception as exc:  # noqa: BLE001 - retried, then surfaced
-            last = exc
-            entry["error"] = describe_error(exc)
+            cause = exc if error is None else error
+            try:
+                entry["error"] = describe_error(exc)
+            except Exception:  # noqa: BLE001 - a property of the function's error raises
+                entry["error"] = type(exc).__name__
             logger.warning("sectioning model call attempt %s failed: %s", attempt, entry["error"])
             again = retries.after(exc, None, stats)
-        except asyncio.CancelledError:  # stopped by the caller (for example a failed job's later calls)
+        except asyncio.CancelledError:
+            # Stopped by the caller. Nothing above waits but for the function's answer, so its thread has been started, and
+            # a thread cannot be stopped: the call goes on and will be billed. (Before its start, nothing is counted.)
+            entry.update(usage._add_own(count, limit, price, estimated=True))
             entry["error"] = CANCELLED
             raise
         finally:
@@ -1334,7 +1370,7 @@ async def _structured_own(
             usage.attempt_stats.append(stats)
         if not again:
             break
-    raise retries.failed(last) from last
+    raise retries.failed(cause, entry["error"]) from cause
 
 
 async def _structured_browser(
@@ -1342,6 +1378,7 @@ async def _structured_browser(
     attempts: int, settings: Settings,
 ) -> T:
     """A model reached through a BrowserBridge (see bridge.py). Free; validated like any output."""
+    _built_in_only(settings)
     if usage.bridge is None:
         raise ConfigError("browser model used without a browser bridge")
     payload = {"model": model.removeprefix(BROWSER_PREFIX), "system": system, "user": user,

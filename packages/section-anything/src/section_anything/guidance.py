@@ -39,7 +39,15 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
-from section_anything.api import ModelCall, _public_usage, _require_price, _settings_for, _with_model_call
+from section_anything.api import (
+    ModelCall,
+    _cost_estimated,
+    _logged,
+    _public_usage,
+    _require_price,
+    _settings_for,
+    _with_model_call,
+)
 from section_anything.config import ANTHROPIC_BASE_URL, BROWSER_PREFIX, LOCAL_PREFIX, OPENAI_BASE_URL, Price, Settings
 from section_anything.errors import ConfigError, CostCapExceeded, limit_hint
 from section_anything.extract import Extraction
@@ -397,9 +405,8 @@ def _retrieve(task: asyncio.Task) -> None:
 
 
 def _custom_endpoint(model: str, s: Settings) -> bool:
-    """Whether `model` is reached through a `base_url` other than OpenAI's or Anthropic's own API
-    (never for the user's own function, `model_call`, which no `base_url` applies to)."""
-    return s._model_call is None and s.base_url_for(model).rstrip("/") not in (OPENAI_BASE_URL, ANTHROPIC_BASE_URL)
+    """Whether `model` is reached through a `base_url` other than OpenAI's or Anthropic's own API."""
+    return s.base_url_for(model).rstrip("/") not in (OPENAI_BASE_URL, ANTHROPIC_BASE_URL)
 
 
 def _writer_pool(model: str, s: Settings, usage: Usage, cap: float, prompts: list[str], wanted: int | None) -> int:
@@ -533,8 +540,11 @@ async def awrite_guidance(
     if not model:
         raise ConfigError("write_guidance needs a model: model= or SECTIONANY_STANDARD_MODEL")
     _require_price("standard", model, s)  # before any PDF is read: a refused run costs nothing
-    return await _write(samples, model, s, progress or (lambda _f, _m: None), _usage if _usage is not None else Usage(),
-                        parallel_reads=parallel_reads, writers=_writers)
+    _usage = _usage if _usage is not None else Usage()
+    sheet = await _write(samples, model, s, progress or (lambda _f, _m: None), _usage, parallel_reads=parallel_reads,
+                         writers=_writers)
+    _logged(_cost_estimated(_usage))  # the result is only text: the log is the one place for it
+    return sheet
 
 
 def write_guidance(samples: Sequence[PdfInput], **opts: Any) -> str:
@@ -561,7 +571,8 @@ def write_guidance(samples: Sequence[PdfInput], **opts: Any) -> str:
     over the cap; every call is checked against the cap again. `progress` is callback(fraction,
     message). `usage` (a `Usage`) is the tally the job counts into, as for `section`. `model_call` (may change): your
     own function in place of a built-in provider, with `model=` and a price, as for `section`; up to four calls of it
-    can run at once.
+    can run at once. When it gives no token counts, a warning is logged at the end that says the cost is an estimate
+    (`usage.estimated_calls` counts such calls). The rules for the function: docs/MODEL-CALL.md in the repository.
 
     The model calls that write from different parts of the samples run at the same time (at most four)
     when the cap could pay for all of them at once; their results are merged in sample order. Local

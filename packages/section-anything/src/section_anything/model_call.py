@@ -1,7 +1,7 @@
 """The user's own model call (`section(..., model_call=...)`): what the function is given, what it may return, and how
 its answer is read. `llm.structured` makes the calls, with the cost cap and the retries of every other model call.
 
-A model call is a plain function: it gets the prompt and returns the answer's text, or ``(text, input_tokens,
+The rules in full, for users: docs/MODEL-CALL.md in the repository. A model call is a plain function: it gets the prompt and returns the answer's text, or ``(text, input_tokens,
 output_tokens)``. The prompt is a `ModelPrompt`: a `str` that also carries its parts."""
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import contextvars
 import functools
 import inspect
 import json
+import operator
 import threading
 from collections.abc import Callable
 from typing import Any, TypeVar
@@ -99,13 +100,27 @@ async def in_thread(call: ModelCall, prompt: ModelPrompt) -> tuple[Any, BaseExce
     return await done
 
 
+def _count(n: Any) -> int | None:
+    """A token count as an int: any whole-number type, as some clients have their own; not a bool, a float or below 0."""
+    if n is None:
+        return None
+    if isinstance(n, bool) or (n := operator.index(n)) < 0:
+        raise ValueError
+    return n
+
+
 def read_return(answer: Any) -> tuple[str, int | None, int | None]:
-    """The text and the token counts (None: not given) of what the function returned, or `WrongReturn`."""
+    """The text and the token counts (None: not given) of what the function returned, or `WrongReturn`. A count of 0 for
+    text that is not empty (the prompt never is) is a client's way to say that it does not know: not given."""
     text, counts = answer, (None, None)
     if isinstance(answer, tuple) and len(answer) == 3:
         text, counts = answer[0], answer[1:]
-    if isinstance(text, str) and all(n is None or type(n) is int and n >= 0 for n in counts):
-        return text, *counts
+    if isinstance(text, str):
+        try:
+            inp, out = (_count(n) for n in counts)
+            return text, inp or None, None if out == 0 and text else out
+        except Exception:  # noqa: BLE001, S110 - not a count: the error below says what is
+            pass
     if inspect.iscoroutine(answer):
         answer.close()  # no "never awaited" warning on top of the error
     got = type(answer).__name__
@@ -119,9 +134,10 @@ STARTS_MAX = 50  # broken "{" tried in one answer before giving up, so that a te
 
 
 def parse_answer(text: str, schema: type[T]) -> T:
-    """The answer in `text`: the text itself as JSON, else the last JSON object in it that fits `schema` (so a code
-    fence, or words before and after the object, do no harm; the last, as a model that thinks aloud answers at the
-    end). Raises `BadAnswer`, which names the problem."""
+    """The answer in `text`: the text itself as JSON, else the one JSON object in it that fits `schema`, so a code fence, or
+    words before and after the object, do no harm. Two different objects that both fit are refused: a draft or an
+    example beside the answer cannot be told from it (an empty list fits every answer format). The same answer twice
+    is one answer. Raises `BadAnswer`, which names the problem."""
     text = text.strip()
     if not text:
         raise BadAnswer("the answer is empty")
@@ -145,9 +161,13 @@ def parse_answer(text: str, schema: type[T]) -> T:
             at = text.find("{", at + 1)
             continue
         try:
-            found = schema.model_validate_json(text[at:end])
+            fits = schema.model_validate_json(text[at:end])
         except ValidationError as exc:
             misfit = misfit or exc
+        else:
+            if found is not None and fits != found:
+                raise BadAnswer("more than one JSON object in it fits the schema, and they differ")
+            found = fits
         at = text.find("{", end)
     if found is not None:
         return found
