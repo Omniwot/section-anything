@@ -57,7 +57,8 @@ For type hints, `section_anything.model_call` has `ModelPrompt` (the argument) a
   fits or not, and so is an opening brace in the words around the answer: what stands there could be the real answer, in
   JSON that cannot be read. Strip a model's thinking, drafts and examples in your function. The same object twice counts as one.
 - A text in which a JSON object is opened and never closed counts as cut off, wherever it was opened: before the answer,
-  after it, or as a stray open brace at the very end.
+  after it, or as a stray open brace at the very end. So does a text with anything around the object, a code fence included,
+  when your function's output count shows that the whole output limit was used: it may have stopped before the real answer.
 - An answer that cannot be used is asked for once more; then the call fails with an error that names the problem and never
   quotes the text. In `standard`, a long part of the document whose answer was cut off is then read as two halves.
 - A return value of another type is an error and is not tried again.
@@ -89,6 +90,8 @@ Return the counts when your client has them. Without them:
 - **The estimate can also be too low.** It does not see reasoning that the model does not show, text that your function
   adds to the prompt, tries that your client makes on its own (turn them off), or anything the model wrote that the
   function does not return.
+- **A cut-off can go unseen.** A reply that stopped at the output limit after a draft, before the real answer began, cannot be
+  told from a finished one, and the draft is taken.
 - **The result says so.** `tree.usage["estimated_calls"]` counts these calls, and `tree.warnings` has a line. The message of a
   run that stopped at the cap says that its figure is an estimate. `write_guidance` returns only text, so it logs the line.
 
