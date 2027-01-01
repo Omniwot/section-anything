@@ -76,13 +76,14 @@ Stable outside `__all__` (1): `section_anything.mcp_server.main`, the entry poin
 command (it takes the command's arguments as a list, or reads them from the command line when given none, and
 returns its exit code). The `section-anything-mcp` package runs the server through it.
 
-May change (15):
+May change (16):
 
 - in `__all__`: `resolve_mode`, `DEFAULT_PRICES`, `extract_pdf`, `check_pdf`, `Extraction`, `find_references`,
   `Footnote`, `Usage` (the running tally and call-record sink, also importable as `section_anything.llm.Usage`);
 - outside it: `section_anything.evaluate.score_sections`, the saved extraction
-  format (`section_anything.extract.Page`, `Line`, `OutlineItem`, `EXTRACTOR_VERSION`, `TEXT_COMPATIBLE_SINCE`) and
-  `section_anything.mcp_server.build_server`.
+  format (`section_anything.extract.Page`, `Line`, `OutlineItem`, `EXTRACTOR_VERSION`, `TEXT_COMPATIBLE_SINCE`),
+  `section_anything.mcp_server.build_server` and `section_anything.model_call.ModelPrompt` (what a `model_call` function
+  gets).
 
 Private (11), although importable: `section_anything.lookup.number_path`; `section_anything.export.heading_text`
 (use `section_anything.heading_text`), `markdown_hashes` (use `section_anything.markdown_heading`), `section_bodies`, `heading_lines` and `reflow`; `section_anything.structure.furniture_of` and
@@ -96,17 +97,18 @@ parameters of the names above are covered below), and so is every name or parame
 Stable unless listed below:
 
 - `section` and `asection`: `page_workers`, `parallel_windows` and `separate_footnotes` may change (the last is
-  experimental), and so does `usage`, with `Usage`.
+  experimental), and so does `usage`, with `Usage`. `model_call` (your own function for the model calls) may change: what
+  the function gets, what it may return and how its tokens are estimated.
 - A Docling document as the input, or as hints for a PDF (`docling=`, `--docling`), is stable. One part may change: a
   Docling document without pages (made from a Word, HTML, Markdown, AsciiDoc or plain-text file) as the input, with
   its `pages` of 0 and its page fields of None, as it was tested with Docling 2.158 only and in `free` mode only.
-- `section_many` and `asection_many`: `workers` and `extract_workers` may change.
+- `section_many` and `asection_many`: `workers`, `extract_workers` and `model_call` may change.
 - `SectionTree`: the fields `usage`, `extraction`, `separate_footnotes`, `page_labels` and `page_labels_from` may
   change; `resolved` is private. Building a tree by hand (the dataclass constructor) may change, and so may building a
   `Chunk` or a `DocumentResult` by hand. `references(review=...)`, `to_unstructured_elements()` and
   `to_docling_document()` may change (the exports follow other projects' formats).
 - `chunk_sections`: `footnotes` may change.
-- `write_guidance` and `awrite_guidance`: `parallel_reads` and `usage` may change.
+- `write_guidance` and `awrite_guidance`: `parallel_reads`, `usage` and `model_call` may change.
 - `extract_pdf`: `stop` is private.
 - `Settings`: a field is stable, or may change, as its environment variable below does; so `bookmark_levels` and
   `title_on_tie` may change. The methods (`provider_for`, `base_url_for`, `api_key_for`, `price_for`, `all_prices`,

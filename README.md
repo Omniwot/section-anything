@@ -292,6 +292,27 @@ A refusal says how to raise the limit it hit and names the ones checked after it
 thousand pages usually needs all four raised. All settings:
 [Configuration](packages/section-anything/README.md#configuration).
 
+**Your own model call** (new, may change). In `quick`, `standard` and `auto`, `model_call=` takes a plain Python function in
+place of a built-in provider: any provider, gateway or local server, or recorded answers. It gets the prompt and returns
+the answer's text. `model=` and a price are needed, so that the cost cap can be worked out:
+
+```python
+from section_anything import section
+
+def ask(prompt):  # a str; prompt.system, prompt.user, prompt.schema and prompt.max_output_tokens are there too
+    reply = my_client.generate(prompt, max_tokens=prompt.max_output_tokens)  # your own client
+    return reply.text, reply.input_tokens, reply.output_tokens  # or only the text
+
+tree = section("paper.pdf", "quick", model_call=ask, model="my-model",
+               prices={"my-model": {"input": 0.10, "output": 0.50}})  # USD per 1M tokens
+print(tree.cost_usd, tree.warnings)
+```
+
+The per-document cap is checked before every call, and holds as far as the function keeps to `prompt.max_output_tokens`
+and returns the real token counts; without counts they are estimated from the length of the text, on the high side but
+without any hidden reasoning, and the result says so. Calls can run at the same time, in threads. The library has not
+been measured with other models through this option. The whole contract is in the docstring of `section`.
+
 For many long documents of one type, `standard` can take optional collection tuning: a short
 guidance text on what that type's sections look like, which the library can write from a few sample
 PDFs (`write_guidance`, or `section-anything guidance samples/*.pdf -o sheet.md`) and which is

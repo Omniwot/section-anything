@@ -3,6 +3,26 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Added
+
+- **Your own model call (`model_call=`)**, on `section`, `asection`, `section_many`, `asection_many`, `write_guidance` and
+  `awrite_guidance`. A plain Python function takes the place of the built-in providers in `quick`, `standard` and `auto`:
+  it gets the prompt (a `str` that also has `system`, `user`, `schema` and `max_output_tokens`) and returns the answer's
+  text, or `(text, input_tokens, output_tokens)`. It may change in a minor release ([Stability](docs/STABILITY.md)).
+  - `model=` is required with it, with a price in `prices=` or in the built-in list. The per-document cost cap is checked before every
+    call, as for a built-in provider. It holds as far as the function keeps to `prompt.max_output_tokens` and returns the
+    real counts.
+  - Without token counts, they are estimated from the length of the text, at a little more than one token per byte;
+    reasoning that is not in the answer's text is not counted. `tree.usage` then has `estimated_calls`, and `tree.warnings` a line that says so.
+  - Calls run in threads and can run at the same time. An error in the function is retried by the same rules as a
+    provider's, then surfaces as `LlmCallFailed` with the function's exception as its cause.
+  - Not on the command line, in the MCP server or in the loader packages. The library has not been measured with other
+    models through this option.
+
+`free` and the requests to the built-in providers are as in 1.0.0.
+
 ## 1.0.0 (2026-12-31)
 
 The interface is now stable. Section Anything is a personal project that splits long documents into their real sections,
