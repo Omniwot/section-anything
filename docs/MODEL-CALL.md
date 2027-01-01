@@ -56,9 +56,11 @@ For type hints, `section_anything.model_call` has `ModelPrompt` (the argument) a
   around it do no harm, and braces inside the answer's own strings do not count. A second object is refused, whether it
   fits or not, and so is an opening brace in the words around the answer: what stands there could be the real answer, in
   JSON that cannot be read. Strip a model's thinking, drafts and examples in your function. The same object twice counts as one.
-- A text in which a JSON object is opened and never closed counts as cut off, wherever it was opened: before the answer,
-  after it, or as a stray open brace at the very end. So does a text with anything around the object, a code fence included,
-  when your function's output count shows that the whole output limit was used: it may have stopped before the real answer.
+- A text that ends inside a JSON object that was never closed counts as cut off, wherever that object began; a stray open
+  brace at the very end is one too. So does a text with anything around the object, a code fence included, when your
+  function's output count shows that the whole output limit was used: it may have stopped before the real answer. An object
+  that was broken off earlier, with words or the answer after it that cannot belong to it, is by itself no cut-off: it is
+  refused like any other opening brace outside the answer.
 - An answer that cannot be used is asked for once more; then the call fails with an error that names the problem and never
   quotes the text. In `standard`, a long part of the document whose answer was cut off is then read as two halves.
 - A return value of another type is an error and is not tried again.
