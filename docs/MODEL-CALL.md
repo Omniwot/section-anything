@@ -52,12 +52,12 @@ For type hints, `section_anything.model_call` has `ModelPrompt` (the argument) a
 - The answer's text as a `str`, or `(text, input_tokens, output_tokens)`.
 - A count is a whole number of any integer type (True and False are not counts), up to 10**12, or None when it is not
   known. A count of 0 for text that is not empty is taken as not known.
-- The text must hold one JSON object and no other, and it must fit the schema. A code fence or words around it do no harm. Any
-  other JSON object beside it is refused, whether it fits or not, so strip a model's drafts, examples and notes in your
-  function. The same object twice counts as one.
+- The text must hold one JSON object that fits the schema, and no other opening brace outside it. A code fence or words
+  around it do no harm, and braces inside the answer's own strings do not count. A second object is refused, whether it
+  fits or not, and so is an opening brace in the words around the answer: what stands there could be the real answer, in
+  JSON that cannot be read. Strip a model's thinking, drafts and examples in your function. The same object twice counts as one.
 - A text in which a JSON object is opened and never closed counts as cut off, wherever it was opened: before the answer,
-  after it, or as a stray open brace at the very end. An answer with a great many stray braces around it (about 50 or more)
-  is refused.
+  after it, or as a stray open brace at the very end.
 - An answer that cannot be used is asked for once more; then the call fails with an error that names the problem and never
   quotes the text. In `standard`, a long part of the document whose answer was cut off is then read as two halves.
 - A return value of another type is an error and is not tried again.

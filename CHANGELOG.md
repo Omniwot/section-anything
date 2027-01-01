@@ -19,8 +19,8 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   - Calls run in threads and can run at the same time. An error in the function is tried again by the same rules as a
     provider's, then surfaces as `LlmCallFailed` with the function's exception as its cause (`KeyboardInterrupt` and
     `SystemExit` pass through as they are).
-  - An answer must hold one JSON object and no other. Words or a code fence around it do no harm; a second, different object
-    is refused, as a draft or an example cannot be told from the answer.
+  - An answer must hold one JSON object and no other opening brace outside it. Words or a code fence around it do no harm;
+    anything else in braces is refused, as a draft, an example or a broken answer cannot be told from the answer.
   - Not on the command line or in the MCP server. The loader packages are unchanged, and the option has not been tested
     through them.
   - The library has been measured with its built-in providers only, not with other models through this option.
