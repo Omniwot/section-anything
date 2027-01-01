@@ -467,6 +467,7 @@ def test_answers_in_fences_and_prose(text):
     (GOOD + '\nAn empty one would be {"answer": "SECRET"}.', "more than one JSON object in it fits", False),
     ('First I thought {"answer": "SECRET"}, but the final answer is:\n' + GOOD, "more than one JSON object in it fits", False),
     # The price of the rule: any other object is refused, also one that could not be an answer.
+    (f'{GOOD} {GOOD[:-1]}, "SECRET": 1}}', "more than one JSON object in it fits", False),  # the answer again, with a key more
     (GOOD + ' {"confidence": 0.9}', "more than one JSON object in it, and one of them does not fit", False),
     ("{} " + GOOD, "more than one JSON object in it, and one of them does not fit", False),
     ('{"answer": 1, "SECRET": 2} {"SECRET": 3}', r"does not fit the schema \(at answer: string_type\)", False),
@@ -501,6 +502,7 @@ def test_a_text_that_stops_inside_an_object_is_cut_off_whatever_fits(text):
     f"In {{x}} and {{y, {GOOD}", f"{GOOD} as in {{x}}.", f"{GOOD} as in {{x", f"{{true}} {GOOD}", f"{GOOD} {{-}}",
     f'{GOOD} as in {{"n": 1.x', f'{GOOD} as in {{"n": "1"e', f"{GOOD} as in {{1.",  # no number is cut off here
     "{x} " * 40 + GOOD, "{x} " * 25 + GOOD + " {x}" * 25,
+    f'I begin: {{"answer": [ ... no, here it is: {GOOD}', f'Draft {{"a": 1, then: {GOOD}',  # an object broken off earlier
 ])
 def test_a_brace_outside_the_answer_that_starts_no_object_is_refused(text):
     """The price of the rule below: words with a brace in them, around a good answer. None of these is a cut-off."""
@@ -623,6 +625,14 @@ def test_words_around_an_object_at_the_output_limit_are_a_cut_off(out):
             call_once(lambda p, text=text: (text, 100, out))
         assert _cut_off(err.value)
     assert call_once(lambda p: (GOOD, 100, out)).answer == "a {b} ```c```"  # the object alone is whole
+
+
+@pytest.mark.parametrize("text", ["", "  \n "])
+def test_an_empty_reply_at_the_output_limit_is_a_cut_off(text):
+    """A model that spends the whole limit on reasoning it does not show returns no text."""
+    with pytest.raises(LlmCallFailed, match="answer cut off at max_tokens=32000") as err:
+        call_once(lambda p: (text, 100, p.max_output_tokens))
+    assert _cut_off(err.value)
 
 
 @pytest.mark.parametrize("counts", [(100, 31_999), (100, None), None])

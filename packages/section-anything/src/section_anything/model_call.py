@@ -156,8 +156,9 @@ def parse_answer(text: str, schema: type[T], *, at_limit: bool = False) -> T:
     code fence, or words without braces before and after it, do no harm. The same object twice is one object, and what
     lies inside an object does not count. `BadAnswer`, which names the problem, when
 
-    - a JSON object is opened and never closed (`cut`), wherever that is: the text stopped before its end, and a draft can
-      stand before the answer or inside it. One stray "{" at the very end is such a stop too;
+    - the text ends inside a JSON object that was never closed (`cut`), wherever that object began: a draft can stand before
+      the answer or inside it. One stray "{" at the very end is such an end too. An object broken off earlier, with words
+      or the answer after it that cannot belong to it, is no cut-off but a "{" outside the answer (below);
     - the answer used up its whole output limit (`at_limit`) and the text is not the object alone (`cut` too): it may have
       stopped after a draft, before the answer's own brace;
     - there are two different objects, also when one of them does not fit: a draft or an example cannot be told from the
