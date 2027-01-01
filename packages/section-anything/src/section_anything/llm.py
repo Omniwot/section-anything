@@ -202,11 +202,11 @@ class Usage:
     # the margin), or None when the request failed, by `_count_key`. Asked at most once per prompt.
     counts: dict[str, int | None] = field(default_factory=dict)
     count_requests: int = 0  # requests sent to the token-count endpoint (kept out of `summary()`)
-    # Calls of the user's own function (`model_call`) whose tokens, and so whose cost, are an estimate.
-    estimated_calls: int = 0
     # Standard: one entry per window answer kept, in window order: the PREVIOUS SECTIONS its prompt carried and
     # where they came from (`llm_text`). For analysis only; kept out of `summary()` and of the call records.
     window_previous: list[dict] = field(default_factory=list)
+    # Calls of the user's own function (`model_call`) whose tokens, and so whose cost, are an estimate.
+    estimated_calls: int = 0
 
     def begin(self, step: str, reserve: float) -> int:
         """An attempt starts: its call-log number and its step's place in `by_step` are taken now, in
