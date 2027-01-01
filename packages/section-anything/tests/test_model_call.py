@@ -441,7 +441,7 @@ def test_answers_in_fences_and_prose(text):
     ("", "is empty", False), ("  \n", "is empty", False), ("I cannot do that.", "no JSON object", False),
     ("{not json}", "cannot be read", False), ('{"reply": "SECRET"}', r"does not fit the schema \(at answer: missing\)", False),
     ('{"answer": "SECRET', "stops before its end", True), ('```json\n{"answer": "x", "more": [1, 2', "stops before", True),
-    ("{" * 5000, "cannot be read", False), ('{"a":' * 5000, "its JSON", None),
+    ("{" * 5000, "too many open braces", False), ('{"a":' * 100_000, "too many open braces", False),
     ('{"answer": ' + "9" * 5000 + "}", "its JSON cannot be read", False),
     (GOOD + '\nAn empty one would be {"answer": "SECRET"}.', "more than one JSON object in it fits", False),
     ('First I thought {"answer": "SECRET"}, but the final answer is:\n' + GOOD, "more than one JSON object in it fits", False),
@@ -449,7 +449,46 @@ def test_answers_in_fences_and_prose(text):
 def test_unusable_answers_name_the_problem_and_quote_nothing(text, match, cut):
     with pytest.raises(BadAnswer, match=match) as err:
         parse_answer(text, Out)
-    assert "SECRET" not in str(err.value) and (cut is None or err.value.cut is cut)
+    assert "SECRET" not in str(err.value) and err.value.cut is cut
+
+
+DRAFT = '{"answer": "SECRET draft"}'
+
+
+@pytest.mark.parametrize("text", [
+    f'First {DRAFT}, and finally:\n{{"answer": "SECRET fin',  # a draft, then the answer, cut off in a string,
+    f'First {DRAFT}, and finally:\n{{"answer": "x", "more": [1, 2',  # in a list,
+    *(f'First {DRAFT}, and finally:\n{{"more": {rest}' for rest in ("", "tru", "f", "nul", "-", '"\\', '"\\u00e')),  # in a value
+    f'First {DRAFT}, or {GOOD}, and finally:\n{{"answer": ',  # two drafts
+    f'{{"result": {GOOD}, "notes": [',  # a whole object inside one that is not finished
+    f"{GOOD} {{", f"```json\n{GOOD}\n```\n{{\n",  # the price: one stray open brace at the very end
+])
+def test_a_text_that_stops_inside_an_object_is_cut_off_whatever_fits(text):
+    with pytest.raises(BadAnswer, match="^its JSON stops before its end$") as err:
+        parse_answer(text, Out)
+    assert err.value.cut
+
+
+@pytest.mark.parametrize("text", [
+    f"In {{x}} and {{y, {GOOD}", f"{GOOD} as in {{x}}.", f"{GOOD} as in {{x", f"{{true}} {GOOD} {{-}}",
+    "{x} " * 40 + GOOD, "{x} " * 25 + GOOD + " {x}" * 25,
+])
+def test_broken_braces_that_are_not_at_the_end_do_no_harm(text):
+    assert parse_answer(text, Out).answer == "a {b} ```c```"
+
+
+@pytest.mark.parametrize("text, match", [
+    (GOOD + " {x}" * 60 + DRAFT, "too many open braces outside the answer"),  # a different answer, never reached
+    (GOOD + " {x}" * 60, "too many open braces outside the answer"),  # the price: nothing more follows
+    ("{x} " * 60 + GOOD, "too many open braces outside the answer"),
+    (GOOD + DRAFT + " {x}" * 60, "more than one JSON object"),
+    (GOOD + ("{" + "x" * 19) * 10_000, "too many open braces outside the answer"),
+])
+def test_an_answer_among_too_many_broken_braces_is_refused_at_once(text, match):
+    t0 = time.monotonic()
+    with pytest.raises(BadAnswer, match=match) as err:
+        parse_answer(text, Out)
+    assert time.monotonic() - t0 < 2 and "SECRET" not in str(err.value) and not err.value.cut
 
 
 def test_an_unusable_answer_is_retried_once_and_counted():
@@ -481,10 +520,11 @@ def test_a_cut_off_answer_is_reported_as_one(reply):
     assert _cut_off(err.value)
 
 
-def test_a_cut_off_window_is_read_as_two_halves():
+@pytest.mark.parametrize("draft", ["", 'A first idea: {"sections": []}\nThe answer: '])
+def test_a_cut_off_window_is_read_as_two_halves(draft):
     def call(prompt):
         text = answer(prompt)
-        return text[:3000] if len(text) > 3000 else text
+        return draft + text[:3000] if len(text) > 3000 else text
 
     ext = _doc(1)
     usage, run = _windows(ext, call, 1.0)

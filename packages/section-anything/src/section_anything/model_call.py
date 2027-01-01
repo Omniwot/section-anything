@@ -130,14 +130,29 @@ def read_return(answer: Any) -> tuple[str, int | None, int | None]:
                       "output_tokens) with whole numbers or None as the counts")
 
 
-STARTS_MAX = 50  # broken "{" tried in one answer before giving up, so that a text full of them costs no time
+STARTS_MAX = 50  # broken "{" tried in one answer before it is refused, so that a text full of them costs no time
+# What can be left of a value at which the text stops, where the decoder's error points at the value and not at the end.
+CUT_VALUES = ("true", "false", "null", "-Infinity")
+
+
+def _stops_inside(text: str, exc: json.JSONDecodeError) -> bool:
+    """Whether the object that `exc` is about is unfinished: the text stops before the object does."""
+    rest = text[exc.pos:]
+    return (not rest or exc.msg.startswith("Unterminated string")
+            or exc.msg == "Expecting value" and any(value.startswith(rest) for value in CUT_VALUES)
+            or "uXXXX" in exc.msg and len(rest) < 6)
 
 
 def parse_answer(text: str, schema: type[T]) -> T:
     """The answer in `text`: the text itself as JSON, else the one JSON object in it that fits `schema`, so a code fence, or
-    words before and after the object, do no harm. Two different objects that both fit are refused: a draft or an
-    example beside the answer cannot be told from it (an empty list fits every answer format). The same answer twice
-    is one answer. Raises `BadAnswer`, which names the problem."""
+    words before and after the object, do no harm. Never a guess; `BadAnswer`, which names the problem, when
+
+    - the text stops inside an unfinished JSON object (`cut`), whatever fits before it or inside it: a draft can stand
+      before the answer. One stray "{" at the very end is such a stop too;
+    - two different objects fit: a draft or an example beside the answer cannot be told from it (an empty list fits every
+      answer format). The same answer twice is one answer;
+    - a "{" is left unread after `STARTS_MAX` broken ones: another answer could follow;
+    - nothing fits."""
     text = text.strip()
     if not text:
         raise BadAnswer("the answer is empty")
@@ -146,8 +161,8 @@ def parse_answer(text: str, schema: type[T]) -> T:
     except ValidationError:
         pass
     found: T | None = None
+    several = False
     misfit: ValidationError | None = None
-    cut = False
     broken = 0
     decoder = json.JSONDecoder()
     at = text.find("{")
@@ -155,9 +170,9 @@ def parse_answer(text: str, schema: type[T]) -> T:
         try:
             _obj, end = decoder.raw_decode(text, at)
         except (ValueError, RecursionError) as exc:  # ValueError: also a number with too many digits
+            if isinstance(exc, json.JSONDecodeError) and _stops_inside(text, exc):
+                raise BadAnswer("its JSON stops before its end", cut=True) from None
             broken += 1
-            cut = cut or isinstance(exc, json.JSONDecodeError) and (
-                exc.pos >= len(text) or exc.msg.startswith("Unterminated string"))
             at = text.find("{", at + 1)
             continue
         try:
@@ -165,14 +180,15 @@ def parse_answer(text: str, schema: type[T]) -> T:
         except ValidationError as exc:
             misfit = misfit or exc
         else:
-            if found is not None and fits != found:
-                raise BadAnswer("more than one JSON object in it fits the schema, and they differ")
+            several = several or found is not None and fits != found  # told at the end: a cut-off comes first
             found = fits
         at = text.find("{", end)
+    if several:
+        raise BadAnswer("more than one JSON object in it fits the schema, and they differ")
+    if at >= 0:
+        raise BadAnswer("there are too many open braces outside the answer to read it")
     if found is not None:
         return found
-    if cut:
-        raise BadAnswer("its JSON stops before its end", cut=True)
     if misfit is not None:
         first = misfit.errors(include_url=False, include_context=False, include_input=False)[0]
         where = ".".join(str(part) for part in first["loc"]) or "the whole object"
