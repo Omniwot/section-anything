@@ -1081,7 +1081,8 @@ def section(
     around it do no harm. `model`, the name of
     the model it calls, and its price (in `prices` or the built-in list) are required; `api_key`, `base_url` and `provider`
     are refused as arguments beside it, and ignored in `settings` or the environment. The cost cap is checked before every
-    call, and holds as far as the function keeps to ``prompt.max_output_tokens`` and returns the real counts. Without counts
+    call, and holds as far as the function keeps to ``prompt.max_output_tokens``, returns the real counts, sends nothing
+    beyond the prompt and raises no error after the model has answered. Without counts
     the cost is an estimate, usually far too high, and ``tree.usage["estimated_calls"]`` and a line in `warnings` say so.
     Calls run in threads, and several can run at the same time. The library has been measured with its built-in providers
     only, not with other models through this option. Errors, retries and every other rule: docs/MODEL-CALL.md in the

@@ -308,8 +308,9 @@ tree = section("paper.pdf", "quick", model_call=ask, model="my-model",
 print(tree.cost_usd, tree.warnings)
 ```
 
-The per-document cap is checked before every call, and holds as far as the function keeps to `prompt.max_output_tokens`
-and returns the real token counts. Without counts the cost is an estimate, usually far too high, and the result says so;
+The per-document cap is checked before every call, and holds as far as the function keeps to `prompt.max_output_tokens`,
+returns the real token counts, sends nothing beyond the prompt and raises no error after the model has answered. Without
+counts the cost is an estimate, usually far too high, and the result says so;
 a long document can then reach the cap early and step down to a cheaper mode. Calls run in threads, several at a time.
 The library has been measured with its built-in providers only, not with other models through this option. All the rules:
 [Your own model call](docs/MODEL-CALL.md).
