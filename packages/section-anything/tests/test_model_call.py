@@ -5,17 +5,23 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import enum
+import gc
 import json
 import logging
 import pickle
 import re
 import threading
 import time
+import urllib.error
+from email.message import Message
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from conftest import body, write_pdf
 from pydantic import BaseModel
+from test_anthropic import claude_api, sse  # noqa: F401 - a fixture
 from test_modes import _fake
 from test_parallel_windows import _doc, _strategy
 
@@ -25,10 +31,11 @@ import section_anything.guidance as guidance
 import section_anything.llm as llm
 from section_anything import pipeline
 from section_anything import ConfigError, CostCapExceeded, LlmCallFailed, Settings, UnpricedModelError, Usage
-from section_anything.model_call import BadAnswer, ModelPrompt, parse_answer
+from section_anything.model_call import BadAnswer, ModelPrompt, parse_answer, read_return
 from section_anything.strategies.base import Context
 from section_anything.strategies.llm_text import _cut_off
 
+REPO = Path(__file__).resolve().parents[3]
 PRICES = {"mine": {"input": 0.10, "output": 0.50}}
 MINE = {"model": "mine", "prices": PRICES}
 
@@ -168,7 +175,12 @@ def test_refusals(paper_pdf, monkeypatch, mode, opts, error, match):
     assert mine.prompts == []
 
 
-def test_async_functions_are_refused(paper_pdf):
+def test_async_functions_are_refused(paper_pdf, monkeypatch):
+    def refuse(*_a, **_k):
+        raise AssertionError("the PDF was read")
+
+    monkeypatch.setattr(api, "extract_pdf", refuse)
+
     async def ask(_prompt):
         return "{}"
 
@@ -192,13 +204,74 @@ def test_the_user_s_settings_are_left_alone(paper_pdf, monkeypatch):
     assert held.with_overrides(max_usd_per_doc=0.1)._model_call is mine  # a changed copy never falls back to a provider
 
 
-def test_provider_settings_from_the_environment_do_not_matter(paper_pdf, monkeypatch):
-    monkeypatch.setenv("SECTIONANY_PROVIDER", "anthropic")
-    monkeypatch.setenv("SECTIONANY_BASE_URL", "http://localhost:1")
-    mine = Calls()
-    assert section_anything.section(paper_pdf, "quick", model_call=mine, **MINE).mode == "quick"
-    s = api._with_model_call(Settings(), mine, "quick", "claude-haiku-5-5")
-    assert not llm.can_ask_count("claude-haiku-5-5", s)  # the token-count endpoint is never asked
+# ── where the calls go ──
+
+
+def test_provider_settings_change_nothing(tmp_path, monkeypatch):
+    """A provider, a base URL and a key in the environment or in `settings=`: the same estimate, calls and result."""
+    pdf = write_pdf(tmp_path / "long.pdf", [
+        [*body(2), (f"{k} {'Pumps valves seals gauges hoses tanks'.split()[k - 1]}", 14, True), *body(20)] for k in range(1, 7)])
+
+    def outcome(settings=None, **opts):
+        mine = Calls(lambda p: (answer(p), 1000, 100))
+        tree = section_anything.section(pdf, "standard", model_call=mine, model="mine", settings=settings,
+                                        prices={"mine": {"input": 20, "output": 20}}, **opts)
+        calls = [(str(p), p.max_output_tokens) for p in mine.prompts]
+        return tree.downgraded, calls, {**tree.to_dict(text=True), "seconds": 0}
+
+    caps = [{"max_usd": 20.0}, {"max_usd": 0.15}, {"max_usd": 0.06}]  # the last two: near the estimates
+    plain = [outcome(**cap) for cap in caps]
+    assert [len(p[1]) for p in plain] == [1, 1, 0] and plain[1][2]["mode"] == "quick"
+    assert "standard: estimated $0." in plain[2][0][0] and plain[2][2]["mode"] == "free"
+    other = {"provider": "anthropic", "base_url": "http://localhost:1", "api_key": "k"}
+    assert [outcome(Settings(**other), **cap) for cap in caps] == plain
+    for name, value in {**other, "llm_stall_seconds": "5", "langfuse": "true"}.items():
+        monkeypatch.setenv(f"SECTIONANY_{name.upper()}", value)
+    assert [outcome(**cap) for cap in caps] == plain
+
+
+def test_a_claude_name_never_reaches_the_token_count_endpoint(monkeypatch, claude_api):  # noqa: F811
+    """The case in which a built-in run asks it: windows that wait for room in the cap, on Anthropic's own endpoint."""
+    anthropic = pytest.importorskip("anthropic")
+    trips = []
+
+    def trip(*_a, **_k):
+        trips.append("client")
+        raise RuntimeError("a built-in client was made")
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-not-a-key")
+    monkeypatch.setattr(pipeline.BY_ID["llm_text"], "window_chars", 10_000)
+    monkeypatch.setattr(api, "extract_pdf", lambda *_a, **_k: _doc(9))
+
+    def run(**opts):
+        return section_anything.section("x.pdf", "standard", model="claude-haiku-5-5", parallel_windows=True, max_usd=0.2,
+                                        over_budget="fail", settings=Settings(keep_strong="off"), **opts)
+
+    with monkeypatch.context() as m:
+        m.setattr(anthropic, "AsyncAnthropic", trip)
+        m.setattr(llm, "_client", trip)
+        mine = Calls(lambda p: (answer(p), 1000, 500))
+        usage = Usage()
+        tree = run(model_call=mine, usage=usage)
+    assert trips == [] and tree.mode == "standard" and len(mine.prompts) == 9
+    assert usage.count_requests == 0 and usage.counts == {}
+    # The same run without the function does ask, so the case is the right one.
+    built_in = claude_api(sse('{"sections": []}'))
+    run()
+    assert built_in.count_requests > 0
+
+
+def test_every_built_in_route_refuses_a_model_call_run(monkeypatch):
+    s = api._with_model_call(Settings(prices=PRICES), answer, "quick", "mine")
+    own = {"system": "s", "user": "u", "schema": Out, "usage": Usage(bridge=object()), "settings": s, "step": "t"}
+    routes = [lambda: llm._client("gpt-6-luna", s), lambda: llm._client("ollama/tag", s),
+              lambda: llm._anthropic_client("claude-haiku-5-5", s),
+              lambda: asyncio.run(llm.structured(**{**own, "model": "browser/tag"}, cost_cap_usd=1.0))]
+    monkeypatch.setattr(llm, "can_ask_count", lambda *_a: True)
+    routes.append(lambda: asyncio.run(llm.ask_count("claude-haiku-5-5", "s", "u", Out, Usage(), s)))
+    for route in routes:
+        with pytest.raises(RuntimeError, match="nothing was sent. This is a fault in section_anything"):
+            route()
 
 
 # ── the cost cap ──
@@ -220,7 +293,7 @@ def test_missing_counts_are_estimated_and_the_result_says_so(paper_pdf, counts):
     assert used["input_tokens"] == inp if inp else used["input_tokens"] > len(prompt.encode()) * 1.13
     assert used["output_tokens"] == out if out else used["output_tokens"] >= len(answer(prompt)) * 1.13
     assert used["estimated_calls"] == 1 and tree.cost_usd > 0
-    assert any("the tokens and the cost are an estimate" in w and "1 of 1 model call," in w for w in tree.warnings)
+    assert any("the tokens and the cost are an estimate" in w and "1 of 1 model call came" in w for w in tree.warnings)
 
 
 def test_the_format_written_into_the_prompt_is_counted():
@@ -247,6 +320,50 @@ def test_a_call_that_does_not_fit_is_not_made():
     assert mine.prompts == []
 
 
+def test_calls_at_the_same_time_each_hold_their_share_of_the_cap():
+    """Four calls at once, each using its whole output limit: no more are made than the cap can pay."""
+    mine = Calls(lambda p: time.sleep(0.05) or ('{"answer": "ok"}', len(p.encode()), p.max_output_tokens))
+    s = api._with_model_call(Settings(prices={"mine": {"input": 1.0, "output": 1.0}}), mine, "quick", "mine")
+    usage = Usage()
+
+    async def go():
+        return await asyncio.gather(*(llm.structured(
+            model="mine", system="s", user="d", schema=Out, usage=usage, cost_cap_usd=0.05, step="t", settings=s)
+            for _ in range(4)), return_exceptions=True)
+
+    results = asyncio.run(go())
+    assert [type(r).__name__ for r in results] == ["Out", "Out", "CostCapExceeded", "CostCapExceeded"]
+    assert len(mine.prompts) == usage.calls == 2 and 0.03 < usage.cost_usd <= 0.05
+
+
+def test_a_count_of_zero_is_not_a_count():
+    assert read_return(("x", 0, 0)) == ("x", None, None) and read_return(("", 5, 0)) == ("", 5, 0)
+    usage, estimated = Usage(), Usage()
+    call_once(lambda p: ('{"answer": "ok"}', 0, 0), usage=usage)
+    call_once(lambda p: '{"answer": "ok"}', usage=estimated)
+    assert usage.cost_usd == estimated.cost_usd > 0 and usage.estimated_calls == 1
+
+
+def test_counts_of_other_integer_types_are_counts():
+    class N(enum.IntEnum):
+        IN, OUT = 1000, 10
+
+    class Index:
+        def __index__(self):
+            return 7
+
+    usage = Usage()
+    call_once(lambda p: ('{"answer": "ok"}', N.IN, Index()), usage=usage)
+    assert (usage.input_tokens, usage.output_tokens, usage.estimated_calls) == (1000, 7, 0)
+
+
+def test_more_tokens_than_the_cap_check_counted_are_flagged(caplog):
+    usage = Usage()
+    call_once(lambda p: ('{"answer": "ok"}', 50_000, 10), usage=usage)  # the function added text of its own
+    assert usage.undercounted == 1 and usage.summary()["undercounted_calls"] == 1
+    assert "may pass its cost cap" in caplog.text
+
+
 def _windows(ext, call, cap: float, *, parallel: bool = False, prices=PRICES, **settings):
     """Standard's strategy on `ext`, one window a page."""
     usage = Usage()
@@ -260,8 +377,9 @@ def test_the_cap_stops_a_document_midway(counted):
     price = {"mine": {"input": 1.0, "output": 0.01}}
     mine = Calls(lambda p: (answer(p), 15_000, 1_000) if counted else answer(p))
     usage, run = _windows(_doc(6), mine, 0.05, prices=price)
-    with pytest.raises(CostCapExceeded):
+    with pytest.raises(CostCapExceeded) as err:
         run()
+    assert ("(an estimate" in str(err.value)) is not counted
     assert 1 <= len(mine.prompts) < 6 and 0 < usage.cost_usd <= 0.05
     assert usage.estimated_calls == (0 if counted else len(mine.prompts))
 
@@ -282,6 +400,22 @@ def test_standard_goes_down_to_quick_on_the_function(paper_pdf, monkeypatch):
     assert tree.mode == "quick" and tree.model == "mine" and len(mine.prompts) == 1
 
 
+def test_the_estimate_is_told_wherever_the_figures_are(paper_pdf, tmp_path, caplog):
+    usage = Usage()
+    call_once(lambda p: '{"answer": "ok"}', usage=usage)
+    tree = section_anything.section(paper_pdf, "auto", model_call=answer, usage=usage, **MINE)
+    assert tree.mode == "free" and tree.usage["estimated_calls"] == 1
+    assert [w for w in tree.warnings if "1 of 1 model call came without usable token counts" in w]
+    assert str(llm._cap_reached(Usage(cost_usd=0.2), 0.5)).startswith(
+        "Run stopped at $0.20: the next call would pass the $0.50 per-document cap (a safety limit")
+    assert str(llm._cap_reached(usage, 0.5)).startswith("Run stopped at $0.00 (an estimate: model_call did not give")
+    samples = [write_pdf(tmp_path / f"{n}.pdf", [[("1 Part one", 14, True), *body(4)]]) for n in "ab"]
+    for reply, told in (('{"sheet": "- Level 1."}', True), (('{"sheet": "- Level 1."}', 900, 9), False)):
+        caplog.clear()
+        section_anything.write_guidance(samples, model_call=lambda p, reply=reply: reply, **MINE)
+        assert ("the tokens and the cost are an estimate" in caplog.text) is told
+
+
 def test_a_price_of_zero_means_no_cap():
     usage = Usage()
     assert call_once(lambda p: '{"answer": "ok"}', cap=0.0, usage=usage, prices={"mine": {"input": 0, "output": 0}}).answer
@@ -296,7 +430,8 @@ GOOD = '{"answer": "a {b} ```c```"}'
 @pytest.mark.parametrize("text", [
     GOOD, f"\n {GOOD} \n", f"```json\n{GOOD}\n```", f"```\n{GOOD}\n```",
     f"Here is the result:\n\n```json\n{GOOD}\n```\nLet me know if you need more.", f"Sure. {GOOD} Done.",
-    'First I thought {"answer": "a draft"}, but the final answer is:\n' + GOOD, "With {braces} and {\"other\": 1}: " + GOOD,
+    f"{GOOD}\nOnce more, in a fence:\n```json\n{GOOD.replace(': ', ' :  ', 1)}\n```",  # the same answer twice
+    "With {braces} and {\"other\": 1}: " + GOOD,
 ])
 def test_answers_in_fences_and_prose(text):
     assert parse_answer(text, Out).answer == "a {b} ```c```"
@@ -306,8 +441,10 @@ def test_answers_in_fences_and_prose(text):
     ("", "is empty", False), ("  \n", "is empty", False), ("I cannot do that.", "no JSON object", False),
     ("{not json}", "cannot be read", False), ('{"reply": "SECRET"}', r"does not fit the schema \(at answer: missing\)", False),
     ('{"answer": "SECRET', "stops before its end", True), ('```json\n{"answer": "x", "more": [1, 2', "stops before", True),
-    ("{" * 5000, "cannot be read", False), ('{"a":' * 5000, "stops before|cannot be read", None),
-    ('{"answer": ' + "9" * 5000 + "}", "does not fit|cannot be read", False),
+    ("{" * 5000, "cannot be read", False), ('{"a":' * 5000, "its JSON", None),
+    ('{"answer": ' + "9" * 5000 + "}", "its JSON cannot be read", False),
+    (GOOD + '\nAn empty one would be {"answer": "SECRET"}.', "more than one JSON object in it fits", False),
+    ('First I thought {"answer": "SECRET"}, but the final answer is:\n' + GOOD, "more than one JSON object in it fits", False),
 ])
 def test_unusable_answers_name_the_problem_and_quote_nothing(text, match, cut):
     with pytest.raises(BadAnswer, match=match) as err:
@@ -325,6 +462,16 @@ def test_an_unusable_answer_is_retried_once_and_counted():
         with pytest.raises(LlmCallFailed, match=match) as err:
             call_once(mine)
         assert len(mine.prompts) == 2 and "SECRET" not in str(err.value)
+
+
+@pytest.mark.parametrize("mode", ["quick", "standard"])
+def test_an_example_beside_the_answer_never_takes_its_place(paper_pdf, mode):
+    """An empty list fits every answer format: taken for the answer, it would lose every heading without a word."""
+    empty = {"quick": '{"items": []}', "standard": '{"sections": []}'}[mode]
+    mine = Calls(lambda p: f"{answer(p)}\n\nFor a part without headings I would answer {empty}")
+    with pytest.raises(LlmCallFailed, match="after 2 attempts: .*more than one JSON object in it fits the schema"):
+        section_anything.section(paper_pdf, mode, model_call=mine, **MINE)
+    assert len(mine.prompts) == 2
 
 
 @pytest.mark.parametrize("reply", ['{"answer": "x', ("no json", 10, 32_000)])
@@ -368,6 +515,7 @@ def test_a_returned_coroutine_is_a_wrong_return(recwarn):
 
     with pytest.raises(LlmCallFailed, match="model_call returned coroutine"):
         call_once(lambda p: ask())
+    gc.collect()  # the warning comes when the coroutine is collected
     assert not [w for w in recwarn if "never awaited" in str(w.message)]
 
 
@@ -384,43 +532,125 @@ def test_an_exception_is_retried_once_then_chained(error, caplog):
     assert usage.cost_usd == 0 and usage.calls == 0 and usage.reserved_usd == 0
 
 
-def test_a_cancelled_error_of_its_own_does_not_cancel_the_run():
+@pytest.mark.parametrize("error", [asyncio.CancelledError("SECRET"), GeneratorExit("SECRET")])
+def test_exceptions_that_python_keeps_apart_are_errors_too(error):
     def call(_prompt):
-        raise asyncio.CancelledError
+        raise error
 
-    with pytest.raises(LlmCallFailed, match="raised CancelledError"):
+    with pytest.raises(LlmCallFailed, match=f"after 2 attempts: .*model_call raised {type(error).__name__}$") as err:
         call_once(call)
+    assert err.value.__cause__ is error
+
+
+@pytest.mark.parametrize("kind", [KeyboardInterrupt, SystemExit])
+def test_the_ways_to_end_a_program_pass_through(kind):
+    mine = Calls(lambda p: (_ for _ in ()).throw(kind()))
+    with pytest.raises(kind):
+        call_once(mine)
+    assert len(mine.prompts) == 1
 
 
 class Http(Exception):
-    def __init__(self, status: int, where: str = "own", **headers: str) -> None:
+    """An error with an HTTP status where clients put it: `where` is the attribute."""
+
+    def __init__(self, status: int, where: str = "status_code", headers=None, on_response: bool = True) -> None:
         super().__init__("SECRET")
-        self.response = SimpleNamespace(status_code=status, headers=headers)
-        if where == "own":
-            self.status_code = status
-        elif where == "code":
-            self.code, self.response = status, None
+        if where == "response":
+            self.response = SimpleNamespace(status_code=status, headers=headers or {})
+        else:
+            setattr(self, where, status)
+            if headers is not None and on_response:
+                self.response = SimpleNamespace(headers=headers)
+            elif headers is not None:
+                self.headers = headers
 
 
-@pytest.mark.parametrize("where", ["own", "response", "code"])
+def failing(*args, **opts):
+    def call(_prompt):
+        raise Http(*args, **opts)
+
+    return Calls(call)
+
+
+@pytest.mark.parametrize("where", ["status_code", "response", "status", "code"])
 def test_http_statuses_follow_the_providers_rules(waits, where):
-    def failing(status):
-        def call(_prompt):
-            raise Http(status, where)
-        return Calls(call)
-
-    final = failing(401)
+    final = failing(401, where)
     with pytest.raises(LlmCallFailed, match="after 1 attempt: .*not retried"):
         call_once(final)
     assert len(final.prompts) == 1 and waits == []
-    refused = failing(429)
+    refused = failing(429, where)
     with pytest.raises(LlmCallFailed, match="turned away 7 times"):
         call_once(refused)
     assert len(refused.prompts) == 1 + llm.MAX_REFUSED and waits == [1.0, 2.0, 4.0, 8.0, 16.0, 30.0]  # today's limit
 
 
+def test_the_retry_sentence_of_the_page_is_true(waits):
+    """docs/MODEL-CALL.md, "Errors": the calls and the waits for every status."""
+    for status in range(400, 600):
+        waits.clear()
+        mine = failing(status)
+        with pytest.raises(LlmCallFailed):
+            call_once(mine)
+        want = ((1, 0) if status in (400, 401, 402, 403, 404, 413, 422) else (7, 6) if status in (429, 503, 529)
+                else (2, 1) if status in (408, 409) or status >= 500 else (2, 0))
+        assert (len(mine.prompts), len(waits)) == want, status
+    errors = iter([Http(429)] * 6 + [Http(500)] * 2)
+    mine = Calls(lambda p: (_ for _ in ()).throw(next(errors)))
+    with pytest.raises(LlmCallFailed, match="after 8 attempts"):  # the most one call can take
+        call_once(mine)
+    no_credit = Http(429)
+    no_credit.type = "insufficient_quota"
+    for error in (Http(429, headers={"X-Should-Retry": "false"}), no_credit):
+        mine = Calls(lambda p, error=error: (_ for _ in ()).throw(error))
+        with pytest.raises(LlmCallFailed, match="after 1 attempt"):
+            call_once(mine)
+
+
+def _urllib_error(**headers: str) -> urllib.error.HTTPError:
+    message = Message()
+    for name, value in headers.items():
+        message[name.replace("_", "-")] = value
+    return urllib.error.HTTPError("http://localhost", 429, "SECRET", message, None)
+
+
+@pytest.mark.parametrize("error", [
+    Http(429, headers={"retry-after": "7"}), Http(429, headers={"Retry-After": "7"}), Http(429, "response", {"RETRY-AFTER": 7}),
+    Http(429, "status", {"Retry-After": "7"}, on_response=False), _urllib_error(Retry_After="7"),
+])
+def test_the_wait_a_server_asks_for_is_kept(waits, error):
+    errors = iter([error])
+
+    def call(_prompt):
+        for exc in errors:
+            raise exc
+        return '{"answer": "ok"}'
+
+    assert call_once(call).answer == "ok" and waits == [7.0]
+
+
+class Awkward(Exception):
+    @property
+    def response(self):
+        raise RuntimeError("SECRET: no response was set")
+
+
+class Unreadable(Exception):
+    @property
+    def status_code(self):
+        raise RuntimeError("SECRET: closed")
+
+
+@pytest.mark.parametrize("error", [Awkward(), Unreadable(), Http(429, headers={"retry-after": ["7"]}),
+                                   Http(429, headers={"retry-after": object()})])
+def test_an_error_that_cannot_be_read_is_still_the_cause(waits, error):
+    mine = Calls(lambda p: (_ for _ in ()).throw(error))
+    with pytest.raises(LlmCallFailed, match=f"after 2 attempts: {type(error).__name__}") as err:
+        call_once(mine)
+    assert err.value.__cause__ is error and "SECRET" not in str(err.value) and waits == []
+
+
 def test_retry_after_is_kept_and_a_dropped_connection_waits(waits):
-    errors = iter([Http(429, "response", **{"retry-after": "7"}), ConnectionResetError()])
+    errors = iter([Http(429, "response", {"retry-after": "7"}), ConnectionResetError()])
 
     def call(_prompt):
         exc = next(errors, None)
@@ -431,19 +661,106 @@ def test_retry_after_is_kept_and_a_dropped_connection_waits(waits):
     assert call_once(call).answer == "ok" and waits == [7.0, 2.0]
 
 
-def test_a_call_past_its_time_limit_is_given_up_and_counted():
-    hold = threading.Event()
-    mine, usage = Calls(lambda p: hold.wait(20) and "late"), Usage()
+def test_a_call_past_its_time_limit_is_given_up_and_counted(monkeypatch):
+    monkeypatch.setattr(llm, "_now", lambda: 0.0)  # the retry rule's clock: a slow machine takes no try away
+    hold, begun = threading.Event(), threading.Semaphore(0)
+
+    def call(_prompt):
+        begun.release()
+        hold.wait(20)
+        return "late"
+
+    usage = Usage()
     t0 = time.monotonic()
     try:
-        with pytest.raises(LlmCallFailed, match="no answer within 0.1 s"):
-            call_once(mine, usage=usage, llm_timeout_seconds=0.1)
-        assert time.monotonic() - t0 < 10  # the run does not wait for the thread left behind
+        with pytest.raises(LlmCallFailed, match="after 2 attempts: .*no answer within 0.1 s"):
+            call_once(call, usage=usage, llm_timeout_seconds=0.1)
+        assert time.monotonic() - t0 < 10  # the run does not wait for the threads left behind
+        assert begun.acquire(timeout=20) and begun.acquire(timeout=20) and not begun.acquire(blocking=False)
     finally:
         hold.set()
-    assert 1 <= len(mine.prompts) <= 2
-    assert usage.calls == usage.estimated_calls == len(mine.prompts)
-    assert usage.output_tokens == 32_000 * len(mine.prompts) and usage.cost_usd > 0
+    assert usage.calls == usage.estimated_calls == 2 and usage.output_tokens == 64_000 and usage.cost_usd > 0
+    assert usage.reserved_usd == 0
+
+
+def test_a_call_cancelled_while_it_runs_is_counted_at_its_hold():
+    hold, begun = threading.Event(), threading.Event()
+    records = []
+
+    async def sink(entry):
+        records.append(entry)
+
+    def call(_prompt):
+        begun.set()
+        hold.wait(20)
+        return "late"
+
+    usage = Usage(sink=sink)
+    s = api._with_model_call(Settings(prices=PRICES), call, "quick", "mine")
+
+    async def go():
+        task = asyncio.ensure_future(llm.structured(model="mine", system="s", user="u", schema=Out, usage=usage,
+                                                    cost_cap_usd=1.0, step="t", settings=s))
+        await asyncio.to_thread(begun.wait, 20)
+        held = usage.reserved_usd
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return held
+
+    try:
+        held = asyncio.run(go())
+    finally:
+        hold.set()
+    assert usage.cost_usd == pytest.approx(held) and held > 0 and usage.reserved_usd == 0
+    assert usage.calls == usage.estimated_calls == 1 and usage.output_tokens == 32_000
+    assert [(r["error"], r["output_tokens"]) for r in records] == [("cancelled", 32_000)]
+
+
+def test_a_call_cancelled_before_it_starts_counts_nothing(monkeypatch):
+    """The wait before a retry is cancelled: the first try raised, the second never started."""
+    waiting = asyncio.Event()
+
+    async def sleep(_seconds):
+        waiting.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(llm, "_sleep", sleep)
+    mine, usage = failing(429), Usage()
+    s = api._with_model_call(Settings(prices=PRICES), mine, "quick", "mine")
+
+    async def go():
+        task = asyncio.ensure_future(llm.structured(model="mine", system="s", user="u", schema=Out, usage=usage,
+                                                    cost_cap_usd=1.0, step="t", settings=s))
+        await waiting.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(go())
+    assert len(mine.prompts) == 1 and usage.calls == usage.estimated_calls == 0 and usage.cost_usd == 0
+
+
+def test_windows_stopped_by_a_failed_one_are_counted():
+    hold, together = threading.Event(), threading.Barrier(3, timeout=20)
+    first = threading.Lock()
+
+    def call(prompt):
+        if first.acquire(blocking=False):
+            return answer(prompt), 1000, 500
+        together.wait()
+        if "lines 150–299 " in prompt.user:
+            raise Http(401)
+        hold.wait(20)
+        return "late"
+
+    usage, run = _windows(_doc(4), call, 1.0, parallel=True)
+    try:
+        with pytest.raises(LlmCallFailed):
+            run()
+    finally:
+        hold.set()
+    assert usage.calls == 3 and usage.estimated_calls == 2 and usage.output_tokens == 500 + 2 * 32_000
 
 
 def test_call_records_have_the_built_in_path_s_keys(paper_pdf, monkeypatch):
@@ -465,6 +782,25 @@ def test_call_records_have_the_built_in_path_s_keys(paper_pdf, monkeypatch):
 
 
 # ── calls at the same time ──
+
+
+def test_documents_and_windows_overlap_whatever_base_url_is_set(paper_pdf, monkeypatch, caplog):
+    """A base URL of one's own makes the built-in providers' calls go one at a time. It is not the function's."""
+    monkeypatch.setenv("SECTIONANY_BASE_URL", "http://localhost:1")
+    monkeypatch.setenv("SECTIONANY_LLM_STALL_SECONDS", "5")
+    documents = threading.Barrier(3, timeout=20)
+    results = list(section_anything.section_many([paper_pdf] * 3, "quick", workers=3, model_call=Calls(
+        lambda p: documents.wait() is not None and answer(p)), **MINE))
+    assert [r.tree.mode for r in results] == ["quick"] * 3 and "one at a time" not in caplog.text
+    windows, first = threading.Barrier(3, timeout=20), threading.Lock()
+
+    def call(prompt):
+        if not first.acquire(blocking=False):
+            windows.wait()
+        return answer(prompt), 1000, 500
+
+    usage, run = _windows(_doc(4), call, 1.0, parallel=True)
+    assert len(run()) == 200 and usage.calls == 4
 
 
 def test_windows_read_together_call_the_function_from_several_threads():
@@ -526,6 +862,50 @@ def test_built_in_requests_are_the_same_before_and_after_a_model_call_run(paper_
         assert "ANSWER FORMAT" not in sent["messages"][0]["content"]
 
 
-def test_writer_calls_can_run_together(monkeypatch):
+def test_writer_calls_can_run_together():
     s = api._with_model_call(Settings(prices=PRICES, base_url="http://localhost:1"), answer, "standard", "mine")
     assert guidance._writer_pool("mine", s, Usage(), 1.0, ["a", "b"], None) == 2
+
+
+# ── the public text ──
+
+
+def _public(name: str) -> str:
+    path = REPO / name
+    if not path.is_file():
+        pytest.skip(f"{name} is not here: the tests run without the repository")
+    return path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", ["README.md", "docs/MODEL-CALL.md"])
+@pytest.mark.parametrize("counts", [True, False])
+def test_the_printed_example_runs(paper_pdf, monkeypatch, name, counts):
+    code = next(b for b in re.findall(r"```python\n(.*?)```", _public(name), re.S) if "model_call=ask" in b)
+    line = "return reply.text, reply.input_tokens, reply.output_tokens"
+    assert line in code
+    asked = []
+
+    class Client:
+        def generate(self, prompt, max_tokens):
+            asked.append(max_tokens)
+            return SimpleNamespace(text=answer(prompt), input_tokens=900, output_tokens=90)
+
+    monkeypatch.chdir(paper_pdf.parent)
+    names = {"my_client": Client()}
+    exec(compile(code if counts else code.replace(line, "return reply.text"), name, "exec"), names)
+    tree = names["tree"]
+    assert tree.mode == "quick" and len(tree.sections) == 5 and asked == [32_000]
+    assert tree.usage.get("estimated_calls", 0) == (0 if counts else 1)
+    assert bool(tree.warnings) is not counts
+
+
+def test_the_stability_page_lists_the_new_names():
+    page = _public("docs/STABILITY.md")
+    from section_anything import model_call
+
+    for name in model_call.__all__:
+        assert hasattr(model_call, name) and f"`{name}`" in page.replace("section_anything.model_call.", "")
+    said, stated = re.search(r"May change \((\d+)\):\n\n(.*?)\n\nPrivate", page, re.S).groups()
+    names = [n for n in re.findall(r"`([\w.]+)`", stated)
+             if n not in ("__all__", "section_anything.llm.Usage", "model_call")]  # an alias and two words, not names
+    assert len(names) == len(set(names)) == int(said)
