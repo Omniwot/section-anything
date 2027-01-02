@@ -343,6 +343,8 @@ def _one_at_a_time(batch: _Batch, workers: int) -> str | None:
                   if m]
     except Exception:  # noqa: BLE001 - the first document raises it, as it does one at a time
         return "the settings are refused"
+    if kw.get("model_call") is not None:  # the user's own function: no server of ours to spare, no stream to stall
+        return None
     for m in models:
         if m.startswith((LOCAL_PREFIX, BROWSER_PREFIX)):
             return "a local or browser model often answers one request at a time"

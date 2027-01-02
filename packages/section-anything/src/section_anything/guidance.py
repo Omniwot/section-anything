@@ -39,7 +39,15 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
-from section_anything.api import _public_usage, _require_price, _settings_for
+from section_anything.api import (
+    ModelCall,
+    _cost_notes,
+    _logged,
+    _public_usage,
+    _require_price,
+    _settings_for,
+    _with_model_call,
+)
 from section_anything.config import ANTHROPIC_BASE_URL, BROWSER_PREFIX, LOCAL_PREFIX, OPENAI_BASE_URL, Price, Settings
 from section_anything.errors import ConfigError, CostCapExceeded, limit_hint
 from section_anything.extract import Extraction
@@ -515,6 +523,7 @@ async def awrite_guidance(
     progress: Progress | None = None,
     parallel_reads: bool = False,
     usage: Usage | None = None,
+    model_call: ModelCall | None = None,
     _usage: Usage | None = None,
     _writers: int | None = None,
 ) -> str:
@@ -525,12 +534,17 @@ async def awrite_guidance(
     _usage = _public_usage(usage, _usage)
     s = _settings_for(settings, api_key=api_key, base_url=base_url, provider=provider, max_usd_per_doc=max_usd,
                       prices=prices, max_pages=max_pages, max_mb=max_mb, max_chars=max_chars)
+    if model_call is not None:
+        s = _with_model_call(s, model_call, "standard", model, api_key=api_key, base_url=base_url, provider=provider)
     model = (model or s.standard_model).strip()
     if not model:
         raise ConfigError("write_guidance needs a model: model= or SECTIONANY_STANDARD_MODEL")
     _require_price("standard", model, s)  # before any PDF is read: a refused run costs nothing
-    return await _write(samples, model, s, progress or (lambda _f, _m: None), _usage if _usage is not None else Usage(),
-                        parallel_reads=parallel_reads, writers=_writers)
+    _usage = _usage if _usage is not None else Usage()
+    sheet = await _write(samples, model, s, progress or (lambda _f, _m: None), _usage, parallel_reads=parallel_reads,
+                         writers=_writers)
+    _logged(_cost_notes(_usage))  # the result is only text: the log is the one place for it
+    return sheet
 
 
 def write_guidance(samples: Sequence[PdfInput], **opts: Any) -> str:
@@ -555,7 +569,10 @@ def write_guidance(samples: Sequence[PdfInput], **opts: Any) -> str:
     the cap for the whole job (default the per-document cap, `SECTIONANY_MAX_USD_PER_DOC`, $0.50). The
     job is estimated before any model call and refused with `CostCapExceeded` when the estimate is
     over the cap; every call is checked against the cap again. `progress` is callback(fraction,
-    message). `usage` (a `Usage`) is the tally the job counts into, as for `section`.
+    message). `usage` (a `Usage`) is the tally the job counts into, as for `section`. `model_call` (may change): your
+    own function in place of a built-in provider, with `model=` and a price, as for `section`; up to four calls of it
+    can run at once. When it gives no token counts, a warning is logged at the end that says the cost is an estimate
+    (`usage.estimated_calls` counts such calls), and so is one for calls that raised an error (`usage.raised_calls`). The rules for the function: docs/MODEL-CALL.md in the repository.
 
     The model calls that write from different parts of the samples run at the same time (at most four)
     when the cap could pay for all of them at once; their results are merged in sample order. Local

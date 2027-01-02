@@ -1096,6 +1096,14 @@ tree = section_anything.section(
 Benchmark numbers are for the OpenAI models above; other models, Claude included, can score
 differently. If you run one, results are welcome in an issue.
 
+### Your own function (`model_call`, may change)
+
+`section(..., model_call=ask, model="my-model", prices=...)` sends the model calls of `quick`, `standard` and `auto` to your
+own Python function, in place of the providers above: `ask(prompt)` gets the prompt as a `str` and returns the answer's text,
+or `(text, input_tokens, output_tokens)`. The endpoint then needs no structured outputs. Not on the command line or in the
+MCP server. An example and all the rules:
+[Your own model call](https://github.com/Omniwot/section-anything/blob/main/docs/MODEL-CALL.md).
+
 ## Costs and caps
 
 - **Unknown prices are refused.** A cloud model with no price (built-in, `SECTIONANY_PRICES` or

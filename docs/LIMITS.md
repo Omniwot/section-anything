@@ -191,6 +191,10 @@ These grow with the square of a count. At the default page limit (500) each stay
   that lower figure. The cap is a limit on what this library sends, not a spending limit on your provider account.
 - **`parallel_windows`** was measured on one model and 14 development documents of 3 to 7 windows. Later windows
   see only window 1's sections, so a kind of heading first met after window 1 can get a different level.
+- **`model_call` (your own function for the model calls)** has not been measured with any model. A function that returns no
+  token counts gets an estimated cost, usually far too high, so a long document can reach the cap early and step down to
+  a cheaper mode. Its calls cannot be stopped: one that is given up or cancelled goes on in its thread, and is counted at
+  the most it could cost ([Your own model call](MODEL-CALL.md)).
 - **`auto` on a Docling document without pages** calls the model more often: `free`'s confidence is lower without
   pages. Not measured.
 

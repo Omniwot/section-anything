@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Any, NotRequired
 
 from typing_extensions import TypedDict  # pydantic needs typing_extensions' TypedDict before Python 3.12
 
-from section_anything.config import ANTHROPIC_EXTRA, LOCAL_PREFIX, Price, Settings
+from section_anything.config import ANTHROPIC_EXTRA, BROWSER_PREFIX, LOCAL_PREFIX, Price, Settings
 from section_anything.errors import (
     ConfigError,
     CostCapExceeded,
@@ -54,6 +54,7 @@ from section_anything.extract import Extraction, page_labels
 from section_anything.footnotes import Footnote
 from section_anything.isolate import PdfInput, extract_pdf
 from section_anything.llm import Usage
+from section_anything.model_call import ModelCall, is_async
 from section_anything.references import Reference
 
 if TYPE_CHECKING:
@@ -213,7 +214,10 @@ def _require_price(mode: str, model: str | None, settings: Settings) -> Price | 
 
 
 def _require_provider(mode: str, model: str, settings: Settings) -> None:
-    """A cloud model's client can be built: its key (and, for Claude, the anthropic extra) is there."""
+    """A cloud model's client can be built: its key (and, for Claude, the anthropic extra) is there. Nothing is
+    needed for the user's own function (`model_call`)."""
+    if settings._model_call is not None:
+        return
     if settings.provider_for(model) == "anthropic":
         if importlib.util.find_spec("anthropic") is None:
             raise ConfigError(ANTHROPIC_EXTRA)
@@ -799,6 +803,49 @@ def _settings_for(settings: Settings | None, **overrides: Any) -> Settings:
     return base.with_overrides(**overrides)
 
 
+def _with_model_call(s: Settings, call: object, mode: str, named: str | None, **own: object) -> Settings:
+    """A copy of `s` whose model calls go to the user's function `call` (`section`'s `model_call`). `named`: the
+    `model=` argument; `own`: the arguments that are for the built-in providers only. Refuses what would leave the
+    function unused, or the cost cap without the right price. The provider, base URL and key that `s` has (from
+    `settings=` or the environment) are not in the copy (`Settings._with_model_call`), so that they change nothing: not
+    where calls go, not the up-front estimate (which then follows the model's name alone), not which calls may run
+    together."""
+    if not callable(call):
+        raise ConfigError(f"model_call must be a function that takes the prompt and returns text, not {type(call).__name__}")
+    if is_async(call):
+        raise ConfigError("model_call must be a plain function, not an async one: wrap it, for example "
+                          "model_call=lambda prompt: asyncio.run(ask(prompt))")
+    extra = [f"{name}=" for name, value in own.items() if value is not None]
+    if extra:
+        raise ConfigError(f"model_call= takes the place of the built-in providers, so {', '.join(extra)} would do nothing: "
+                          "leave it out")
+    if mode == "local":
+        raise ConfigError("model_call= works in quick, standard and auto; local mode is answered by Ollama")
+    if mode != "free":
+        name = (named or "").strip()
+        if not name:
+            raise ConfigError("model_call= needs model= too: the name of the model your function calls, whose price "
+                              "(prices=, or the built-in list) the per-document cost cap is worked out with")
+        if name.startswith((LOCAL_PREFIX, BROWSER_PREFIX)):
+            raise ConfigError(f"model {name!r}: names that start with {LOCAL_PREFIX!r} or {BROWSER_PREFIX!r} are for models "
+                              "the library reaches itself, at no cost; with model_call= give another name and its price")
+    return s._with_model_call(call)
+
+
+def _cost_notes(usage: Usage) -> list[str]:
+    """The warnings on the cost of a run with `model_call`: it is, in part or in whole, an estimate (no token counts), or
+    calls that raised an error are not in it."""
+    n, raised = usage.estimated_calls, usage.raised_calls
+    notes = [f"the tokens and the cost are an estimate: {n} of {usage.calls} model call{'' if usage.calls == 1 else 's'} came "
+            "without usable token counts from model_call and were estimated (from the length of the text, or at the most "
+            "a call could cost); reasoning that is not in the answer's text is not counted"] if n else []
+    if raised:
+        notes.append(f"{raised} call{'' if raised == 1 else 's'} of the model_call function raised an error and "
+                     f"{'is' if raised == 1 else 'are'} counted as not billed; if the provider had already answered, the real "
+                     "cost is higher than shown")
+    return notes
+
+
 async def asection(
     pdf_path: PdfInput | DoclingDocument | Mapping[str, Any],
     mode: str = "free",
@@ -821,6 +868,7 @@ async def asection(
     parallel_windows: bool = False,
     separate_footnotes: bool = False,
     usage: Usage | None = None,
+    model_call: ModelCall | None = None,
     _usage: Usage | None = None,
     _extract: Callable[..., Awaitable[Any]] | None = None,
 ) -> SectionTree:
@@ -840,6 +888,8 @@ async def asection(
                       max_chars=max_chars, extract_timeout_seconds=extract_timeout, page_workers=page_workers)
     override = model  # an explicit model stays with the run through a downgrade (`_next_mode`)
     mode, model = resolve_mode(mode, s, model)
+    if model_call is not None:
+        s = _with_model_call(s, model_call, mode, override, api_key=api_key, base_url=base_url, provider=provider)
     _require_price(mode, model, s)  # before the PDF is read: a refused run costs nothing
     report = progress or (lambda _f, _m: None)
 
@@ -897,7 +947,7 @@ async def asection(
                 sections=[_public(x, paged) for x in resolved], mode="free", model=None, pages=n_pages,
                 usage=usage.summary(), seconds=round(time.monotonic() - t0, 2), extraction=ext, resolved=resolved,
                 auto=auto, possible_misses=misses(metrics),
-                warnings=_run_warnings(warnings, resolved, paged),
+                warnings=_run_warnings(warnings + _logged(_cost_notes(usage)), resolved, paged),
                 separate_footnotes=notes_apart,
             )
         mode = "quick"
@@ -937,6 +987,7 @@ async def asection(
             continue
         if auto is not None:
             auto["path"] = mode
+        warnings += _logged(_cost_notes(usage))
         return SectionTree(
             sections=[_public(x, paged) for x in resolved], mode=mode, model=model, pages=n_pages,
             usage=usage.summary(), seconds=round(time.monotonic() - t0, 2), downgraded=downgraded,
@@ -1021,6 +1072,21 @@ def section(
     failed, for what was spent. The per-document cap counts what the `Usage` already holds, so pass a new one for
     each document; when a reused one makes a run pass the cap, the downgrade note or the `CostCapExceeded` message
     says how much it held. `tree.usage` is its summary either way.
+
+    `model_call` (default None; new, and may change) is your own function for the model calls of `quick`, `standard` and
+    `auto`, in place of a built-in provider. ``answer = model_call(prompt)``: `prompt` is a `str` that also has
+    ``prompt.system``, ``prompt.user``, ``prompt.schema`` (the JSON schema of the answer, a dict) and
+    ``prompt.max_output_tokens``; the function returns the answer's text, or ``(text, input_tokens, output_tokens)``. The
+    text must hold one JSON object, which fits the schema, and no other opening brace outside it; a code fence or words
+    around it do no harm. `model`, the name of
+    the model it calls, and its price (in `prices` or the built-in list) are required; `api_key`, `base_url` and `provider`
+    are refused as arguments beside it, and ignored in `settings` or the environment. The cost cap is checked before every
+    call, and holds as far as the function keeps to ``prompt.max_output_tokens``, returns the real counts, sends nothing
+    beyond the prompt and raises no error after the model has answered. Without counts
+    the cost is an estimate, usually far too high, and ``tree.usage["estimated_calls"]`` and a line in `warnings` say so.
+    Calls run in threads, and several can run at the same time. The library has been measured with its built-in providers
+    only, not with other models through this option. Errors, retries and every other rule: docs/MODEL-CALL.md in the
+    repository.
 
     `page_workers` (1 to 4, default 1) reads the pages of one PDF in that many worker processes at
     once and joins the results into the same extraction one worker makes. It applies only to PDFs of

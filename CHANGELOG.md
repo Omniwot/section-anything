@@ -3,6 +3,40 @@
 Releases of the `section-anything` library on [PyPI](https://pypi.org/project/section-anything/).
 Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
 
+## Unreleased
+
+### Added
+
+- **Your own model call (`model_call=`)**, on `section`, `asection`, `section_many`, `asection_many`, `write_guidance` and
+  `awrite_guidance`. A plain Python function takes the place of the built-in providers in `quick`, `standard` and `auto`:
+  it gets the prompt (a `str` that also has `system`, `user`, `schema` and `max_output_tokens`) and returns the answer's
+  text, or `(text, input_tokens, output_tokens)`. It may change in a minor release ([Stability](docs/STABILITY.md)).
+  - `model=` is required with it, with a price in `prices=` or in the built-in list. The per-document cost cap is checked
+    before every call, as for a built-in provider. It holds as far as the function keeps to `prompt.max_output_tokens`,
+    returns the real counts, sends nothing beyond the prompt and raises no error after the model has answered.
+  - Without token counts the cost is an estimate, on the high side: `tree.usage` has `estimated_calls`, `tree.warnings` a line
+    that says so, and a long document can reach the cap early and step down to a cheaper mode. An answer that is
+    empty or seen to be cut off is counted at no less than the call's whole output limit.
+  - Calls that raised an error are counted as not billed. `tree.usage` has their number as `raised_calls`, and `tree.warnings`
+    a line that says the real cost is higher if the provider had already answered.
+  - Calls run in threads and can run at the same time. An error in the function is tried again by the same rules as a
+    provider's, then surfaces as `LlmCallFailed` with the function's exception as its cause (`KeyboardInterrupt` and
+    `SystemExit` pass through as they are).
+  - An answer must hold one JSON object and no other opening brace outside it. Words or a code fence around it do no harm;
+    anything else in braces is refused, as a draft, an example or a broken answer cannot be told from the answer.
+    An answer longer than 16 characters for each output token the call was allowed is refused before it is read.
+  - Not on the command line or in the MCP server. The loader packages are unchanged, and the option has not been tested
+    through them.
+  - The library has been measured with its built-in providers only, not with other models through this option.
+  - All the rules are on a page of their own: [Your own model call](docs/MODEL-CALL.md).
+
+### Fixed
+
+- **The cost cap with a price of 0 and a priced step for long prompts** (`long_prompt_tokens` with a `long_prompt` price above 0):
+  such a price counted as free, so the cap was not applied. It is now. No price in the built-in list is of this kind.
+
+`free` and the requests to the built-in providers are otherwise as in 1.0.0.
+
 ## 1.0.0 (2026-12-31)
 
 The interface is now stable. Section Anything is a personal project that splits long documents into their real sections,
