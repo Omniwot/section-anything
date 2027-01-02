@@ -121,7 +121,7 @@ def test_reflow_joins_lines_and_dehyphenates():
 
 
 def test_private_library_names_are_the_known_ones():
-    """The private section-anything names this package uses are the ones its pin (below 1.1) and blocks.py name;
+    """The private section-anything names this package uses are the ones its pin (below 1.2) and blocks.py name;
     a new one needs the same care."""
     import ast
     import inspect

@@ -50,9 +50,10 @@ package per tag, with the same trusted publishing and the same `pypi` environmen
 The workflow checks that the tag names one of the five packages and matches its version, builds
 it, runs `twine check --strict` and publishes it. The pins: the LangChain, LlamaIndex and Haystack
 packages require `section-anything>=1.0,<2`, `section-anything-mcp` `section-anything[mcp]>=1.0,<2`,
-and `lightrag-section-anything` `section-anything>=1.0,<1.1`: it still uses private library names, so
-widen its pin only after it moves to public ones, and before a library 1.1 check its tests against
-that release.
+and `lightrag-section-anything` `section-anything>=1.0,<1.2`: it still uses private library names, so
+its pin stops below the next minor release of the library. Before each new minor release (1.2 next), run its
+tests against that release and widen the pin by that one release, in the same push as the library's release
+commit: CI installs both from the repository, so a pin that refuses the new version fails its job (as for 1.1.0).
 
 **Order, when the integrations need a new library release** (as for 1.0.0). The workflow does not
 check that the library release is on PyPI, so the order is up to whoever pushes the tags:

@@ -20,7 +20,7 @@ tree = section("paper.pdf", "quick", model_call=ask, model="my-model",
 ```
 
 It works the same on `asection`, `section_many` and `asection_many`, and on `write_guidance` and `awrite_guidance`. It is not
-available on the command line or in the MCP server. The loader packages are unchanged, and the option has not been tested through them.
+available on the command line or in the MCP server. The loader packages do not pass it on, and the option has not been tested through them.
 
 ## What goes with it
 

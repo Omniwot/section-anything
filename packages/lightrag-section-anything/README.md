@@ -13,10 +13,11 @@ pip install lightrag-section-anything
 pip install "git+https://github.com/Omniwot/section-anything#subdirectory=packages/lightrag-section-anything"
 ```
 
-Python 3.11+. Depends on `section-anything` (1.0 or later, below 1.1) and `lightrag-hku` (1.5.7
+Python 3.11+. Depends on `section-anything` (1.0 or later, below 1.2) and `lightrag-hku` (1.5.7
 or later, below 1.7); the LightRAG server needs `lightrag-hku[api]`. The blocks are built from the
-library's internal text helpers, not yet from its public interface, so library releases from 1.1
-on are not allowed until this package moves to public names. The engines register through LightRAG's
+library's internal text helpers, not yet from its public interface, so each new
+minor release of the library is allowed only after this package's tests have passed against it (1.1 since 0.2.1);
+releases from 1.2 on are not allowed yet. The engines register through LightRAG's
 `lightrag.parsers` entry point, which the LightRAG server (`lightrag-server`) and the parser debug
 CLI (`python -m lightrag.parser.cli`) load at startup. When you embed LightRAG as a library, call
 `load_third_party_parsers()` from `lightrag.parser.plugins` first.

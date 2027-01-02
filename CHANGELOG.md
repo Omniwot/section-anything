@@ -25,7 +25,7 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   - An answer must hold one JSON object and no other opening brace outside it. Words or a code fence around it do no harm;
     anything else in braces is refused, as a draft, an example or a broken answer cannot be told from the answer.
     An answer longer than 16 characters for each output token the call was allowed is refused before it is read.
-  - Not on the command line or in the MCP server. The loader packages are unchanged, and the option has not been tested
+  - Not on the command line or in the MCP server. The loader packages do not pass it on, and the option has not been tested
     through them.
   - The library has been measured with its built-in providers only, not with other models through this option.
   - All the rules are on a page of their own: [Your own model call](docs/MODEL-CALL.md).
@@ -36,6 +36,11 @@ Scores are READoc heading-tree TEDS (0-100) with READoc's own scoring code.
   such a price counted as free, so the cap was not applied. It is now. No price in the built-in list is of this kind.
 
 `free` and the requests to the built-in providers are otherwise as in 1.0.0.
+
+### Loader packages
+
+- `lightrag-section-anything` 0.2.1 allows this release (`section-anything>=1.0,<1.2`); its tests pass against 1.1.0, and
+  nothing else in it changed. The other four packages already allow 1.1 and are unchanged.
 
 ## 1.0.0 (2026-12-31)
 

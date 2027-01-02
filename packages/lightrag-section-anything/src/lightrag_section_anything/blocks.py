@@ -19,7 +19,7 @@ from typing import Any
 # `section_anything.export.heading_lines`, `heading_text` and `reflow`, `section_anything.structure.returned_figures`
 # (when the release has it) and `text_furniture_of`, the resolved sections' `first_line` and
 # `title_from_text` keys, and the extraction's lines (`i`, `page`, `text`, `x0`, `x1`, `y0`, `y1`, `size`). The
-# pin in pyproject.toml stops below 1.1 for that reason. Move to public names when the library has them.
+# pin in pyproject.toml stops below the next minor release that its tests have not run against (below 1.2) for that reason. Move to public names when the library has them.
 from section_anything.export import heading_lines as _heading_lines
 from section_anything.export import heading_text
 from section_anything.export import reflow as _reflow
