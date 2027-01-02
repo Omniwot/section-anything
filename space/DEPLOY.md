@@ -108,6 +108,7 @@ Then open `https://huggingface.co/spaces/<HF_USERNAME>/section-anything` and che
    0.1.31 gives the same Free output as 0.1.30 for every document, so these counts hold.
    0.1.32 does not change the sections either: it adds a warning line for pages printed sideways and the page labels a PDF declares.
    1.0.0 gives the same output as 0.1.32 in every mode, so these counts hold.
+   1.1.0 gives the same Free output as 1.0.0, so these counts hold.
 2. Switch Mode to Quick check and to Standard on each example. The status line starts with
    "Saved run, section-anything 0.1.11, gpt-6-luna, 2026-11-13, cost $..." and the section counts
    are 19 and 20, 29 and 20, 62 and 70. The section text box shows text. If the status line says
