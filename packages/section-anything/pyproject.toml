@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "section-anything"
-version = "1.0.0"
+version = "1.1.0"
 description = "Find the sections of a PDF (headings, levels, page and character spans), from free rules to LLM review, with a per-document cost cap."
 readme = "README.md"
 license = "Apache-2.0"
